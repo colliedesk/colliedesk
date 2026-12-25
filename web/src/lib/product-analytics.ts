@@ -14,7 +14,7 @@ import type { SetupStepKey } from '../api/schemas';
 export type ProductAnalyticsSettings = { enabled: boolean; key: string | null; host: string | null; realm: string | null };
 type Identity = {
   agent: { id: string; roles: { system: 'admin' | 'agent' | null }[]; email: string; display_name: string };
-  workspace: { id: string; name: string; slug: string };
+  workspace: { id: string; name: string; slug: string; sandbox?: boolean };
   plan: { plan: string } | null;
 };
 type Client = Pick<PostHog, 'init' | 'identify' | 'register' | 'capture' | 'reset'>;
@@ -85,7 +85,7 @@ function options(host: string): Partial<PostHogConfig> {
     capture_dead_clicks: false,
     capture_performance: false,
     disable_external_dependency_loading: true,
-    before_send: scrubEvent,
+    before_send: (event) => (muted ? null : scrubEvent(event)),
   };
 }
 
@@ -94,7 +94,7 @@ function options(host: string): Partial<PostHogConfig> {
 // the trial survey, which the admin sends by pressing Send.
 export type ConversationStatus = 'open' | 'pending' | 'resolved' | 'closed';
 // The settings page opened from its menu (docs/user/telemetry.md lists the values it had while Settings was one page).
-export type SettingsSection = 'account' | 'general' | 'members' | 'channels' | 'targets' | 'ai' | 'saved_replies' | 'data' | 'billing';
+export type SettingsSection = 'account' | 'general' | 'members' | 'channels' | 'help_chat' | 'targets' | 'ai' | 'saved_replies' | 'rules' | 'data' | 'billing';
 export type SurveyId = 'switch_blocker_v1';
 export type InboxFilterKind = 'status' | 'priority' | 'assignee' | 'tag' | 'contact' | 'organization' | 'awaiting' | 'draft' | 'delivery'
   | 'source' | 'channel' | 'created' | 'updated' | 'sort';
@@ -112,9 +112,10 @@ export interface EventProperties {
   settings_section_opened: { section: SettingsSection };
   workspace_export_requested: undefined;
   problem_reported: undefined;
-  // step is the setup guide row only: email, import, ai_drafts, reply_targets, invite or first_reply.
+  // step is the setup guide row only: email, import, ai_drafts, reply_targets, agent, invite, saved_replies, tags or first_reply.
   onboarding_step_started: { step: SetupStepKey };
   onboarding_step_completed: { step: SetupStepKey };
+  survey_opened: { survey: SurveyId };
   survey_answered: { survey: SurveyId; answer: string };
   survey_dismissed: { survey: SurveyId };
 }
@@ -125,6 +126,8 @@ let client: Promise<Client> | null = null;
 // started is set once PostHog is initialised; until then track() drops events instead of queueing them.
 let started: Client | null = null;
 let realm: string | null = null;
+// A sandbox is nobody's use of the product: nothing is sent while one is on screen.
+let muted = false;
 
 // track reports a named event. It does nothing until PostHog started (analytics off, still loading,
 // or blocked), and a failure of the library never reaches the app. It answers whether the event was
@@ -132,7 +135,7 @@ let realm: string | null = null;
 export function track<E extends EventName>(event: E, ...[properties]: PropertiesArg<E>): boolean {
   // The name alone is kept for a problem report, whether or not analytics runs.
   recordProductEvent(event);
-  if (!started) return false;
+  if (!started || muted) return false;
   try {
     started.capture(event, properties);
     return true;
@@ -157,7 +160,8 @@ export function resetProductAnalytics(): void {
 // library is not even downloaded before it settles (the sign-in form, on a slow connection).
 export async function startProductAnalytics(settings: ProductAnalyticsSettings | undefined, me: Identity | undefined,
   loader: PostHogLoader = loadPostHog, after?: Promise<unknown>): Promise<Client | null> {
-  if (!settings?.enabled || !settings.key || !settings.host) return null;
+  if (me) muted = me.workspace?.sandbox === true;
+  if (muted || !settings?.enabled || !settings.key || !settings.host) return null;
   const { key, host } = settings;
   client ??= (after ?? Promise.resolve()).then(loader).then((posthog) => {
     posthog.init(key, options(host));
@@ -205,4 +209,5 @@ export function resetProductAnalyticsForTest() {
   client = null;
   started = null;
   realm = null;
+  muted = false;
 }

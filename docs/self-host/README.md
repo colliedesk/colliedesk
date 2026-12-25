@@ -103,6 +103,20 @@ The installer writes the image to `COLLIE_DESK_IMAGE` in `.env`. Pick one tag:
 Changes per release are on the [releases page](https://github.com/colliedesk/colliedesk/releases).
 Security fixes go to the latest release and to `edge` only.
 
+## A sandbox from the command line
+
+The [sandbox](../user/sandbox.md) is in the app, the API and MCP. On the server you can also run it:
+
+```sh
+collie sandbox create --workspace acme
+collie sandbox open --workspace acme --email you@acme.example
+collie sandbox reset --workspace acme
+collie sandbox delete --workspace acme --yes
+```
+
+`open` prints a one-time link into the sandbox, like `collie pair`. In the Docker Compose install, write
+`docker compose exec server /app/collie` in place of `collie`.
+
 ## Configure
 
 - [Environment variables and settings](environment-variables.md)

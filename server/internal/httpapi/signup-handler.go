@@ -73,7 +73,12 @@ func (a *API) signUpCloud(response http.ResponseWriter, request *http.Request) {
 		return
 	}
 	ip := clientIP(request, a.config.TrustedProxies)
-	workspace, err := a.auth.SignUpCloud(request.Context(), auth.SignUp{Email: verified, Name: input.WorkspaceName, ClientIP: ip, HostedMailDomain: a.hostedMailDomain(), Onboarding: onboarding, Attribution: attribution})
+	internal := a.hot().InternalSignups.Match(verified, ip)
+	via, app := a.signupVia(input.Next), ""
+	if via == signupViaAIAppConnector {
+		app = a.signupApp(request.Context(), input.Next)
+	}
+	workspace, err := a.auth.SignUpCloud(request.Context(), auth.SignUp{Internal: internal, App: app, Email: verified, Name: input.WorkspaceName, ClientIP: ip, HostedMailDomain: a.hostedMailDomain(), Onboarding: onboarding, Attribution: attribution})
 	switch {
 	case errors.Is(err, auth.ErrInvalidEmail):
 		writeError(response, http.StatusBadRequest, "invalid_request", "The identity provider returned an email address this service cannot use.")
@@ -110,18 +115,26 @@ func (a *API) signUpCloud(response http.ResponseWriter, request *http.Request) {
 	}
 	// Counted only once the person has a session, so a failed sign-in is not a started trial. The
 	// answers are fixed lists, never free text, and the event carries no email.
-	properties := map[string]any{"signup_via": a.signupVia(input.Next)}
+	properties := map[string]any{"signup_via": via}
+	if app != "" {
+		properties["signup_app"] = app
+	}
 	maps.Copy(properties, onboarding.Properties())
 	maps.Copy(properties, attribution.Properties())
 	if visitor := telemetry.WebsiteVisitorID(request); visitor != "" {
 		properties["website_visitor_id"] = visitor
 	}
-	if a.hot().InternalSignups.Match(verified, ip) {
+	if internal {
 		properties["internal"] = true
 	}
 	a.recordFunnel("trial_started", workspace.ID, properties)
 	a.queueStartTrial(request, workspace.ID, attribution, ip)
 	a.startOnBrowserTimezone(request.Context(), &result, input.Timezone)
+	// A team that works the inbox only through an AI app gets something to work on at once; a web
+	// sign-up keeps the empty inbox, which says the next step itself.
+	if via == signupViaAIAppConnector {
+		a.addSampleConversations(request.Context(), workspace.ID, result.Agent)
+	}
 	if !a.finishBrowserSignIn(response, request, &result, input.Next) {
 		return
 	}

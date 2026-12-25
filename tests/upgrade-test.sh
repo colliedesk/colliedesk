@@ -81,13 +81,34 @@ esac
 if [ -n "${PREVIOUS_INSTALL_SH:-}" ]; then
   cp "$PREVIOUS_INSTALL_SH" "$TMP/install.sh"
 else
-  git -C "$ROOT" show "$previous_tag:install.sh" >"$TMP/install.sh" 2>/dev/null ||
-    { git -C "$ROOT" fetch -q --depth 1 origin "refs/tags/$previous_tag:refs/tags/$previous_tag" 2>/dev/null &&
-      git -C "$ROOT" show "$previous_tag:install.sh" >"$TMP/install.sh"; } ||
-    fail "cannot read install.sh of $previous_tag; set PREVIOUS_INSTALL_SH"
+  # upgrade-postgres-test.sh fetches into the same shallow checkout at the same time: a fetch that
+  # finds .git/shallow.lock taken fails, so wait a second and look again.
+  fetches=0
+  until git -C "$ROOT" show "$previous_tag:install.sh" >"$TMP/install.sh" 2>/dev/null; do
+    fetches=$((fetches + 1))
+    [ "$fetches" -le 10 ] ||
+      fail "cannot read install.sh of $previous_tag ($(cat "$TMP/fetch.err")); set PREVIOUS_INSTALL_SH"
+    git -C "$ROOT" fetch -q --depth 1 origin "refs/tags/$previous_tag:refs/tags/$previous_tag" 2>"$TMP/fetch.err" || sleep 1
+  done
 fi
 # From 1.0.0 install.sh writes compose.yaml.next and then moves it over compose.yaml.
-sed -n "/^cat >\"\$TARGET_DIR\/compose\.yaml\(\.next\)\{0,1\}\" <<'COMPOSE'$/,/^COMPOSE$/p" "$TMP/install.sh" | sed '1d;$d' >"$TMP/compose.yaml"
+# A release that picks the PostgreSQL image at run time writes @POSTGRES_IMAGE@ and sets it for a fresh install.
+previous_postgres=$(sed -n 's/^POSTGRES_IMAGE=//p' "$TMP/install.sh" | head -n 1)
+# Colliedesk runs on PostgreSQL 19 or newer, and an install on an older major moves its database first
+# (upgrade-postgres.sh, proved by tests/upgrade-postgres-test.sh): the previous release runs here on the
+# PostgreSQL this checkout pins, its data where 17 kept it, as that script leaves the compose file.
+pinned_postgres=$(sed -n 's/^POSTGRES_IMAGE=//p' "$ROOT/install.sh")
+sed -n "/^cat >\"\$TARGET_DIR\/compose\.yaml\(\.next\)\{0,1\}\" <<'COMPOSE'$/,/^COMPOSE$/p" "$TMP/install.sh" | sed '1d;$d' |
+  sed "s|@POSTGRES_IMAGE@|$previous_postgres|" |
+  awk -v image="$pinned_postgres" '
+    /^  postgres:$/ { b = 1; print; next }
+    b && (/^  [^ ]/ || /^[^ ]/) { b = 0 }
+    b && /^    image: / { print "    image: " image; next }
+    b && /^      PGDATA:/ { next }
+    b && $0 == "    environment:" { print; print "      PGDATA: /var/lib/postgresql/data"; next }
+    { print }' >"$TMP/compose.yaml"
+grep -qxF "    image: $pinned_postgres" "$TMP/compose.yaml" && grep -qx '      PGDATA: /var/lib/postgresql/data' "$TMP/compose.yaml" ||
+  fail "could not run the compose file of $previous_tag on $pinned_postgres"
 mkdir -p "$TMP/initdb"
 sed -n "/^cat >\"\$TARGET_DIR\/initdb\/10-colliedesk-owner.sh\" <<'INITDB'$/,/^INITDB$/p" "$TMP/install.sh" | sed '1d;$d' >"$TMP/initdb/10-colliedesk-owner.sh"
 chmod 755 "$TMP/initdb/10-colliedesk-owner.sh"
@@ -126,16 +147,33 @@ echo 'SELECT name FROM schema_migrations ORDER BY name;' | psql_as postgres refe
 [ -s "$TMP/previous-migrations" ] || fail "$PREVIOUS applied no migrations"
 
 # The fixture database: the previous release's migrations one by one, as the owner and with the
-# setting `collie migrate` uses, each followed by its fixture file. Migration files never change once
-# merged (migration-check), so these are the files the previous release ran; the schema comparison
-# below proves it.
+# setting `collie migrate` uses, each followed by its fixture file. An applied migration may be
+# edited for readability when it builds the same schema (docs/internals/migrations.md), so the files
+# come from the previous release's tag, not this checkout; the schema comparison below proves they
+# are the files it ran. An image that is not a release (no vX.Y.Z version) uses this checkout's.
+previous_version=$("$DOCKER" run --rm "$PREVIOUS" version)
+previous_tree=
+if printf '%s\n' "$previous_version" | grep -qxE 'v[0-9]+\.[0-9]+\.[0-9]+'; then
+  git -C "$ROOT" rev-parse -q --verify "refs/tags/$previous_version^{commit}" >/dev/null ||
+    git -C "$ROOT" fetch -q --no-tags --depth=1 origin "refs/tags/$previous_version:refs/tags/$previous_version" ||
+    fail "cannot fetch the tag $previous_version of $PREVIOUS"
+  previous_tree=$previous_version
+fi
+previous_migration() {
+  if [ -n "$previous_tree" ]; then
+    git -C "$ROOT" show "$previous_tree:server/migrations/$1"
+  else
+    cat "$ROOT/server/migrations/$1"
+  fi
+}
 step "building the fixture on $(grep -c . "$TMP/previous-migrations") migrations"
 echo 'CREATE TABLE schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());' | psql_as colliedesk colliedesk
 blocks=0
 while read -r name; do
-  [ -f "$ROOT/server/migrations/$name" ] || fail "migration $name of $PREVIOUS is not in this checkout"
+  previous_migration "$name" >"$TMP/migration.sql" 2>/dev/null ||
+    fail "migration $name of $PREVIOUS is not in ${previous_tree:-this checkout}"
   { echo "SELECT set_config('app.privileged', 'on', true) \\g /dev/null"
-    cat "$ROOT/server/migrations/$name"
+    cat "$TMP/migration.sql"
     echo
     echo "INSERT INTO schema_migrations(name) VALUES ('$name');"
   } | psql_as colliedesk colliedesk -1 >/dev/null || fail "migration $name failed on the fixture"
@@ -240,13 +278,16 @@ restore_one_workspace() {
   (cd "$TMP" && sh "$ROOT/restore-workspace.sh" --workspace acme --database colliedesk.dump --attachments attachments.tar >"$TMP/restore.out" 2>&1) &&
     fail 'restore-workspace.sh replaced an existing workspace without --replace'
   grep -q -- 'add --replace' "$TMP/restore.out" || { cat "$TMP/restore.out" >&2; fail 'restore-workspace.sh did not say why it refused'; }
+  # The restore keeps the live lifecycle log (it outlives the workspace and is append-only): it may hold
+  # more milestones than the backup, and rows the scratch database wrote when it migrated the backup.
+  printf 'allow\tworkspace_events\t*\trestore-workspace.sh keeps the live log\n' >"$TMP/restore.allowed"
   for run in 1 2; do
     (cd "$TMP" && sh "$ROOT/restore-workspace.sh" --workspace acme --database colliedesk.dump --attachments attachments.tar --replace --keep-scratch >"$TMP/restore.out" 2>&1) ||
       { cat "$TMP/restore.out" >&2; fail "restore-workspace.sh failed (run $run)"; }
     CHECK_DB=colliedesk_restore
     check snapshot "$TMP/acme.backup" "$acme" || fail 'the scratch copy of the backup fails its check'
     CHECK_DB=colliedesk
-    check compare "$TMP/acme.after" "$acme" "$TMP/acme.backup" || fail "acme after restore-workspace.sh (run $run) differs from the backup"
+    check compare "$TMP/acme.after" "$acme" "$TMP/acme.backup" "$TMP/restore.allowed" || fail "acme after restore-workspace.sh (run $run) differs from the backup"
     grep -qx "owner${tab}conversations${tab}$acme${tab}$conversations" "$TMP/acme.after" ||
       fail "acme has not got its $conversations conversations back"
     check compare "$TMP/beta.after" "$beta" "$TMP/beta.before" || fail "restoring acme changed beta (run $run)"
@@ -254,6 +295,14 @@ restore_one_workspace() {
   done
   echo "SELECT count(*) FROM sessions WHERE workspace_id = '$acme' AND revoked_at IS NULL;" | psql_as postgres colliedesk -At | grep -qx 0 ||
     fail 'a restored session of acme is still valid'
+  if echo "SELECT to_regclass('ai_lookup_servers') IS NOT NULL;" | psql_as postgres colliedesk -At | grep -qx t; then
+    echo "SELECT count(*) FROM ai_lookup_servers WHERE workspace_id = '$acme' AND enabled;" | psql_as postgres colliedesk -At | grep -qx 0 ||
+      fail 'a restored lookup server of acme is turned on'
+  fi
+  if echo "SELECT to_regclass('ai_procedures') IS NOT NULL;" | psql_as postgres colliedesk -At | grep -qx t; then
+    echo "SELECT count(*) FROM ai_procedures WHERE workspace_id = '$acme' AND live_version IS NOT NULL;" | psql_as postgres colliedesk -At | grep -qx 0 ||
+      fail 'a restored procedure of acme is live'
+  fi
   echo "DROP DATABASE colliedesk_restore;" | psql_as postgres postgres
   step 'acme restored twice the same; beta and cobalt untouched'
 }
@@ -305,6 +354,36 @@ check_inbox() {
   done
   step "$slug: the inbox lists $found of its conversations and nothing of the other workspaces"
 }
+# help_page HOST PATH: the status and the redirect of a help center page asked of HOST; the page goes
+# to $TMP/page.html.
+help_page() {
+  curl -sS -o "$TMP/page.html" -w '%{http_code} %{redirect_url}' -H "Host: $1" "http://localhost:$PORT$2" || echo 'no answer'
+}
+# expect_page HOST PATH ANSWER [HEADING]: the page answers ANSWER (status and redirect) and shows HEADING.
+expect_page() {
+  answer=$(help_page "$1" "$2")
+  [ "$answer" = "$3" ] || fail "$1$2 answered '$answer', want '$3'"
+  [ -z "${4:-}" ] || grep -qF "<h1>$4" "$TMP/page.html" || fail "$1$2 does not show $4"
+}
+# Each help center keeps its address through the upgrade with no action and serves its published
+# articles there: acme's path moves to its active custom domain, which serves the article; beta's,
+# whose custom domain is still pending, serves at the path. An article three collections below beta's
+# team-only collection stays off, and no help center serves another workspace's article. beta's second
+# help center (a fixture after 1.1.0) shows its own collection and not the primary's.
+check_help_center() {
+  app=localhost:$PORT
+  expect_page "$app" /help/acme/a/1-reset-your-password "301 http://help.acme.example:$PORT/a/1-reset-your-password"
+  expect_page help.acme.example /a/1-reset-your-password '200 ' 'Reset your password'
+  expect_page help.acme.example /a/3-internal-refund-rules '404 '
+  expect_page "$app" /help/beta/a/3-internal-refund-rules '200 ' 'Internal refund rules'
+  expect_page "$app" /help/beta/a/4-chargeback-playbook '404 '
+  if [ "$(echo "SELECT count(*) FROM help_centers WHERE workspace_id = '$beta' AND handle = 'mobile';" | psql_as postgres colliedesk -At)" = 1 ]; then
+    expect_page "$app" /help/beta/mobile/a/5-install-the-app '200 ' 'Install the app'
+    expect_page "$app" /help/beta/mobile/a/3-internal-refund-rules '404 '
+    expect_page "$app" /help/beta/a/5-install-the-app '404 '
+  fi
+  step 'help centers keep their address and their own rows'
+}
 
 if [ "$RESTORE" = before ]; then
   restore_one_workspace "$PREVIOUS"
@@ -337,12 +416,25 @@ done <"$TMP/declared"
 step "$(grep -c . "$TMP/new-migrations" || :) new migrations, $(grep -c . "$TMP/allowed" || :) declared changes"
 check compare "$TMP/after" '' "$TMP/before" "$TMP/allowed" || fail "upgrading to $CANDIDATE lost or changed data (above)"
 diff "$TMP/files.before" "$TMP/files.now" >&2 || fail 'the upgrade changed stored files (above)'
+# The help center check must catch a reader that reads another workspace's help centers.
+{ echo 'BEGIN;'
+  echo 'ALTER POLICY help_center_isolation ON help_centers USING (true);'
+  echo "DO \$\$ BEGIN EXECUTE format('CREATE POLICY upgrade_selftest_reader_leak ON help_centers FOR SELECT TO %I USING (true)',
+    (SELECT roles[1] FROM pg_policies WHERE schemaname = current_schema() AND tablename = 'help_centers' AND policyname = 'help_center_isolation')); END \$\$;"
+  echo "SET upgrade.mode = 'snapshot'; SET upgrade.workspace = ''; SET upgrade.allow = 'allow';"
+  echo 'CREATE TEMP TABLE input (kind text, a text, b text, c text);'
+  echo "INSERT INTO input (kind) VALUES ('nofiles');"
+  cat "$FIXTURE/check.sql"
+} | psql_as postgres colliedesk >"$TMP/selftest" 2>&1 && fail 'the check passed a help center that reads another workspace'
+grep -q '^problem.help_centers: the reader of help center [0-9a-f-]* reads [0-9]* rows of other workspaces' "$TMP/selftest" ||
+  { cat "$TMP/selftest" >&2; fail 'the check missed a help center that reads another workspace'; }
 
 # The upgraded server boots and serves each workspace its own inbox.
 step 'serving the upgraded install'
 dc up -d --wait server >/dev/null 2>&1 || fail "$CANDIDATE did not become healthy on the upgraded database"
 check_inbox acme owner@acme.example
 check_inbox beta admin@beta.example
+check_help_center
 
 # The settings the previous release read from the environment are in the database now, imported once,
 # and the doctor says they can go from the environment (exit 1: warnings, no error). From 1.0.0 the
@@ -377,6 +469,9 @@ fi
 step 'running the new installer again on the upgraded install'
 cp "$TMP/compose.yaml" "$TMP/compose.previous"
 touch "$TMP/.initialized"
+# PostgreSQL cannot open data another major wrote, so the installer must keep the major the volume holds.
+pg_major() { echo 'SHOW server_version_num;' | psql_as postgres postgres -At | cut -c1-2; }
+major_before=$(pg_major)
 echo 'INTERNAL_SIGNUP_EMAILS=@upgrade.example' >>"$TMP/.env"
 echo 'SMTP_HOST=smtp.changed.invalid' >>"$TMP/.env"
 rerun=$(COLLIE_DESK_IMAGE=$CANDIDATE sh "$ROOT/install.sh" --dir "$TMP" --name 'Upgrade Desk' --email owner@acme.example </dev/null 2>&1) ||
@@ -390,6 +485,9 @@ else
   cmp -s "$TMP/compose.previous" "$TMP/compose.yaml.bak" || fail 'the installer did not keep the compose file it replaced as compose.yaml.bak'
 fi
 if grep -q 'SMTP_HOST' "$TMP/compose.yaml"; then fail 'the new compose file still passes SMTP_HOST'; fi
+[ "$(pg_major)" = "$major_before" ] || fail "the installer moved the database off PostgreSQL $major_before"
+grep -Eq "^    image: postgres:${major_before}[.-]" "$TMP/compose.yaml" ||
+  fail "the new compose file does not run PostgreSQL $major_before, the major of the database volume"
 [ "$(dc exec -T server /app/collie config get internal_signup.emails 2>/dev/null)" = 'internal_signup.emails=@upgrade.example' ] ||
   fail 'the installer did not import INTERNAL_SIGNUP_EMAILS from .env'
 [ "$(dc exec -T server /app/collie config get smtp.host 2>/dev/null)" = 'smtp.host=smtp.invalid' ] ||
@@ -397,6 +495,7 @@ if grep -q 'SMTP_HOST' "$TMP/compose.yaml"; then fail 'the new compose file stil
 dc exec -T server /app/collie config doctor >"$TMP/doctor.out" 2>&1 || :
 if grep -q 'SMTP_HOST' "$TMP/doctor.out"; then cat "$TMP/doctor.out" >&2; fail 'with the new compose file the doctor still names SMTP_HOST'; fi
 check_inbox acme owner@acme.example
+check_help_center
 step 'the installer moved the settings and kept the install and the old compose file'
 
 if [ "$RESTORE" = after ]; then

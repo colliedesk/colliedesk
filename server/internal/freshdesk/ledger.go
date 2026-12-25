@@ -24,6 +24,8 @@ const (
 	entityInlineImage = "inline_image"
 	entityTimeEntry   = "time_entry"
 	entityTag         = "tag"
+	// entityTicketField maps a Freshdesk custom field (its name) to a conversation field.
+	entityTicketField = "ticket_field"
 	entitySavedReply  = "saved_reply"
 	// entityCannedFolder marks a canned response folder that could not be read; a later run that reads it clears the mark.
 	entityCannedFolder = "saved_reply_folder"
@@ -63,6 +65,28 @@ type ticketMeta struct {
 	// Previous is the help center's primary language before the import made the source's its own
 	// (entity kb_primary_language); undo gives it back.
 	Previous string `json:"previous,omitempty"`
+	// HelpCenters are the help centers the import showed a top-level collection on; a rerun adds each
+	// one once, so a help center the team took the collection off stays that way.
+	HelpCenters []string `json:"help_centers,omitempty"`
+	// OffPrimary is the primary help center a run took a category's collection off, as Freshdesk showed
+	// the category only on other portals; undo, or Freshdesk showing it on the primary portal again,
+	// puts it back (placeOnPrimary, undoKBOffPrimary).
+	OffPrimary string `json:"off_primary,omitempty"`
+	// Fields are a ticket's custom fields with a value at Freshdesk that went to a conversation field;
+	// nil: not read yet (imported before fields, or their list was refused).
+	Fields *[]string `json:"fields,omitempty"`
+	// FieldType, FieldLabel and FieldGroup are a ticket field's at Freshdesk (entity ticket_field).
+	FieldType  string `json:"field_type,omitempty"`
+	FieldLabel string `json:"field_label,omitempty"`
+	FieldGroup string `json:"field_group,omitempty"`
+	// Choices are the options a ticket field's Freshdesk choices went to, by choice: a later run keeps
+	// to them, whatever the team renamed an option to.
+	Choices map[string]string `json:"choices,omitempty"`
+	// How a ticket field's name went, for the report of a later run: the suffixed name it was given,
+	// that it is a field the team already had, or that it was cut to the length a name takes.
+	Renamed   string `json:"renamed,omitempty"`
+	Reused    bool   `json:"reused,omitempty"`
+	Shortened bool   `json:"shortened,omitempty"`
 }
 
 type ledgerEntry struct {

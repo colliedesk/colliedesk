@@ -7,12 +7,12 @@ import (
 	"html/template"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/colliedesk/colliedesk/server/internal/domain"
+	"github.com/colliedesk/colliedesk/server/internal/kbformat"
 	"github.com/colliedesk/colliedesk/server/internal/kbhtml"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -30,10 +30,10 @@ var markdown = goldmark.New(
 	goldmark.WithExtensions(
 		// Alignment as an attribute: a style attribute would be refused by the page's CSP.
 		extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute)),
-		extension.Strikethrough, linkify{}, extension.TaskList, extension.Footnote),
-	goldmark.WithParserOptions(parser.WithAutoHeadingID(), parser.WithASTTransformers(util.Prioritized(publicLinks{}, 100), util.Prioritized(hiddenText{}, 200))),
+		extension.Strikethrough, linkify{}, extension.TaskList, extension.Footnote, kbformat.Extension),
+	goldmark.WithParserOptions(parser.WithAutoHeadingID(), parser.WithASTTransformers(util.Prioritized(publicLinks{}, 100), util.Prioritized(hiddenText{}, 200), util.Prioritized(callouts{}, 300))),
 	// Below the default renderers' 1000, so these functions replace theirs.
-	goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(rawHTML{}, 100))),
+	goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(rawHTML{}, 100), util.Prioritized(calloutHTML{}, 100), util.Prioritized(codeHTML{}, 100))),
 )
 
 // linkify is goldmark's Linkify (bare URLs, www. addresses and e-mail addresses become links), asked
@@ -73,7 +73,7 @@ var emailAddress = regexp.MustCompile("^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A
 
 // plain parses text for excerpts, leaving out what the page hides (hiddenText).
 var plain = goldmark.New(goldmark.WithExtensions(extension.Strikethrough, extension.Table),
-	goldmark.WithParserOptions(parser.WithASTTransformers(util.Prioritized(hiddenText{}, 200))))
+	goldmark.WithParserOptions(parser.WithASTTransformers(util.Prioritized(hiddenText{}, 200), util.Prioritized(callouts{}, 300))))
 
 // baseKey carries the help center's base path to publicLinks; libraryKey the page's library to
 // hiddenText, which must leave out what rawHTML will.
@@ -81,6 +81,9 @@ var baseKey, libraryKey = parser.NewContextKey(), parser.NewContextKey()
 
 // kbImageID matches the path an article uses for its own images, as the API writes it (lowercase):
 // the public image route looks for exactly this path in the published text.
+// helpCenterPath is an address the editor's Link to article writes: relative to the help center, not the host.
+var helpCenterPath = regexp.MustCompile(`^/[ac]/[^/]`)
+
 var kbImageID = regexp.MustCompile(`^` + regexp.QuoteMeta(domain.KBImagePath) + `([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`)
 
 // renderArticle turns an article's Markdown into HTML for a help center at base, with no library
@@ -92,35 +95,39 @@ func renderArticle(body, base string) (template.HTML, error) {
 // renderArticleWith is renderArticle for a text whose library videos are videos: each plays from the
 // help center at base, with its poster and size; any other <video> is left out.
 func renderArticleWith(body, base string, videos []domain.PublicKBVideo) (template.HTML, error) {
-	page, _, err := renderArticlePage(body, base, videos)
-	return page, err
+	page, err := renderArticlePage(body, base, "en", videos)
+	return page.body, err
 }
 
-// renderArticlePage is renderArticleWith that also reads the text as a list of questions
-// (questionList) from the same parse, so a page is parsed once.
-func renderArticlePage(body, base string, videos []domain.PublicKBVideo) (template.HTML, []faqItem, error) {
+// renderArticlePage is renderArticleWith for a page in the language lang (the help center's words
+// inside the text, such as a callout's label, are in it) that also reads the text as a list of
+// questions (questionList) from the same parse, so a page is parsed once.
+func renderArticlePage(body, base, lang string, videos []domain.PublicKBVideo) (rendered, error) {
 	var out bytes.Buffer
-	context := parser.NewContext(parser.WithIDs(&headingIDs{used: map[string]bool{}, next: map[string]int{}}))
+	context := parser.NewContext(parser.WithIDs(newHeadingIDs()))
 	context.Set(baseKey, base)
 	library := publicLibrary(base, videos)
 	context.Set(libraryKey, library)
 	// The node renderers are shared by every render; the writer carries this page's library to them.
-	writer := &pageWriter{Writer: bufio.NewWriter(&out), library: library}
+	writer := &pageWriter{Writer: bufio.NewWriter(&out), library: library, text: textFor(lang)}
 	source := tame([]byte(body))
 	document := markdown.Parser().Parse(text.NewReader(source), parser.WithContext(context))
 	if err := markdown.Renderer().Render(writer, source, document); err != nil {
-		return "", nil, err
+		return rendered{}, err
 	}
 	if err := writer.Flush(); err != nil {
-		return "", nil, err
+		return rendered{}, err
 	}
-	return template.HTML(out.String()), questionList(document, source), nil //nolint:gosec // goldmark escapes text; rawHTML keeps only kbhtml's output
+	return rendered{body: template.HTML(out.String()), faq: questionList(document, source), contents: contentsOf(document, source)}, nil //nolint:gosec // goldmark escapes text; rawHTML keeps only kbhtml's output
 }
 
-// pageWriter is the buffered writer goldmark renders a page into, with the library of that page.
+// pageWriter is the buffered writer goldmark renders a page into, with the library of that page and
+// what is left of its budget for colouring code.
 type pageWriter struct {
 	*bufio.Writer
 	library kbhtml.Library
+	text    uiText
+	code    codeBudget
 }
 
 func libraryOf(writer util.BufWriter) kbhtml.Library {
@@ -128,6 +135,14 @@ func libraryOf(writer util.BufWriter) kbhtml.Library {
 		return page.library
 	}
 	return publicLibrary("", nil)
+}
+
+// textOf is the help center's words in the language of the page being rendered.
+func textOf(writer util.BufWriter) uiText {
+	if page, ok := writer.(*pageWriter); ok {
+		return page.text
+	}
+	return uiTexts["en"]
 }
 
 // publicLibrary finds the videos of a page at base: the help center's own addresses, the poster's
@@ -248,6 +263,7 @@ func hasInline(node ast.Node) bool {
 // publicLinks rewrites the links of a text before it is rendered:
 //   - an image of the knowledge base points at the help center's public copy;
 //   - any other image becomes a link to it, since the page loads images from its own host only;
+//   - a link to an article or collection of the help center (/a/…, /c/…) keeps the help center's path;
 //   - a link whose scheme is not http, https, mailto or tel keeps its text and loses the link.
 type publicLinks struct{}
 
@@ -270,6 +286,8 @@ func (publicLinks) Transform(document *ast.Document, reader text.Reader, context
 		case *ast.Link:
 			if match := kbImageID.FindSubmatch(node.Destination); match != nil {
 				node.Destination = []byte(base + "/images/" + string(match[1]))
+			} else if helpCenterPath.Match(node.Destination) {
+				node.Destination = append([]byte(base), node.Destination...)
 			} else if !safeURL(string(node.Destination)) {
 				replace = append(replace, node)
 			}
@@ -335,28 +353,9 @@ func safeURL(value string) bool {
 // excerpt is the start of an article's text as plain words, at most limit characters, cut at a word.
 func excerpt(body string, limit int) string {
 	source := tame([]byte(body))
-	var words strings.Builder
-	_ = ast.Walk(plain.Parser().Parse(text.NewReader(source)), func(node ast.Node, entering bool) (ast.WalkStatus, error) {
-		// Words of one line join as written ("an **admin**." stays "an admin."); blocks and line
-		// breaks part with a space.
-		if !entering {
-			if node.Type() == ast.TypeBlock {
-				words.WriteByte(' ')
-			}
-			return ast.WalkContinue, nil
-		}
-		switch node := node.(type) {
-		case *ast.Text:
-			words.Write(node.Segment.Value(source))
-			if node.SoftLineBreak() || node.HardLineBreak() {
-				words.WriteByte(' ')
-			}
-		case *ast.CodeBlock, *ast.FencedCodeBlock, *ast.HTMLBlock, *ast.RawHTML:
-			return ast.WalkSkipChildren, nil
-		}
-		return ast.WalkContinue, nil
-	})
-	collapsed := strings.Join(strings.Fields(words.String()), " ")
+	// Words of one line join as written ("an **admin**." stays "an admin."); blocks and line breaks
+	// part with a space.
+	collapsed := strings.Join(strings.Fields(plainText(plain.Parser().Parse(text.NewReader(source)), source)), " ")
 	if utf8.RuneCountInString(collapsed) <= limit {
 		return collapsed
 	}
@@ -531,53 +530,4 @@ func deepMarker(line []byte) int {
 		}
 		i = marker + 1
 	}
-}
-
-// headingIDs names headings as goldmark does ("Reset password" is reset-password, the next one
-// reset-password-1, …) so anchors keep working, but remembers the next free suffix of each name:
-// goldmark tries every suffix from 1 again, which took 24 s for 25,000 headings of one name.
-type headingIDs struct {
-	used map[string]bool
-	next map[string]int
-}
-
-func (ids *headingIDs) Generate(value []byte, kind ast.NodeKind) []byte {
-	value = util.TrimRightSpace(util.TrimLeftSpace(value))
-	var name []byte
-	for i := 0; i < len(value); {
-		char := value[i]
-		size := util.UTF8Len(char)
-		i += int(size)
-		switch {
-		case size != 1:
-		case util.IsAlphaNumeric(char):
-			if 'A' <= char && char <= 'Z' {
-				char += 'a' - 'A'
-			}
-			name = append(name, char)
-		case util.IsSpace(char) || char == '-' || char == '_':
-			name = append(name, '-')
-		}
-	}
-	if len(name) == 0 {
-		name = []byte("id")
-		if kind == ast.KindHeading {
-			name = []byte("heading")
-		}
-	}
-	base := string(name)
-	if !ids.used[base] {
-		ids.used[base] = true
-		return name
-	}
-	for suffix := max(ids.next[base], 1); ; suffix++ {
-		if id := base + "-" + strconv.Itoa(suffix); !ids.used[id] {
-			ids.used[id], ids.next[base] = true, suffix+1
-			return []byte(id)
-		}
-	}
-}
-
-func (ids *headingIDs) Put(value []byte) {
-	ids.used[string(value)] = true
 }

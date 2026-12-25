@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"encoding/json"
+	"log/slog"
 	"net/http"
 	"regexp"
 
@@ -31,10 +33,11 @@ func callerOf(who auth.Principal) store.Caller {
 // that takes over the open and pending conversations.
 func (a *API) updateAgent(response http.ResponseWriter, request *http.Request) {
 	var input struct {
-		DisplayName *string `json:"display_name,omitempty"`
-		Role        *string `json:"role,omitempty"`
-		Active      *bool   `json:"active,omitempty"`
-		ReassignTo  *string `json:"reassign_to,omitempty"`
+		DisplayName *string         `json:"display_name,omitempty"`
+		Role        *string         `json:"role,omitempty"`
+		Active      *bool           `json:"active,omitempty"`
+		ReassignTo  *string         `json:"reassign_to,omitempty"`
+		PublicName  json.RawMessage `json:"public_name,omitempty"`
 	}
 	if err := decodeJSON(request, &input); err != nil {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Agent changes are invalid.")
@@ -52,8 +55,13 @@ func (a *API) updateAgent(response http.ResponseWriter, request *http.Request) {
 		writeStoreError(response, domain.ErrInvalidReassignTarget)
 		return
 	}
-	if input.DisplayName == nil && input.Active == nil {
-		writeError(response, http.StatusBadRequest, "invalid_request", "Send a display name or an active flag.")
+	if input.DisplayName == nil && input.Active == nil && input.PublicName == nil {
+		writeError(response, http.StatusBadRequest, "invalid_request", "Send a display name, a public name or an active flag.")
+		return
+	}
+	publicName, refusal := publicNameOf(input.PublicName)
+	if refusal != "" {
+		writeError(response, http.StatusBadRequest, "invalid_request", refusal)
 		return
 	}
 	if input.DisplayName != nil {
@@ -69,17 +77,49 @@ func (a *API) updateAgent(response http.ResponseWriter, request *http.Request) {
 		return
 	}
 	who := principal(request)
-	member, err := a.store.UpdateAgent(request.Context(), who.Workspace.ID, callerOf(who), request.PathValue("id"),
-		store.AgentUpdate{DisplayName: input.DisplayName, Active: input.Active, ReassignTo: input.ReassignTo})
+	agentID := request.PathValue("id")
+	// The person's copy in the sandbox is cleared when they are deactivated, and again before they come
+	// back, in case the first time failed.
+	revokeInSandbox := func() error { return nil }
+	if input.Active != nil {
+		sandbox, found, err := a.auth.SandboxOf(request.Context(), who.Workspace.ID)
+		if err != nil {
+			writeStoreError(response, err)
+			return
+		}
+		if found {
+			revokeInSandbox = func() error {
+				return a.store.RevokeInSandbox(request.Context(), who.Workspace.ID, sandbox.ID, agentID)
+			}
+		}
+		if *input.Active {
+			if err := revokeInSandbox(); err != nil {
+				writeStoreError(response, err)
+				return
+			}
+		}
+	}
+	member, err := a.store.UpdateAgent(request.Context(), who.Workspace.ID, callerOf(who), agentID,
+		store.AgentUpdate{DisplayName: input.DisplayName, Active: input.Active, ReassignTo: input.ReassignTo, PublicName: publicName})
 	if err != nil {
 		writeStoreError(response, err)
 		return
+	}
+	if input.Active != nil && !*input.Active {
+		// The deactivation is done and already shuts them out of the sandbox (auth.Authenticate).
+		if err := revokeInSandbox(); err != nil {
+			slog.Error("revoke the sandbox sessions of a deactivated person", "error", err, "workspace", who.Workspace.ID)
+		}
 	}
 	writeJSON(response, http.StatusOK, member)
 }
 
 func (a *API) listTags(response http.ResponseWriter, request *http.Request) {
-	items, err := a.store.ListTags(request.Context(), principal(request).Workspace.ID)
+	list := a.store.ListTags
+	if request.URL.Query().Get("counts") == "true" {
+		list = a.store.ListTagsWithCounts
+	}
+	items, err := list(request.Context(), principal(request).Workspace.ID)
 	if err != nil {
 		writeStoreError(response, err)
 		return

@@ -54,7 +54,7 @@ func TestToolHintsFollowFromTheirRoutes(t *testing.T) {
 		"colliedesk_reply_send":                {destructive: true}, // the same route with a reply body
 		"colliedesk_conversation_create":       {},
 		"colliedesk_conversation_start":        {destructive: true},
-		"colliedesk_saved_reply_delete":        {},                  // a DELETE into the trash
+		"colliedesk_saved_reply_trash":         {},                  // a DELETE into the trash, or out of it
 		"colliedesk_tag_delete":                {destructive: true}, // a DELETE for good
 		"colliedesk_token_revoke":              {destructive: true}, // a POST that revokes
 		"colliedesk_operator_revoke":           {},                  // a DELETE that a token only asks for
@@ -93,6 +93,7 @@ func TestToolOpenWorldFollowsFromTheirRoutes(t *testing.T) {
 		"colliedesk_results_share_link_create": true,  // a public link
 		"colliedesk_email_test_message_send":   false, // the message goes from the agent to its own channel
 		"colliedesk_saved_reply_create":        false,
+		"colliedesk_saved_reply_apply":         true,  // may email a reply; a status change may tell the customer
 		"colliedesk_ai_slot_set":               false, // switches AI on; the calls come later, not from this tool
 	}
 	found := 0

@@ -21,7 +21,13 @@ type contractKB struct {
 	trashArticleID, trashArticleSeen string
 	versionArticleID                 string
 	versionArticleSeen               string
-	imageID, imageSeen               string
+	// Published articles with unpublished changes: one to publish, one to discard.
+	publishDraftID, publishDraftSeen string
+	discardDraftID, discardDraftSeen string
+	// Published French translations with unpublished changes: one to publish, one to discard.
+	publishTranslationDraftID, publishTranslationDraftSeen string
+	discardTranslationDraftID, discardTranslationDraftSeen string
+	imageID, imageSeen                                     string
 	// Library items: one to move to the trash, one to delete, two already in the trash.
 	trashMediaID, deleteMediaID  string
 	restoreMediaID, purgeMediaID string
@@ -36,7 +42,12 @@ type contractKB struct {
 	// Translations: fr of the article (read, changed), pt of it (a version to restore), de of the
 	// versioned article (deleted), es of it in the trash (restored); a collection name in de to remove.
 	translationSeen, ptSeen, esTrashSeen, deSeen string
+	// Two help centers beside the primary: one to read and change, one to delete.
+	helpCenterID, deleteHelpCenterID string
 }
+
+// contractMissingGap is a gap id of no workspace: the contract workspace has no signals to group.
+const contractMissingGap = "00000000-0000-4000-8000-000000000346"
 
 // contractVideoPart is the part the contract case sends: the whole of a tiny upload.
 var contractVideoPart = []byte("ten bytes!")
@@ -44,6 +55,8 @@ var contractVideoPart = []byte("ten bytes!")
 func seedContractKB(t *testing.T, api http.Handler, admin string) contractKB {
 	t.Helper()
 	var kb contractKB
+	kb.helpCenterID = createHelpCenter(t, api, admin, "Contract hardware", "contract-hardware").ID
+	kb.deleteHelpCenterID = createHelpCenter(t, api, admin, "Contract old", "contract-old").ID
 	collection := kbCollection(t, api, admin, map[string]any{"name": "Contract collection"})
 	kb.collectionID, kb.collectionSeen = collection.ID, collection.UpdatedAt
 	deleted := kbCollection(t, api, admin, map[string]any{"name": "Contract empty collection"})
@@ -102,6 +115,8 @@ func seedContractKB(t *testing.T, api http.Handler, admin string) contractKB {
 	var edited kbArticleView
 	kbCall(t, api, http.MethodPatch, "/api/v1/kb/articles/"+versioned.ID, map[string]any{"updated_at": versioned.UpdatedAt, "body_md": "Second"}, admin, http.StatusOK, &edited)
 	kb.versionArticleID, kb.versionArticleSeen = versioned.ID, edited.UpdatedAt
+	kb.publishDraftID, kb.publishDraftSeen = contractDraft(t, api, admin, collection.ID, "Contract article with changes to publish")
+	kb.discardDraftID, kb.discardDraftSeen = contractDraft(t, api, admin, collection.ID, "Contract article with changes to discard")
 	kbCall(t, api, http.MethodPut, "/api/v1/help-center/languages", map[string]any{"languages": contractLanguages}, admin, http.StatusOK, nil)
 	var translation kbTranslationView
 	kbCall(t, api, http.MethodPost, "/api/v1/kb/articles/"+article.ID+"/translations", map[string]any{"locale": "fr", "title": "Article de contrat", "body_md": "x"}, admin, http.StatusCreated, &translation)
@@ -115,7 +130,39 @@ func seedContractKB(t *testing.T, api http.Handler, admin string) contractKB {
 	kbCall(t, api, http.MethodGet, "/api/v1/kb/articles/"+versioned.ID+"/translations/es", nil, admin, http.StatusOK, &translation)
 	kb.esTrashSeen = translation.UpdatedAt
 	kbCall(t, api, http.MethodPut, "/api/v1/kb/collections/"+collection.ID+"/translations/de", map[string]any{"name": "Vertragssammlung"}, admin, http.StatusOK, nil)
+	kb.publishTranslationDraftID, kb.publishTranslationDraftSeen = contractTranslationDraft(t, api, admin, collection.ID, "Contract translation with changes to publish")
+	kb.discardTranslationDraftID, kb.discardTranslationDraftSeen = contractTranslationDraft(t, api, admin, collection.ID, "Contract translation with changes to discard")
 	return kb
+}
+
+// contractTranslationDraft makes an article with a published French translation that has unpublished
+// changes, and answers the article's id and the translation's updated_at.
+func contractTranslationDraft(t *testing.T, api http.Handler, admin, collectionID, title string) (string, string) {
+	t.Helper()
+	article := kbArticle(t, api, admin, map[string]any{"collection_id": collectionID, "title": title, "body_md": "Published", "status": "published"})
+	var translation kbTranslationView
+	kbCall(t, api, http.MethodPost, "/api/v1/kb/articles/"+article.ID+"/translations",
+		map[string]any{"locale": "fr", "title": "Traduction", "body_md": "Publiée", "status": "published"}, admin, http.StatusCreated, &translation)
+	var saved kbDraftedTranslation
+	kbCall(t, api, http.MethodPatch, "/api/v1/kb/articles/"+article.ID+"/translations/fr",
+		map[string]any{"updated_at": translation.UpdatedAt, "body_md": "Pas encore publiée"}, admin, http.StatusOK, &saved)
+	if saved.Draft == nil {
+		t.Fatalf("%s has no translation draft", title)
+	}
+	return article.ID, saved.UpdatedAt
+}
+
+// contractDraft makes a published article with unpublished changes and answers its id and the
+// draft's updated_at.
+func contractDraft(t *testing.T, api http.Handler, admin, collectionID, title string) (string, string) {
+	t.Helper()
+	article := kbArticle(t, api, admin, map[string]any{"collection_id": collectionID, "title": title, "body_md": "Published", "status": "published"})
+	var saved kbDraftedArticle
+	kbCall(t, api, http.MethodPatch, "/api/v1/kb/articles/"+article.ID, map[string]any{"updated_at": article.UpdatedAt, "body_md": "Unpublished"}, admin, http.StatusOK, &saved)
+	if saved.Draft == nil {
+		t.Fatalf("%s has no draft", title)
+	}
+	return article.ID, saved.Draft.UpdatedAt
 }
 
 // contractLanguages are the contract workspace's languages besides English.
@@ -138,16 +185,31 @@ func kbImageRequest(token string, cookie *http.Cookie) *http.Request {
 func kbContractCases(f contractFixture) map[string]contractCase {
 	admin, kb := f.adminToken, f.kb
 	return map[string]contractCase{
-		"GET /api/v1/kb/collections":                                  {"/api/v1/kb/collections", nil, admin, 200, ""},
-		"POST /api/v1/kb/collections":                                 {"/api/v1/kb/collections", map[string]any{"name": "Created contract collection", "parent_id": kb.collectionID}, admin, 201, ""},
-		"GET /api/v1/kb/collections/trash":                            {"/api/v1/kb/collections/trash", nil, admin, 200, ""},
-		"PATCH /api/v1/kb/collections/{id}":                           {"/api/v1/kb/collections/" + kb.collectionID, map[string]any{"updated_at": kb.collectionSeen, "description": "Updated"}, admin, 200, ""},
-		"DELETE /api/v1/kb/collections/{id}":                          {"/api/v1/kb/collections/" + kb.deleteCollectionID + "?updated_at=" + url.QueryEscape(kb.deleteCollectionSeen), nil, admin, 204, ""},
-		"POST /api/v1/kb/collections/{id}/restore":                    {"/api/v1/kb/collections/" + kb.trashCollectionID + "/restore", map[string]any{"updated_at": kb.trashCollectionSeen}, admin, 200, ""},
-		"PUT /api/v1/kb/order":                                        {"/api/v1/kb/order", map[string]any{"parent_id": kb.collectionID, "collection_ids": []string{}, "article_ids": []string{}}, admin, 409, ""},
-		"GET /api/v1/kb/articles":                                     {"/api/v1/kb/articles?q=contract&status=draft", nil, admin, 200, ""},
-		"POST /api/v1/kb/articles":                                    {"/api/v1/kb/articles", map[string]any{"collection_id": kb.collectionID, "title": "Created contract article", "body_md": "Hi", "status": "published"}, admin, 201, ""},
-		"GET /api/v1/kb/articles/trash":                               {"/api/v1/kb/articles/trash", nil, admin, 200, ""},
+		"GET /api/v1/kb/collections":                    {"/api/v1/kb/collections", nil, admin, 200, ""},
+		"POST /api/v1/kb/collections":                   {"/api/v1/kb/collections", map[string]any{"name": "Created contract collection", "parent_id": kb.collectionID}, admin, 201, ""},
+		"GET /api/v1/kb/collections/trash":              {"/api/v1/kb/collections/trash", nil, admin, 200, ""},
+		"PATCH /api/v1/kb/collections/{id}":             {"/api/v1/kb/collections/" + kb.collectionID, map[string]any{"updated_at": kb.collectionSeen, "description": "Updated"}, admin, 200, ""},
+		"DELETE /api/v1/kb/collections/{id}":            {"/api/v1/kb/collections/" + kb.deleteCollectionID + "?updated_at=" + url.QueryEscape(kb.deleteCollectionSeen), nil, admin, 204, ""},
+		"POST /api/v1/kb/collections/{id}/restore":      {"/api/v1/kb/collections/" + kb.trashCollectionID + "/restore", map[string]any{"updated_at": kb.trashCollectionSeen}, admin, 200, ""},
+		"PUT /api/v1/kb/order":                          {"/api/v1/kb/order", map[string]any{"parent_id": kb.collectionID, "collection_ids": []string{}, "article_ids": []string{}}, admin, 409, ""},
+		"GET /api/v1/kb/articles":                       {"/api/v1/kb/articles?q=contract&status=draft", nil, admin, 200, ""},
+		"POST /api/v1/kb/articles":                      {"/api/v1/kb/articles", map[string]any{"collection_id": kb.collectionID, "title": "Created contract article", "body_md": "Hi", "status": "published"}, admin, 201, ""},
+		"GET /api/v1/kb/articles/trash":                 {"/api/v1/kb/articles/trash", nil, admin, 200, ""},
+		"GET /api/v1/kb/articles/export.csv":            {"/api/v1/kb/articles/export.csv?status=draft&tag=contract", nil, admin, 200, ""},
+		"GET /api/v1/kb/tags":                           {"/api/v1/kb/tags", nil, admin, 200, ""},
+		"GET /api/v1/kb/searches/report":                {"/api/v1/kb/searches/report", nil, admin, 200, ""},
+		"GET /api/v1/kb/gaps":                           {"/api/v1/kb/gaps?status=open&kind=vote_no", nil, admin, 200, ""},
+		"GET /api/v1/kb/gaps/{id}":                      {"/api/v1/kb/gaps/" + contractMissingGap, nil, admin, 404, ""},
+		"PATCH /api/v1/kb/gaps/{id}":                    {"/api/v1/kb/gaps/" + contractMissingGap, map[string]any{"status": "dismissed"}, admin, 404, ""},
+		"POST /api/v1/kb/gaps/{id}/draft":               {"/api/v1/kb/gaps/" + contractMissingGap + "/draft", map[string]any{}, admin, 404, ""},
+		"POST /api/v1/kb/gaps/import-drafts/{id}/start": {"/api/v1/kb/gaps/import-drafts/" + contractMissingGap + "/start", map[string]any{"cost_micro_usd": nil}, admin, 404, ""},
+		"PATCH /api/v1/kb/gaps/import-drafts/{id}":      {"/api/v1/kb/gaps/import-drafts/" + contractMissingGap, map[string]any{"hidden": true}, admin, 404, ""},
+		"POST /api/v1/kb/gaps/{id}/article":             {"/api/v1/kb/gaps/" + contractMissingGap + "/article", map[string]any{}, admin, 404, ""},
+		// The request is filed first and taken back after it: routes run in the order they are registered.
+		"POST /api/v1/conversations/{id}/article-request":   {"/api/v1/conversations/" + f.conversationID + "/article-request", map[string]any{"title": "Export the contract invoices"}, admin, 201, ""},
+		"DELETE /api/v1/conversations/{id}/article-request": {"/api/v1/conversations/" + f.conversationID + "/article-request", nil, admin, 204, ""},
+		"POST /api/v1/conversations/{id}/messages/{messageId}/article": {"/api/v1/conversations/" + f.conversationID + "/messages/" + f.failedReplyID + "/article",
+			map[string]any{"collection_id": kb.collectionID}, admin, 201, ""},
 		"GET /api/v1/kb/articles/{id}":                                {"/api/v1/kb/articles/" + kb.articleID, nil, admin, 200, ""},
 		"PATCH /api/v1/kb/articles/{id}":                              {"/api/v1/kb/articles/" + kb.articleID, map[string]any{"updated_at": kb.articleSeen, "status": "published"}, admin, 200, ""},
 		"DELETE /api/v1/kb/articles/{id}":                             {"/api/v1/kb/articles/" + kb.deleteArticleID + "?updated_at=" + url.QueryEscape(kb.deleteArticleSeen), nil, admin, 204, ""},
@@ -156,8 +218,16 @@ func kbContractCases(f contractFixture) map[string]contractCase {
 		"POST /api/v1/kb/articles/{id}/versions/{version}/restore":    {"/api/v1/kb/articles/" + kb.versionArticleID + "/versions/1/restore", map[string]any{"updated_at": kb.versionArticleSeen}, admin, 200, ""},
 		"POST /api/v1/kb/articles/{id}/ai-exclusion":                  {"/api/v1/kb/articles/" + kb.articleID + "/ai-exclusion", nil, admin, 200, ""},
 		"DELETE /api/v1/kb/articles/{id}/ai-exclusion":                {"/api/v1/kb/articles/" + kb.versionArticleID + "/ai-exclusion", nil, admin, 200, ""},
+		"POST /api/v1/kb/articles/{id}/draft/publish":                 {"/api/v1/kb/articles/" + kb.publishDraftID + "/draft/publish", map[string]any{"updated_at": kb.publishDraftSeen}, admin, 200, ""},
+		"DELETE /api/v1/kb/articles/{id}/draft":                       {"/api/v1/kb/articles/" + kb.discardDraftID + "/draft?updated_at=" + url.QueryEscape(kb.discardDraftSeen), nil, admin, 200, ""},
+		"GET /api/v1/kb/articles/{id}/votes":                          {path: "/api/v1/kb/articles/" + kb.articleID + "/votes", token: admin, status: 200},
+		"POST /api/v1/kb/articles/{id}/votes/reset":                   {path: "/api/v1/kb/articles/" + kb.articleID + "/votes/reset", token: admin, status: 200},
+		"GET /api/v1/kb/articles/{id}/conflicts":                      {path: "/api/v1/kb/articles/" + kb.articleID + "/conflicts", token: admin, status: 200},
+		"POST /api/v1/kb/articles/{id}/conflicts/clear":               {path: "/api/v1/kb/articles/" + kb.articleID + "/conflicts/clear", token: admin, status: 200},
+		"GET /api/v1/kb/articles/{id}/stats":                          {path: "/api/v1/kb/articles/" + kb.articleID + "/stats", token: admin, status: 200},
 		"POST /api/v1/kb/images":                                      {path: kbImagesPath, token: admin, status: 201},
 		"GET /api/v1/kb/images/{id}":                                  {path: "/api/v1/kb/images/" + kb.imageID, token: admin, status: 200},
+		"POST /api/v1/kb/images/import":                               {"/api/v1/kb/images/import", map[string]any{"url": f.remoteImageURL}, admin, 201, ""},
 		"GET /api/v1/kb/media":                                        {path: "/api/v1/kb/media?usage=unused&sort=largest", token: admin, status: 200},
 		"PATCH /api/v1/kb/media/{id}":                                 {"/api/v1/kb/media/" + kb.imageID, map[string]any{"updated_at": kb.imageSeen, "alt": "The settings screen"}, admin, 200, ""},
 		"GET /api/v1/kb/media/trash":                                  {path: "/api/v1/kb/media/trash", token: admin, status: 200},
@@ -194,19 +264,37 @@ func kbContractCases(f contractFixture) map[string]contractCase {
 			map[string]any{"updated_at": kb.ptSeen}, admin, 200, ""},
 		"PUT /api/v1/kb/collections/{id}/translations/{locale}":    {"/api/v1/kb/collections/" + kb.collectionID + "/translations/fr", map[string]any{"name": "Collection de contrat"}, admin, 200, ""},
 		"DELETE /api/v1/kb/collections/{id}/translations/{locale}": {"/api/v1/kb/collections/" + kb.collectionID + "/translations/de", nil, admin, 200, ""},
+		"GET /api/v1/help-centers":                                 {"/api/v1/help-centers", nil, admin, 200, ""},
+		"POST /api/v1/help-centers":                                {"/api/v1/help-centers", map[string]any{"name": "Contract billing", "handle": "contract-billing", "locale": "en"}, admin, 201, ""},
+		"GET /api/v1/help-centers/{id}":                            {"/api/v1/help-centers/" + kb.helpCenterID, nil, admin, 200, ""},
+		"GET /api/v1/help-centers/{id}/pending-requests":           {"/api/v1/help-centers/" + kb.helpCenterID + "/pending-requests", nil, admin, 200, ""},
+		"PATCH /api/v1/help-centers/{id}":                          {"/api/v1/help-centers/" + kb.helpCenterID, map[string]any{"title": "Contract devices"}, admin, 200, ""},
+		"DELETE /api/v1/help-centers/{id}":                         {"/api/v1/help-centers/" + kb.deleteHelpCenterID, nil, admin, 204, ""},
 		"GET /api/v1/help-center":                                  {"/api/v1/help-center", nil, admin, 200, ""},
 		"PUT /api/v1/help-center":                                  {"/api/v1/help-center", map[string]any{"enabled": true, "title": "Contract help", "locale": "en"}, admin, 200, ""},
 		"GET /api/v1/help-center/theme":                            {path: "/api/v1/help-center/theme", token: admin, status: 200},
-		"PUT /api/v1/help-center/theme":                            {"/api/v1/help-center/theme", map[string]any{"logo_media_id": kb.imageID, "colors": map[string]any{"primary": "#0b5cad"}, "custom_css": ""}, admin, 200, ""},
+		"PUT /api/v1/help-center/theme":                            {"/api/v1/help-center/theme", map[string]any{"logo_media_id": kb.imageID, "colors": map[string]any{"primary": "#0b5cad"}, "custom_css": "", "header_links": []any{map[string]any{"label": "Pricing", "url": "https://acme.example/pricing"}}, "social_links": map[string]any{"x": "https://x.com/acme"}}, admin, 200, ""},
 		"GET /api/v1/help-center/domain":                           {path: "/api/v1/help-center/domain", token: admin, status: 200},
 		"PUT /api/v1/help-center/domain":                           {"/api/v1/help-center/domain", map[string]any{"hostname": "help.contract.example"}, admin, 200, ""},
 		"POST /api/v1/help-center/domain/check":                    {"/api/v1/help-center/domain/check", nil, admin, 404, ""},
 		"DELETE /api/v1/help-center/domain":                        {path: "/api/v1/help-center/domain", token: admin, status: 200},
 		"GET /api/v1/help-center/search-console":                   {path: "/api/v1/help-center/search-console", token: admin, status: 200},
 		"GET /api/v1/help-center/freshdesk-redirect":               {path: "/api/v1/help-center/freshdesk-redirect?plan=pro", token: admin, status: 200},
-		"PUT /api/v1/help-center/search-console":                   {"/api/v1/help-center/search-console", map[string]any{"google_site_verification": "Ab3dEf6hIj9lMn2pQr5tUv8xYz1-Ab3dEf6hIj9lMn2"}, admin, 200, ""},
-		"POST /api/v1/help-center/theme/check":                     {"/api/v1/help-center/theme/check", map[string]any{"colors": map[string]any{"text": "#999999"}}, admin, 200, ""},
-		"POST /api/v1/help-center/theme/preview":                   {"/api/v1/help-center/theme/preview", map[string]any{"page": "article", "theme": map[string]any{"colors": map[string]any{"text": "#999999"}}}, admin, 200, ""},
+		"GET /api/v1/help-center/analytics":                        {path: "/api/v1/help-center/analytics", token: admin, status: 200},
+		"PUT /api/v1/help-center/analytics": {"/api/v1/help-center/analytics",
+			map[string]any{"provider": "plausible", "enabled": true, "plausible_domain": "help.contract.example"}, admin, 200, ""},
+		// The contract server runs without a page view sender.
+		"POST /api/v1/help-center/analytics/test":  {path: "/api/v1/help-center/analytics/test", token: admin, status: 503},
+		"PUT /api/v1/help-center/search-console":   {"/api/v1/help-center/search-console", map[string]any{"google_site_verification": "Ab3dEf6hIj9lMn2pQr5tUv8xYz1-Ab3dEf6hIj9lMn2"}, admin, 200, ""},
+		"POST /api/v1/help-center/theme/check":     {"/api/v1/help-center/theme/check", map[string]any{"colors": map[string]any{"text": "#999999"}}, admin, 200, ""},
+		"POST /api/v1/help-center/theme/preview":   {"/api/v1/help-center/theme/preview", map[string]any{"page": "article", "theme": map[string]any{"colors": map[string]any{"text": "#999999"}}}, admin, 200, ""},
+		"PUT /api/v1/kb/articles/{id}/attachments": {"/api/v1/kb/articles/" + kb.articleID + "/attachments", map[string]any{"media_ids": []string{}}, admin, 200, ""},
+		"PUT /api/v1/kb/articles/{id}/translations/{locale}/attachments": {"/api/v1/kb/articles/" + kb.articleID + "/translations/fr/attachments",
+			map[string]any{"media_ids": []string{}}, admin, 200, ""},
+		"POST /api/v1/kb/articles/{id}/translations/{locale}/draft/publish": {"/api/v1/kb/articles/" + kb.publishTranslationDraftID + "/translations/fr/draft/publish",
+			map[string]any{"updated_at": kb.publishTranslationDraftSeen}, admin, 200, ""},
+		"DELETE /api/v1/kb/articles/{id}/translations/{locale}/draft": {"/api/v1/kb/articles/" + kb.discardTranslationDraftID + "/translations/fr/draft?updated_at=" +
+			url.QueryEscape(kb.discardTranslationDraftSeen), nil, admin, 200, ""},
 		// The contract server has no HELP_CENTER_DOMAIN, so every host name is refused.
 		"GET /api/v1/public/help-center/tls-ask": {"/api/v1/public/help-center/tls-ask?domain=acme.help.example.net", nil, "", 404, ""},
 	}

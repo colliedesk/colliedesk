@@ -76,6 +76,8 @@ type ChatSource struct {
 	Version   int     `json:"version"`
 	Title     *string `json:"title"`
 	Folder    *string `json:"folder"`
+	// Public says the help center shows the article now.
+	Public bool `json:"-"`
 }
 
 // ChatTurn is one question and answer of a transcript.
@@ -135,7 +137,7 @@ func (s *Service) ChatSessions(ctx context.Context, workspaceID string, filter C
 	}
 	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT `+chatSummaryColumns+` FROM ai_chat_sessions s JOIN channels c ON c.workspace_id=s.workspace_id AND c.id=s.channel_id
-			WHERE s.workspace_id=$1 AND ($2='' OR s.channel_id::text=$2) AND ($3='' OR s.status=$3)
+			WHERE s.workspace_id=$1 AND ($2='' OR s.channel_id::text=$2) AND ($3='' OR s.status=$3) AND `+chatAskedAI+`
 				AND (NOT $4 OR EXISTS (SELECT 1 FROM ai_chat_feedback f JOIN ai_chat_turns t ON t.workspace_id=f.workspace_id AND t.id=f.turn_id
 					WHERE f.workspace_id=s.workspace_id AND t.session_id=s.id AND f.rating='not_helpful'))
 				AND ($5::timestamptz IS NULL OR (s.last_turn_at,s.id::text)<($5,$6)) AND ($8='' OR s.conversation_id::text=$8)
@@ -182,7 +184,7 @@ func (s *Service) ChatSession(ctx context.Context, workspaceID, id string) (Chat
 	var chat ChatSession
 	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
 		row := tx.QueryRow(ctx, `SELECT `+chatSummaryColumns+`,s.history_cut_at FROM ai_chat_sessions s
-			JOIN channels c ON c.workspace_id=s.workspace_id AND c.id=s.channel_id WHERE s.workspace_id=$1 AND s.id=$2`, workspaceID, id)
+			JOIN channels c ON c.workspace_id=s.workspace_id AND c.id=s.channel_id WHERE s.workspace_id=$1 AND s.id=$2 AND `+chatAskedAI, workspaceID, id)
 		var summary ChatSessionSummary
 		err := row.Scan(&summary.ID, &summary.ChannelID, &summary.ChannelName, &summary.Surface, &summary.Status, &summary.Turns, &summary.FirstQ, &summary.NotHelpful,
 			&summary.Conversation, &summary.CreatedAt, &summary.LastTurnAt, &summary.EndedAt, &chat.HistoryCutAt)
@@ -222,7 +224,8 @@ func readChatTurns(ctx context.Context, tx pgx.Tx, workspaceID, sessionID string
 	for i, turn := range turns {
 		index[turn.ID] = i
 	}
-	sources, err := tx.Query(ctx, `SELECT o.turn_id::text,o.ordinal,o.kb_article_id::text,o.article_number,o.article_version,o.title,o.folder
+	sources, err := tx.Query(ctx, `SELECT o.turn_id::text,o.ordinal,o.kb_article_id::text,o.article_number,o.article_version,o.title,o.folder,
+			EXISTS (SELECT 1 FROM kb_public_articles kp WHERE kp.workspace_id=o.workspace_id AND kp.id=o.kb_article_id)
 		FROM ai_chat_sources o JOIN ai_chat_turns t ON t.workspace_id=o.workspace_id AND t.id=o.turn_id
 		WHERE o.workspace_id=$1 AND t.session_id=$2 ORDER BY t.seq,o.ordinal`, workspaceID, sessionID)
 	if err != nil {
@@ -232,7 +235,7 @@ func readChatTurns(ctx context.Context, tx pgx.Tx, workspaceID, sessionID string
 	for sources.Next() {
 		var turnID string
 		var source ChatSource
-		if err := sources.Scan(&turnID, &source.Ordinal, &source.ArticleID, &source.Number, &source.Version, &source.Title, &source.Folder); err != nil {
+		if err := sources.Scan(&turnID, &source.Ordinal, &source.ArticleID, &source.Number, &source.Version, &source.Title, &source.Folder, &source.Public); err != nil {
 			return nil, err
 		}
 		if i, ok := index[turnID]; ok {
@@ -340,12 +343,12 @@ func (s *Service) ChatUsage(ctx context.Context, workspaceID string, month time.
 				(SELECT count(*) FROM ai_chat_turns WHERE workspace_id=$1 AND status IN ('answered','no_source') AND created_at>=$4),
 				(SELECT COALESCE(sum(CASE WHEN status='started' THEN COALESCE(reserved_micro_usd,0) ELSE COALESCE(cost_micro_usd,0) END),0)
 					FROM ai_usage WHERE workspace_id=$1 AND feature='chat' AND started_at>=$2 AND started_at<$3),
-				(SELECT count(*) FROM ai_chat_sessions WHERE workspace_id=$1 AND created_at>=$2 AND created_at<$3),
-				(SELECT count(*) FROM ai_chat_sessions WHERE workspace_id=$1 AND status='handed_off' AND created_at>=$2 AND created_at<$3),
+				(SELECT count(*) FROM ai_chat_sessions s WHERE s.workspace_id=$1 AND s.created_at>=$2 AND s.created_at<$3 AND `+chatAskedAI+`),
+				(SELECT count(*) FROM ai_chat_sessions s WHERE s.workspace_id=$1 AND s.status='handed_off' AND s.created_at>=$2 AND s.created_at<$3 AND `+chatAskedAI+`),
 				(SELECT count(*) FILTER (WHERE f.rating='helpful') FROM ai_chat_feedback f WHERE f.workspace_id=$1 AND f.created_at>=$2 AND f.created_at<$3),
 				(SELECT count(*) FROM ai_chat_feedback f WHERE f.workspace_id=$1 AND f.created_at>=$2 AND f.created_at<$3),
-				(SELECT count(*) FROM kb_articles a JOIN help_centers h ON h.workspace_id=a.workspace_id AND h.enabled
-					WHERE a.workspace_id=$1 AND a.status='published' AND a.deleted_at IS NULL AND NOT a.ai_excluded)`,
+				(SELECT count(*) FROM kb_articles a JOIN help_centers h ON h.workspace_id=a.workspace_id AND h.primary_help_center AND h.enabled
+					WHERE a.workspace_id=$1 AND NOT a.ai_excluded AND EXISTS (SELECT 1 FROM kb_help_chat_articles kv WHERE kv.workspace_id=a.workspace_id AND kv.id=a.id))`,
 			workspaceID, month, month.AddDate(0, 1, 0), day).
 			Scan(&usage.Answers, &usage.AnswersToday, &spent, &usage.Chats, &usage.HandedOff, &usage.Helpful, &usage.Rated, &usage.Articles)
 		if err != nil {
@@ -378,3 +381,7 @@ func (s *Service) ChatUsage(ctx context.Context, workspaceID string, month time.
 	})
 	return usage, err
 }
+
+// chatAskedAI keeps a chat session s that asked the AI at least once: a live chat started at its
+// hand-off with no question (the AI off) is no AI chat, so its lists and counts leave it out.
+const chatAskedAI = `EXISTS (SELECT 1 FROM ai_chat_turns ct WHERE ct.workspace_id=s.workspace_id AND ct.session_id=s.id)`

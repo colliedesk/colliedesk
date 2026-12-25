@@ -13,6 +13,10 @@ var attributionValue = regexp.MustCompile(`^[A-Za-z0-9._-]{1,300}$`)
 // page, never its path or query. A URL, a single label such as localhost or an uppercase spelling is dropped.
 var referrerHost = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
+// landingPath is the path of a colliedesk.com page as its links spell it: lowercase, no query, no host,
+// no escapes. Anything else is dropped rather than turned into a path that was never opened.
+var landingPath = regexp.MustCompile(`^/[a-z0-9/._-]{0,200}$`)
+
 // clickIDMaxAge bounds the click time a browser reports. The sign-in page remembers a landing for a day;
 // anything older or in the future is not a time this server can trust, so the sign-up time stands in.
 const clickIDMaxAge = 7 * 24 * time.Hour
@@ -26,6 +30,8 @@ type Attribution struct {
 	// ReferrerHost is the site whose link first brought the browser to the sign-in page (claude.ai, a blog),
 	// which is all an AI assistant's link without utm_* keys says. Empty when the browser named none.
 	ReferrerHost string
+	// LandingPath is the first colliedesk.com page of the visit that ended in the sign-up (/vs/zendesk).
+	LandingPath string
 	// ClickIDSeenAt is when the browser first saw a click ID; Meta reads it as the click time (fbc).
 	// Zero when there is no click ID.
 	ClickIDSeenAt time.Time
@@ -47,6 +53,9 @@ func ParseAttribution(values map[string]string, now time.Time) Attribution {
 	}
 	if host := values["referrer"]; len(host) <= 253 && referrerHost.MatchString(host) {
 		parsed.ReferrerHost = host
+	}
+	if path := values["landing_path"]; landingPath.MatchString(path) {
+		parsed.LandingPath = path
 	}
 	if parsed.TTCLID == "" && parsed.FBCLID == "" {
 		return parsed
@@ -78,6 +87,6 @@ func (a Attribution) fields() map[string]string {
 	return map[string]string{
 		"utm_source": a.UTMSource, "utm_medium": a.UTMMedium, "utm_campaign": a.UTMCampaign,
 		"utm_content": a.UTMContent, "utm_term": a.UTMTerm, "ttclid": a.TTCLID, "fbclid": a.FBCLID,
-		"referrer_host": a.ReferrerHost,
+		"referrer_host": a.ReferrerHost, "landing_path": a.LandingPath,
 	}
 }

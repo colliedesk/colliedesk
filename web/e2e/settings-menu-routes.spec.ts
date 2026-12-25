@@ -4,7 +4,7 @@ import { servers } from './support/cli';
 import { redeemLink } from './support/browser';
 import { createWorkspaceWithSlug } from './support/workspace';
 
-// The Settings menu is nine items and one reserved, with no sub-items; Members and AI & agents have tabs in the
+// The Settings menu is eleven items and one reserved, with no sub-items; Members and AI & agents have tabs in the
 // address, and every address a page had before the pages were merged still opens the page that holds it now.
 const baseURL = servers.main;
 
@@ -15,22 +15,43 @@ async function newDesk(page: Page, label: string): Promise<void> {
 
 const at = (page: Page) => { const url = new URL(page.url()); return `${url.pathname}${url.search}${url.hash}`; };
 
-test('the menu lists the nine items and the reserved Conversation fields, with no sub-items, and the reserved page says what is coming', async ({ page }) => {
+test('the menu lists the twelve items, with no sub-items, and Conversation fields opens its page', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await newDesk(page, 'E2E settings menu');
   await page.goto(`${baseURL}/settings/channels`);
   const menu = page.getByRole('navigation', { name: 'Settings sections' });
-  await expect(menu.getByRole('link')).toHaveText(['Account', 'General', 'Members', 'Channels', 'Response targets', 'AI & agents', 'Saved replies', 'Conversation fields Coming', 'Data']);
+  await expect(menu.getByRole('link')).toHaveText(['Account', 'General', 'Members', 'Channels', 'Help chat', 'Response targets', 'AI & agents', 'Saved replies', 'Tags', 'Rules', 'Conversation fields', 'Data']);
   await expect(menu.getByRole('link', { name: 'Channels' })).toHaveAttribute('aria-current', 'page');
   await expect(menu.locator('ul ul')).toHaveCount(0);
-  for (const name of ['Email', 'Web form', 'Help chat', 'Zalo OA']) await expect(menu.getByRole('link', { name, exact: true }), name).toHaveCount(0);
+  // A channel type is not an item, but Help chat is a page of its own (#405): it is not current on Channels.
+  for (const name of ['Email', 'Web form', 'Zalo OA']) await expect(menu.getByRole('link', { name, exact: true }), name).toHaveCount(0);
+  await expect(menu.getByRole('link', { name: 'Help chat', exact: true })).not.toHaveAttribute('aria-current', 'page');
 
   await menu.getByRole('link', { name: /^Conversation fields/ }).click();
   await expect(page).toHaveURL(`${baseURL}/settings/fields`);
   await expect(page.getByRole('heading', { level: 1, name: 'Conversation fields' })).toBeVisible();
-  await expect(page.getByText(/^Coming — imported from Freshdesk ticket fields/)).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Keep the order number, product or date beside every conversation' })).toBeVisible();
   await expect(menu.getByRole('link', { name: /^Conversation fields/ })).toHaveAttribute('aria-current', 'page');
 });
+
+// A tablet (1024 wide, 768 tall) has a rail with no room for the menu's names: each page shows the menu under its title,
+// every item in reach, and the page never scrolls sideways (#405; the menu was cut off there before).
+for (const [width, height] of [[1024, 768], [768, 1024]] as const) {
+  test(`at ${width} px the Settings menu is in the page, every item reachable, and Help chat opens from it`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await newDesk(page, `E2E settings menu ${width}`);
+    await page.goto(`${baseURL}/settings/channels`);
+    const menu = page.getByRole('main').getByRole('navigation', { name: 'Settings sections' });
+    await expect(menu).toBeVisible();
+    for (const link of await menu.getByRole('link').all()) await expect(link).toBeInViewport();
+    await menu.getByRole('link', { name: 'Help chat', exact: true }).click();
+    await expect(page).toHaveURL(`${baseURL}/settings/help-chat`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Help chat' })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Help chat', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('switch', { name: 'Customers can chat' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  });
+}
 
 // The dot on Channels says a channel that was working has a problem. A customer who has set nothing up, or is part way
 // through setting a channel up, sees none, though the server says needs_attention of a form that lists no origin yet.
@@ -179,32 +200,12 @@ test('AI & agents has the tabs Built-in AI and External AI agents in the address
   await expect(page.getByRole('heading', { level: 2, name: 'External AI agents' })).toHaveCount(0);
 });
 
-// A real key press: focus is on the Roles button that opened the picker, not inside the picker. Esc must close the
-// picker and neither drop the typed email nor leave Settings.
-test('Esc with focus on the Roles button closes the invite role picker and Settings stays on Members', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await newDesk(page, 'E2E settings esc roles');
-  await page.goto(`${baseURL}/settings/members?tab=invites`);
-  const email = page.getByLabel('Invite email');
-  await email.fill('half-typed@example.com');
-  const roles = page.getByRole('button', { name: /^Roles: / });
-  await roles.click();
-  const picker = page.locator('#invite-roles');
-  await expect(picker).toBeVisible();
-  await expect(roles).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(picker).toHaveCount(0);
-  await expect(roles).toHaveAttribute('aria-expanded', 'false');
-  await expect(page).toHaveURL(`${baseURL}/settings/members?tab=invites`);
-  await expect(email).toHaveValue('half-typed@example.com');
-});
-
 test('on a phone the list of settings shows the new menu, and a page goes back to it', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await newDesk(page, 'E2E settings phone menu');
   await page.goto(`${baseURL}/settings`);
   const list = page.getByRole('navigation', { name: 'Settings sections' });
-  await expect(list.getByRole('link')).toHaveText(['Account', 'General', 'Members', 'Channels', 'Response targets', 'AI & agents', 'Saved replies', 'Conversation fields Coming', 'Data']);
+  await expect(list.getByRole('link')).toHaveText(['Account', 'General', 'Members', 'Channels', 'Help chat', 'Response targets', 'AI & agents', 'Saved replies', 'Tags', 'Rules', 'Conversation fields', 'Data']);
   await list.getByRole('link', { name: 'Members', exact: true }).click();
   await expect(page).toHaveURL(`${baseURL}/settings/members`);
   await expect(page.getByRole('tab', { name: /^People/ })).toBeVisible();

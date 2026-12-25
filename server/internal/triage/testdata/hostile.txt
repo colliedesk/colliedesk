@@ -1,0 +1,40 @@
+2026/12/24 10:00:00 ERROR api request request_id=a1b2c3d4e5f6 method=GET path=/api/v1/conversations/0b6f8a8e-3c4d-4e5f-8a9b-0c1d2e3f4a5b status=500 duration_ms=12
+2026/12/24 10:00:01 ERROR api request request_id=sk-ant-api03-abcdefghij method=POST path=/api/v1/auth/invite/pairtokenSECRET123 status=401 duration_ms=3
+2026/12/24 10:00:02 WARN readiness check failed check=postgres error="failed to connect to `user=colliedesk database=acmedb`: db.acme-corp.internal:5432 (10.20.30.40): failed SASL auth: FATAL: password authentication failed for user \"colliedesk\" (SQLSTATE 28P01)"
+2026/12/24 10:00:03 WARN readiness check failed check=acme_corp error="postgres://admin:hunter2pass@db.acme-corp.internal:5432/x: SQLSTATE JOHNS"
+2026/12/24 10:00:04 ERROR AI task failed task=acme-task-9 kind=acme_corp error="Bearer abc.def.ghi rejected"
+2026/12/24 10:00:05 ERROR mcp tool call workspace=acme-ws tool=colliedesk_acme token=oauth outcome=acme_outcome error_type=acme_leak duration_ms=4 request_id=sk-ant-api03-mcpsecret error="SMTP AUTH: 535 5.7.8 jane@acme-corp.com rejected"
+2026/12/24 10:00:06 WARN server settings missing feature=acme_feature missing="[AKIAIOSFODNN7EXAMPLE]"
+2026/12/24 10:00:07 ERROR unlisted message of Nguyễn Văn An about re_123456789abcdef slug=acme-corp hostname=helpdesk.acme-corp.com from=jane@acme-corp.com domain=acme-corp.com phone=+84912345678 "weird key sk-ant-xyz"=1 sk-ant-api03-keyname=2
+2026/12/24 10:00:08 ERROR api request request_id=a1b2c3d4e5f6 method=acme path=/help/acme-corp/secret status=912345678901 duration_ms=912345678901 count=84912345678 attempts=912345678901
+2026/12/24 10:00:09 ERROR readiness check failed jane@acme-corp.com 0912 345 678
+2026/12/24 10:00:10 ERROR Chị Lan ơi gọi 0912 345 678
+2026/12/24 10:00:11 INFO jane.doe@example.com signed in
+2026/12/24 10:00:12 WARN help center: render an article of workspace acme-ws: Jane Doe wrote sk-ant-api03-printf
+Please call me at +84912345678, this is Chị Lan
+ERROR my password is hunter2pass
+-----BEGIN PRIVATE KEY-----
+MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj
+-----END PRIVATE KEY-----
+eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sigsecret
+https://help.acme-corp.com/pair/tok_abcdef123456
+2026/12/24 10:00:13 http: panic serving 10.0.0.9:51234: Jane Doe jane.doe@example.com is broken
+goroutine 7 [running]:
+github.com/colliedesk/colliedesk/server/internal/httpapi.acme_corp_secret(0x1)
+	/src/server/internal/httpapi/acme_corp.go:5 +0x1d
+github.com/other/pkg.Thing("alice@example.com")
+	/go/pkg/mod/pkg/x.go:3
+panic: runtime error: invalid memory address or nil pointer dereference
+[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x1]
+
+goroutine 1 [running]:
+github.com/colliedesk/colliedesk/server/internal/triage.Summarize(0xc0000000, "secrettoken")
+	/src/server/internal/triage/logs.go:12 +0x1d
+created by github.com/colliedesk/colliedesk/server/internal/triage.Parse in goroutine 1
+	/src/server/internal/triage/sections.go:7 +0x1d
+panic: customer Jane Doe jane.doe@example.com not found
+2026/12/24 10:00:14 WARN readiness check failed check=postgres error="EOF"
+collie: SMTP_PORT must be a TCP port, got "sk-ant-api03-exitline"
+collie: open database: connect: dial tcp 10.0.0.5:5432: connection refused secrettoken
+collie: acme_corp exploded: secrettoken
+2026/12/24 10:00:15 ERROR api request request_id=a1b2c3d4e5f6 method=GET path=/api/v1/conversations/1c6f8a8e-3c4d-4e5f-8a9b-0c1d2e3f4a5b status=500 duration_ms=99

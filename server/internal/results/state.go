@@ -5,8 +5,10 @@ package results
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/milestones"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -39,12 +41,30 @@ func MarkImportFinished(ctx context.Context, tx pgx.Tx, workspaceID, source, sta
 	return nil
 }
 
+// RecordImportFinished records the workspace's import_finished milestone for a full run that finished OK, once:
+// the first OK finish wins. It is separate from MarkImportFinished so that a caller writes it in the
+// transaction that ends its own record of the run (the in-app job), and a refused milestone never changes what
+// the run did or how it ended for the person who started it.
+func RecordImportFinished(ctx context.Context, tx pgx.Tx, workspaceID, source string, finishedAt time.Time) error {
+	importer, _, _ := strings.Cut(source, ":")
+	return milestones.Record(ctx, tx, workspaceID, milestones.ImportFinished, finishedAt, map[string]any{"importer": importer})
+}
+
 // MarkImportUndone forgets the baseline when its import is undone, in the undo's transaction: the
 // next import to finish becomes the baseline.
 func MarkImportUndone(ctx context.Context, tx pgx.Tx, workspaceID, source string) error {
-	if _, err := tx.Exec(ctx, `UPDATE results_state SET baseline_source=NULL,baseline_anchor_at=NULL,baseline_import_status=NULL,baseline_import_cause=NULL,baseline_dirty=true
-		WHERE workspace_id=$1 AND baseline_source=$2`, workspaceID, source); err != nil {
+	tag, err := tx.Exec(ctx, `UPDATE results_state SET baseline_source=NULL,baseline_anchor_at=NULL,baseline_import_status=NULL,baseline_import_cause=NULL,baseline_dirty=true,
+			history_inputs='{}',history_claimed_until=NULL
+		WHERE workspace_id=$1 AND baseline_source=$2`, workspaceID, source)
+	if err != nil {
 		return fmt.Errorf("forget the results baseline: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	// The history counts the undone import's tickets, so it goes at once.
+	if _, err := tx.Exec(ctx, `DELETE FROM results_snapshots WHERE workspace_id=$1 AND kind='history'`, workspaceID); err != nil {
+		return fmt.Errorf("forget the history of the undone import: %w", err)
 	}
 	return nil
 }

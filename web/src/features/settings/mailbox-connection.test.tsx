@@ -8,7 +8,7 @@ import { MailboxConnection, MicrosoftRequestNote } from './gmail-connection';
 import { mailboxReturn } from './gmail-return';
 
 const gmail: GmailSettings = {
-  available: true, missing_settings: [], off_reason: null, redirect_uri: 'https://desk.example.com/api/v1/channels/email/gmail/callback', connection: null,
+  available: true, missing_settings: [], off_reason: null, redirect_uri: 'https://desk.example.com/api/v1/channels/email/gmail/callback', connection: null, reads_inbox: false, inbox: null,
 };
 const approval = 'https://login.microsoftonline.com/organizations/v2.0/adminconsent?client_id=c&state=ch';
 const microsoft: MicrosoftSettings = {
@@ -29,7 +29,7 @@ const selfHosted: PublicConfig = {
   ai: { server_provider: false },
   autofix: { available: false, missing_settings: [], off_reason: null },
   features: { gmail: { enabled: true }, microsoft: { enabled: true }, autofix: { enabled: false }, ai_server: { enabled: false }, hosted_mail: { enabled: false },
-    cloud_sign_in: { enabled: false }, billing: { enabled: false }, signup: { enabled: false } },
+    cloud_sign_in: { enabled: false }, billing: { enabled: false }, signup: { enabled: false }, trial_emails: { enabled: false } },
 };
 const cloud: PublicConfig = { ...selfHosted, cloud_sign_in: { enabled: true, publishable_key: 'pk_test' }, billing: { enabled: true, switched_off: false }, signup: { enabled: true } };
 
@@ -289,4 +289,10 @@ test('on Colliedesk Cloud a provider switched off is not mentioned, and with eve
   expect(screen.getByRole('button', { name: 'Connect Microsoft 365' })).toBeInTheDocument();
   const { container } = render(block({ gmail: gmailOff, microsoft: { ...microsoft, available: false, admin_consent_url: null, off_reason: 'switched_off' } }), cloud);
   expect(container).toBeEmptyDOMElement();
+});
+
+// A new workspace has no mailbox connected: nothing can be disconnected yet (#267, Why 7).
+test('with no mailbox connected there is nothing to disconnect', () => {
+  render(block());
+  expect(screen.queryByRole('button', { name: /Disconnect/ })).not.toBeInTheDocument();
 });

@@ -234,6 +234,10 @@ func linkToken(t *testing.T, raw string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A link that signs in with one press carries its token in the fragment, which no server logs.
+	if token, found := strings.CutPrefix(parsed.Fragment, "handoff="); found {
+		return token
+	}
 	return parsed.Query().Get("token")
 }
 

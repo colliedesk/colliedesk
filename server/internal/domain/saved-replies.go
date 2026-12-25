@@ -32,14 +32,18 @@ const (
 )
 
 // SavedReply is text the whole workspace shares and any agent inserts into the reply box. The body
-// may hold the variables {{customer.name}} and {{agent.name}}; the web app fills them in.
+// may hold the variables {{customer.name}} and {{agent.name}}; the web app fills them in. Actions make
+// it a macro: what applying it changes on a conversation.
 type SavedReply struct {
-	ID               string    `json:"id"`
-	Title            string    `json:"title"`
-	Body             string    `json:"body"`
-	CreatedByAgentID *string   `json:"created_by_agent_id"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	// Actions is RawActions with names, as the API answers it.
+	Actions          SavedReplyActionsView `json:"actions"`
+	RawActions       SavedReplyActions     `json:"-"`
+	CreatedByAgentID *string               `json:"created_by_agent_id"`
+	CreatedAt        time.Time             `json:"created_at"`
+	UpdatedAt        time.Time             `json:"updated_at"`
 	// LastChange is the newest version: who made it and through which token or approved request.
 	LastChange *SavedReplyChange `json:"last_change"`
 }
@@ -78,8 +82,10 @@ type SavedReplyChange struct {
 // SavedReplyVersion is one version of a saved reply with the title and text it set.
 type SavedReplyVersion struct {
 	SavedReplyChange
-	Title string `json:"title"`
-	Body  string `json:"body"`
+	Title      string                `json:"title"`
+	Body       string                `json:"body"`
+	Actions    SavedReplyActionsView `json:"actions"`
+	RawActions SavedReplyActions     `json:"-"`
 }
 
 // SavedReplyState is a saved reply as it is now, in or out of the trash.

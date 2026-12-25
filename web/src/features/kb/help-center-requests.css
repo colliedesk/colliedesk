@@ -1,0 +1,20 @@
+/* A help center's Customer requests (#290): the switch row's links, then the read-only list of requests waiting
+   for the customer's confirmation. Loaded with the help center's settings and the request channel's page. */
+.hc-requests-on { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; color: var(--text-2); font-size: var(--fs-small); line-height: 20px; }
+.hc-requests-on a { overflow-wrap: anywhere; }
+/* #344 · Suggest articles before a request is sent belongs to the requests switch: under it, indented to its words. */
+.hc-section .field-nested { margin-left: calc(16px + var(--space-2)); }
+.hc-pending { display: grid; gap: var(--space-2); min-width: 0; }
+.hc-pending > h4 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--text-1); font-size: var(--fs-small); font-weight: 600; line-height: 20px; }
+.hc-pending-count { color: var(--text-3); font-weight: 400; font-variant-numeric: tabular-nums; }
+.hc-pending-list { display: grid; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.hc-pending-list > li { display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) auto; align-items: baseline; gap: 2px var(--space-3); min-height: 44px;
+  border-bottom: 1px solid var(--line); padding: var(--space-2) 0; font-size: var(--fs-small); line-height: 20px; }
+.hc-pending-email { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-1); font-weight: 500; }
+.hc-pending-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.hc-pending-meta { color: var(--text-3); font-size: var(--fs-label); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hc-pending-more { margin: 0; color: var(--text-3); font-size: var(--fs-label); }
+@media (max-width: 44rem) {
+  .hc-pending-list > li { grid-template-columns: minmax(0, 1fr) auto; }
+  .hc-pending-subject { grid-column: 1 / -1; grid-row: 2; }
+}

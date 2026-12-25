@@ -23,7 +23,9 @@ the empty inbox opens the same page.
   - **Working**: mail arrived on it, and it sends.
   - **Waiting for first email**: it is set up, but nothing has arrived yet. Its row offers
     **Continue setup**, which opens its setup at the first step still to do.
-  - **Off** or **Needs attention**: see [channels](channels.md#the-list).
+  - **Off** or **Needs attention**: see [channels](channels.md#the-list). An address that usually gets
+    mail every day and has had none for a day also reads **Needs attention**, until the next email
+    arrives ([when no email arrives](#when-no-email-arrives)).
 
   **Manage** opens the address's own page: its name, **Make default**, the on/off switch, messages
   held while it was off, its **Connection**, **Replies** and **History** tabs, and **Disconnect
@@ -86,8 +88,6 @@ The confirm link is offered only when the email passed the sender check of the r
 and the link is on Google's own address (`mail.google.com` or `mail-settings.google.com`): anyone can
 send mail that claims to come from Google. Otherwise only the code shows; type it in Gmail instead. On
 your own server the sender check needs `EMAIL_TRUSTED_AUTHSERV_ID` ([configuring email](../self-host/email.md)).
-Agents read the same with `GET /api/v1/channels/{id}/email/forwarding-confirmation` or the MCP tool
-`colliedesk_email_forwarding_confirmation_get`; it answers for the last 24 hours.
 
 The step then reads **Waiting for first email**. Send a message to your support address from another
 address. When it arrives the step reads **First email received** with its time, without reloading the
@@ -109,16 +109,12 @@ receive mail ([self-host email](../self-host/email.md)); otherwise replies alway
 address.
 
 Until then the inbox shows one line under its title that names this mailbox and every other one that
-does not forward yet ([Work the inbox](inbox.md)). Its action opens this step, also after a test message
+does not forward yet ([Inbox overview](inbox.md)). Its action opens this step, also after a test message
 or other mail that is not customer mail marked it done; the step then says "Mail arrived, but no customer
 mail through your mailbox yet." and changes to **First email received** by itself when customer mail
 arrives. On a server whose sending domain
 does not receive mail, the reply box of an email conversation also says that the customer's answer goes
-to your mailbox until it forwards here. `GET /api/v1/channels/email` (and `GET /api/v1/channels/{id}/email`)
-answer the same: `mail_through_mailbox` is `false` until customer mail arrives through the mailbox,
-`answers_before_forwarding` is `colliedesk` or `support_mailbox`, and `mail_switch` lists every mailbox of
-the workspace still to move, each with `old_help_desk` (added before a finished import, so its mail still
-arrives in the old help desk). The MCP tool `colliedesk_email_channel_get` shows all three.
+to your mailbox until it forwards here.
 
 **Change the forwarding address** (folded under the step, Colliedesk Cloud only) holds the
 **Workspace address name**: the part before `.colliedesk.com`. The old address stops receiving mail
@@ -141,7 +137,7 @@ All three stay visible.
   status. See [send from your own domain](#send-from-your-own-domain).
 
 The step is done when a mailbox is connected or replies already leave from your support address.
-**Skip for now** names the address replies go from meanwhile (the `via Colliedesk` address on
+**Skip for now** names the address replies go from meanwhile (the shared sending address on
 Colliedesk Cloud).
 
 ### 4. Try it with a test message
@@ -169,8 +165,7 @@ anyone else is still refused, and the reply counts toward the trial's daily limi
 only with an invite link has no verified address yet, so a reply to their test message waits until
 they sign in that way.
 
-A workspace can send itself five test messages an hour. Agent tokens do the same with the MCP tool
-`colliedesk_email_test_message_send`.
+A workspace can send itself five test messages an hour.
 
 ## On your own server: the inbound URL
 
@@ -208,7 +203,7 @@ A new channel starts with the workspace name. To change it:
 2. Enter the name in **Sender name**, then select **Save** in the bar that appears.
 
 The next reply uses the new name, on every way a reply leaves: your own domain, the
-`via Colliedesk` address and Gmail. A name is 1 to 100 characters. Spaces at the ends are removed.
+shared sending address and Gmail. A name is 1 to 100 characters. Spaces at the ends are removed.
 Line breaks and other control characters are refused. On Colliedesk Cloud a name with a well-known
 brand in it (for example "PayPal Support") is refused, as at sign-up. If it is your own brand, contact
 us: the operator sets the name for you with `collie email sender-name`
@@ -218,16 +213,13 @@ us: the operator sets the name for you with `collie email sender-name`
 Saving the sender name changes only the name. The support address, its domain verification and the
 sending domain stay as they are.
 
-Through the API, send `PUT /api/v1/channels/email` with `{"sender_name": "Acme Support"}` alone. The
-address stays. Send `support_address` too only to change the address. An AI agent uses
-`colliedesk_email_channel_update` the same way.
-
 ## Send replies from Gmail
 
 If your support address is a Gmail or Google Workspace mailbox, an admin can connect it. Replies are
 then sent through Gmail from that address, and a copy of each reply stays in the mailbox's **Sent**
 folder. Incoming mail still arrives by forwarding, as set up above. Colliedesk asks Google only for
-permission to send email and to see the account's address; it cannot read the mailbox.
+permission to send email and to see the account's address; it cannot read the mailbox, unless the server
+reads Gmail inboxes (see [bring new mail in from Gmail](#bring-new-mail-in-from-gmail)).
 
 On Colliedesk Cloud, next to **Connect Gmail** an admin also sees that Colliedesk's use of data from
 Google APIs adheres to the Google API Services User Data Policy, including the Limited Use
@@ -267,10 +259,26 @@ they did before Gmail was connected (the server's SMTP relay). A reply that was 
 fails with a note and can be retried. **Use another Gmail account** replaces the connected account.
 Disconnecting the whole email channel also disconnects Gmail.
 
-An AI agent whose token holds `channels:manage_credentials` disconnects Gmail at once
-(`colliedesk_gmail_disconnect`). Connecting needs Google's consent, so `colliedesk_gmail_connect`
-answers Google's address: only the person the token acts as can finish it, by opening it within 10
-minutes in a browser signed in to Colliedesk and agreeing on Google's page.
+### Bring new mail in from Gmail
+
+On a server whose operator turned on reading Gmail inboxes, **Send from your mailbox** says "Gmail sends
+your replies and brings new mail in", and Google's page also asks to **Read your
+email** (`gmail.readonly`, read only: Colliedesk never changes, labels or deletes anything in the
+mailbox). Leave it ticked. Then:
+
+- New mail that arrives in the inbox comes into Colliedesk by itself, within about a minute, also when
+  the mailbox does not forward. Mail that was in the inbox before you connected stays in Gmail only.
+- Only the inbox is read: not Sent, Drafts, Spam or other labels. When the connected account is not the
+  support address itself (an alias of a larger account), only mail sent to the support address comes in.
+- Forwarding can stay on: a message that arrives both ways is kept once.
+- Under the connected account, **Send from your mailbox** says when the inbox was last read.
+- If you unticked **Read your email**, or Google stops allowing it later, sending goes on and **Send from
+  your mailbox** says that mail comes in only by forwarding, with **Connect Gmail again** to allow reading.
+- During a Colliedesk Cloud trial, replies go only to mail that arrived at the forwarding address: mail
+  read from the inbox does not count, because an account can add any message to its own inbox. The refusal
+  says so; verifying your sending domain or choosing a plan lifts it.
+
+A server that does not read inboxes shows none of this, and Google asks only to send.
 
 ### Self-hosted
 
@@ -333,10 +341,6 @@ retried.
 larger than 3 MB and it goes through Microsoft 365, the reply box warns you. If Microsoft refuses the
 reply, it is marked **Delivery failed** with the reason and keeps its files: remove a file and retry.
 
-An AI agent whose token holds `channels:manage_credentials` disconnects Microsoft 365 at once
-(`colliedesk_microsoft_disconnect`). `colliedesk_microsoft_connect` answers Microsoft's sign-in
-address: only the person the token acts as can finish it, signed in to Colliedesk.
-
 On a server you run, Microsoft 365 sending needs your own app registration in Microsoft Entra. See
 [send replies through Microsoft 365](../self-host/email.md#send-replies-through-microsoft-365).
 
@@ -369,14 +373,17 @@ a chosen mailbox and filtering by one. A conversation imported from Freshdesk or
 mailbox it was sent to (`origin.mailboxes`), and its replies leave from the channel with that support
 address when there is one.
 
-Through the API each mailbox's settings and actions are under `/api/v1/channels/{id}/email`
-(`/secret`, `/domain-verification`, `/gmail`), and `PATCH /api/v1/channels/{id}` with `config`
-changes its address or sender name. `/api/v1/channels/email` and the MCP tools without `channel_id`
-act on the default mailbox, as before.
+## Save a mail as an article
+
+On Colliedesk Cloud every workspace also has a knowledge base address, `kb@<workspace>.colliedesk.com`.
+It shows below the forwarding address, as **Knowledge base address**. Forward a mail to it, or add it
+in Bcc, and the mail becomes a draft article in your knowledge base. No conversation is opened.
+[Knowledge base](knowledge-base.md#save-a-mail-as-a-draft-article) says what the draft holds and which
+mail is dropped.
 
 ## Send from your own domain
 
-Until your domain is verified, replies are sent as **"<sender name> via Colliedesk"** from a
+Until your domain is verified, replies are sent under your sender name from a
 `reply+…@` address on the server's sending domain, with `Reply-To` set to your support address
 (before your mailbox forwards here, to the conversation's `reply+…@` address).
 Customer replies still reach you and thread. **Settings → Channels → Email** (step 3 of the setup, or the address's **Replies** tab) shows **Replies are sent
@@ -431,6 +438,42 @@ replies it sent in those 7 days** (3 on 1,000 replies is exactly 0.3% and does n
   again, so earlier complaints do not pause the workspace a second time.
 - Complaints count for replies sent from the platform address and for replies sent as your own verified
   support address.
+
+## When no email arrives
+
+A support address can stop reaching Colliedesk while customers keep writing: the forwarding rule was
+removed, the domain's MX records changed, or your provider stopped forwarding. Colliedesk notices when
+an address that usually gets mail goes quiet:
+
+- **When it warns:** no email arrived for 24 hours, and email arrived on at least 5 of the 7 days (24-hour
+  periods, not calendar days) that ended with the last email. A new address, or one that gets mail only
+  now and then, never warns. An address that gets mail on weekdays only does not warn over the weekend:
+  a silence counts only when the same stretch of the week before had mail. Every email that reached
+  Colliedesk counts as mail, including spam it dropped, because it proves the forwarding is alive. An
+  address that has been quiet for more than a week raises no new warning, and an address that is off or
+  removed never does.
+- **What you see:** the address reads **Needs attention** on **Settings → Channels** and on its own
+  page, with one sentence: "No email has arrived at `<address>` since `<time>`. Check that forwarding
+  to `<forwarding address>` is still on." The time is in the workspace's timezone. On your own server
+  without a forwarding address, it asks you to check that the address's mail is still forwarded to
+  Colliedesk.
+- **Who is emailed:** every active person who can change channels (admins by default) gets one email from
+  the platform address, once per quiet spell. A server that cannot send mail shows its "cannot send" notice on the channel instead, until outgoing email works.
+  There is no switch to snooze it: it clears by itself, and an address you no longer use can be turned
+  off or removed.
+- **How it clears:** the next email that arrives at the address clears the warning by itself. There is
+  nothing to press. If the address goes quiet again later, that is a new spell and a new email.
+
+What to check:
+
+1. Send an email to the support address from another mailbox. If it arrives, the warning clears.
+2. If it does not arrive, open your mail provider's forwarding settings and check that forwarding to
+   the address in the warning is still on (see [step 2 of the setup](#2-forward-its-mail-to-colliedesk)).
+3. Check that your domain's MX records still point to your mail provider, and that your provider has
+   not blocked forwarding (Microsoft 365 often does: see the steps in step 2).
+
+Through the API and MCP (`colliedesk_channels_list`, `colliedesk_channels_get`) the channel's status is
+`needs_attention` with reason `no_recent_mail` and the same sentence as its message.
 
 ## What you see in the inbox
 
@@ -507,15 +550,10 @@ on their side.
   counts 3 of the 200.
 - A copied person who answers with reply-all joins the same conversation.
 
-Through the API, send `cc` (a list of addresses) with `kind: "outgoing"`; in a multipart request
-send one `cc` field per address before the files. See `createMessage` in `contracts/openapi.yaml`.
-
 ## Limits
 
 - A reply carries at most 10 attachments and 10 MiB of files in total (the raw size, before email
-  encoding). The limit is also in `GET /api/v1/config` as `limits.outgoing_attachments_bytes` and
-  `limits.outgoing_attachments_files`. More answers `413` with the reason, and nothing is stored
-  or sent. Make sure your mail relay accepts a message of about 14 MiB; email encoding adds a third.
+  encoding). More is refused with the reason, and nothing is stored or sent. Make sure your mail relay accepts a message of about 14 MiB; email encoding adds a third.
   Some recipient servers cap incoming mail at about 10 MB, so a large reply can bounce; it then shows
   **Delivery failed** with **Retry delivery**.
 - If a stored file is gone when the reply is sent, the reply shows **Delivery failed** and names the
@@ -539,3 +577,57 @@ send one `cc` field per address before the files. See `createMessage` in `contra
   replies.
 - Replies are plain text. Markdown is sent as written.
 - One support address per email channel. For more addresses, add more channels (see [Several mailboxes](#several-mailboxes)).
+
+## For developers and AI agents
+
+An AI agent does what its token's [permissions](roles-and-permissions.md) allow, at once. The MCP tools
+are listed in [MCP](mcp.md).
+
+Setup and forwarding:
+
+- `GET /api/v1/channels/email` reads the default mailbox; `GET /api/v1/channels/{id}/email` reads one
+  mailbox. MCP: `colliedesk_email_channel_get`.
+- In that answer, `mail_through_mailbox` is `false` until customer mail arrives through the mailbox.
+  `answers_before_forwarding` is `colliedesk` or `support_mailbox`. `mail_switch` lists every mailbox of
+  the workspace still to move, each with `old_help_desk` (added before a finished import, so its mail
+  still arrives in the old help desk).
+- `kb_address` in the same answer is the workspace's knowledge base address, or `null` where the
+  server does not offer one. Mail to it becomes a draft article (see
+  [knowledge base](knowledge-base.md#save-a-mail-as-a-draft-article)).
+- `kb_address_drops` lists the mail to that address dropped over an hourly limit in the last 7 days,
+  newest first, at most 20 rows: `reason` (`sender_hourly_cap` or `workspace_hourly_cap`), `sender`
+  (`id` and `name`; `null` once the member's account is gone), the `limit` it passed, `count` and
+  `first_at` / `last_at`. It is `[]` when nothing was dropped and `null` when `kb_address` is.
+- `GET /api/v1/channels/{id}/email/forwarding-confirmation` reads Gmail's forwarding confirmation code
+  and link, as the step shows them. MCP: `colliedesk_email_forwarding_confirmation_get`. It answers for
+  the last 24 hours.
+- The MCP tool `colliedesk_email_test_message_send` sends a test message. The limit of five an hour is
+  the same.
+
+Sender name and mailboxes:
+
+- `PUT /api/v1/channels/email` with `{"sender_name": "Acme Support"}` alone changes the sender name. The
+  address stays. Send `support_address` too only to change the address. MCP:
+  `colliedesk_email_channel_update`, the same way.
+- Each mailbox's settings and actions are under `/api/v1/channels/{id}/email` (`/secret`,
+  `/domain-verification`, `/gmail`). `PATCH /api/v1/channels/{id}` with `config` changes its address or
+  sender name.
+- `/api/v1/channels/email` and the MCP tools without `channel_id` act on the default mailbox.
+
+Gmail and Microsoft 365:
+
+- A token with `channels:manage_credentials` disconnects Gmail at once (`colliedesk_gmail_disconnect`)
+  and Microsoft 365 at once (`colliedesk_microsoft_disconnect`).
+- Connecting Gmail needs Google's consent. `colliedesk_gmail_connect` answers Google's address. Only the
+  person the token acts as can finish it: they open it within 10 minutes in a browser signed in to
+  Colliedesk and agree on Google's page.
+- `colliedesk_microsoft_connect` answers Microsoft's sign-in address. Only the person the token acts as
+  can finish it, signed in to Colliedesk.
+
+Replies:
+
+- To copy people on a reply, send `cc` (a list of addresses) with `kind: "outgoing"`. In a multipart
+  request, send one `cc` field per address before the files. See `createMessage` in
+  `contracts/openapi.yaml`.
+- The attachment limits are in `GET /api/v1/config` as `limits.outgoing_attachments_bytes` and
+  `limits.outgoing_attachments_files`. A reply above them answers `413` with the reason.

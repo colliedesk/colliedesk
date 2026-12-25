@@ -10,11 +10,11 @@ import (
 
 // The help center is the customer's own site (#125): no template or style may name the product, and
 // no page may carry an inline script or style. The one script a page may load is a channel type's own
-// file (the chat), by address, only where the type asks for it; the JSON-LD data block is no script a
+// file (the chat), by address, only where the type asks for it, and the help center's own search script ({{.SuggestScript}}); the JSON-LD data block is no script a
 // browser runs.
 func TestTemplatesCarryNoBrandingScriptOrInlineStyle(t *testing.T) {
 	check := func(path string, data []byte) {
-		text := strings.ReplaceAll(strings.ToLower(strings.ReplaceAll(string(data), `<script src="{{.Script}}" defer></script>`, "")), `<script type="application/ld+json">`, "")
+		text := strings.ReplaceAll(strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(string(data), `<script src="{{.Script}}" defer></script>`, ""), `<script src="{{.SuggestScript}}" defer></script>`, "")), `<script type="application/ld+json">`, "")
 		for _, banned := range []string{"colliedesk", "hc labs", "powered by", "<script", "style=", "<style", "@import", "url("} {
 			if strings.Contains(text, banned) {
 				t.Errorf("%s holds %q", path, banned)
@@ -73,6 +73,25 @@ func TestAddresses(t *testing.T) {
 	if got := ArticleURL("https://d.example", "help.example.com", "acme", "help.acme.example", 3, "start"); got != "https://help.acme.example/a/3-start" {
 		t.Errorf("ArticleURL with a custom domain = %q", got)
 	}
+	// A help center's own address: the primary's, /<handle> below it (on the primary's custom domain
+	// when that is active), or its own custom domain once active. A trial reads no custom domain.
+	for _, c := range []struct {
+		site domain.HelpCenterSite
+		want string
+	}{
+		{domain.HelpCenterSite{Slug: "acme"}, "https://app.example.com/help/acme"},
+		{domain.HelpCenterSite{Slug: "acme", CustomHost: "help.acme.example"}, "https://help.acme.example"},
+		{domain.HelpCenterSite{Slug: "acme", Handle: "printers"}, "https://app.example.com/help/acme/printers"},
+		{domain.HelpCenterSite{Slug: "acme", Handle: "printers", PrimaryHost: "help.acme.example"}, "https://help.acme.example/printers"},
+		{domain.HelpCenterSite{Slug: "acme", Handle: "printers", PrimaryHost: "help.acme.example", CustomHost: "printers.acme.example"}, "https://printers.acme.example"},
+	} {
+		if got := HelpCenterAddress("https://app.example.com", "", c.site); got != c.want {
+			t.Errorf("HelpCenterAddress(%+v) = %q, want %q", c.site, got, c.want)
+		}
+	}
+	if got := HelpCenterAddress("https://app.example.com", "help.example.com", domain.HelpCenterSite{Slug: "acme", Handle: "printers"}); got != "https://acme.help.example.com/help/printers" {
+		t.Errorf("HelpCenterAddress on a workspace host = %q", got)
+	}
 	for host, want := range map[string]string{"acme.help.example.com": "acme", "ACME.help.example.com:443": "acme", "acme.help.example.com.": "acme",
 		"app.help.example.com": "", "a.b.help.example.com": "", "help.example.com": "", "acme.example.com": "", "xn--abc.help.example.com": ""} {
 		if got, _ := hostSlug(host, "help.example.com", "desk.example.com"); got != want {
@@ -95,7 +114,7 @@ func TestTouchTargetsAreAtLeast44Pixels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, selector := range []string{".brand {", ".crumbs a {", ".card-tab a {", ".card-list a {", ".chips a {", ".card-more {", ".index-rail a {", ".result-title {", ".foot a {", ".pager a {", ".meta a {", ".site-link {"} {
+	for _, selector := range []string{".brand {", ".crumbs a {", ".crumbs-fold summary {", ".card-tab a {", ".card-list a {", ".chips a {", ".card-more {", ".index-rail a {", ".contents-list a {", ".result-title {", ".foot a {", ".pager a {", ".meta a {", ".site-link {"} {
 		start := strings.Index(string(style), selector)
 		if start < 0 {
 			t.Errorf("no rule %s", selector)

@@ -35,7 +35,7 @@ func mentionsListSpec() Spec {
 		Input: `{"type":"object","additionalProperties":false,"properties":{"status":{"type":"string","enum":["unread","all"],"default":"unread"},` +
 			`"limit":{"type":"integer","minimum":1,"maximum":100,"default":50},"before":{"type":"string",` + uuid + `,"description":"next_before of the previous answer, for the next page."}}}`,
 		Output: `{"type":"object","required":["mentions","unread","email"],"properties":{"unread":{"type":"integer","description":"How many are unread in all."},` +
-			`"email":{"type":"boolean","description":"Whether you get them by email too (colliedesk_my_mention_email_set)."},"next_before":{"type":"string"},` +
+			`"email":{"type":"boolean","description":"Whether you get them by email too (colliedesk_my_settings_set, mention_email)."},"next_before":{"type":"string"},` +
 			`"mentions":{"type":"array","items":{"type":"object","required":["id","conversation_id","note_id","asked_by","excerpt","created_at","untrusted_customer_content"],"properties":{` +
 			`"id":{"type":"string"},"conversation_id":{"type":"string"},"note_id":{"type":"string"},"display_ref":{"type":"string"},"asked_by":{"type":"string"},` +
 			`"via_token":{"type":"string","description":"The agent token the note was written with, when one was."},"excerpt":{"type":"string","description":"The start of the note."},` +
@@ -56,18 +56,5 @@ func mentionsMarkReadSpec() Spec {
 			`"conversation_id":{"type":"string",` + uuid + `},"all":{"type":"boolean","enum":[true]},"read":{"type":"boolean","default":true,"description":"false marks them unread again."}}}`,
 		Output: `{"type":"object","required":["changed","unread"],"properties":{"changed":{"type":"integer"},"unread":{"type":"integer","description":"How many stay unread."}}}`,
 		run:    mentionsMarkRead,
-	}
-}
-
-func myMentionEmailSetSpec() Spec {
-	return Spec{
-		Name: "colliedesk_my_mention_email_set", Title: "Turn your mention emails on or off",
-		Description: `Turn the email that tells the person this token acts as about each note mentioning them on or off (on at first). ` +
-			`Off, mentions still reach their Mentions list; colliedesk_mentions_list shows the setting as email.`,
-		Idempotent: true,
-		REST:       []string{"PATCH /api/v1/agents/me/mention-email"},
-		Input:      `{"type":"object","additionalProperties":false,"required":["email"],"properties":{"email":{"type":"boolean"}}}`,
-		Output:     `{"type":"object","required":["email"],"properties":{"email":{"type":"boolean"}}}`,
-		run:        myMentionEmailSet,
 	}
 }

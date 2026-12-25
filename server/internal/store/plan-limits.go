@@ -113,6 +113,9 @@ const recipientsInWindow = `SELECT COALESCE(sum(recipients),0) FROM channel_outb
 // A "none" verdict passes for MVP because many small senders publish no DMARC; the daily cap bounds
 // that. The real hardening, when needed, is requiring an aligned dmarc=pass, which needs the parser
 // to record the DMARC result separately (today a bare spf=pass or dkim=pass of any domain is "pass").
+// A request sent from a help center's form and confirmed from the email sent to its address counts too
+// (via help_center, authentication pass): the visitor proved the address, and only the confirmation
+// writes that mark; an article's feedback line keeps authentication none and does not count.
 // The mail must come from the address the reply goes to: merging contacts moves a conversation to
 // another contact, and a customer who wrote from one address is no proof the other one wants mail.
 const customerWroteFirst = `SELECT EXISTS(SELECT 1 FROM messages m
@@ -120,7 +123,8 @@ const customerWroteFirst = `SELECT EXISTS(SELECT 1 FROM messages m
 	JOIN contacts k ON k.workspace_id=c.workspace_id AND k.id=c.contact_id
 	WHERE m.workspace_id=$1 AND m.conversation_id=$2 AND m.kind='incoming'
 	AND (m.origin IS NOT NULL OR (m.email_meta->>'via'='platform' AND COALESCE(m.email_meta->>'authentication','none') <> 'fail'
-		AND lower(m.email_meta->>'from')=lower(k.email))))`
+		AND lower(m.email_meta->>'from')=lower(k.email))
+		OR (m.email_meta->>'via'='help_center' AND m.email_meta->>'authentication'='pass' AND lower(m.email_meta->>'from')=lower(k.email))))`
 
 // onTrial reports whether the trial outbound rules apply to the workspace now: plan limits are on
 // and the plan in effect is the trial. Paid, locked and self-hosted workspaces are untouched.
@@ -175,24 +179,26 @@ const contactIsProvenAgent = `SELECT EXISTS(SELECT 1 FROM conversations c
 // customerMailThatDidNotCount reads, for a conversation the first-contact rule refused, the contact's
 // address and which customer mail it holds that the rule did not count: trusted mail from another
 // address (a contact merged into this one wrote it), platform mail that failed sender verification, and
-// mail posted to the workspace's own inbound URL.
+// mail posted to the workspace's own inbound URL, and mail read from its connected Gmail inbox.
 const customerMailThatDidNotCount = `SELECT COALESCE(k.email,''),
 	EXISTS(SELECT 1 FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id
 		AND m.kind='incoming' AND m.email_meta->>'via'='platform' AND COALESCE(m.email_meta->>'authentication','none') <> 'fail'),
 	EXISTS(SELECT 1 FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id
 		AND m.kind='incoming' AND m.email_meta->>'via'='platform' AND m.email_meta->>'authentication'='fail'),
 	EXISTS(SELECT 1 FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id
-		AND m.kind='incoming' AND m.email_meta->>'via'='workspace')
+		AND m.kind='incoming' AND m.email_meta->>'via'='workspace'),
+	EXISTS(SELECT 1 FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id
+		AND m.kind='incoming' AND m.email_meta->>'via'='gmail')
 	FROM conversations c JOIN contacts k ON k.workspace_id=c.workspace_id AND k.id=c.contact_id WHERE c.workspace_id=$1 AND c.id=$2`
 
 // trialFirstContactRefusal says why the first-contact rule refused a reply: nobody wrote, the customer
 // wrote from another address than the one the reply goes to, their mail failed sender verification, or
-// it was posted to the workspace's own inbound URL. The rule itself is customerWroteFirst; this only
+// it was posted to the workspace's own inbound URL or read from its Gmail inbox. The rule itself is customerWroteFirst; this only
 // names the reason.
 func trialFirstContactRefusal(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string) error {
 	var contactEmail string
-	var wroteElsewhere, failedVerification, postedToWorkspace bool
-	err := tx.QueryRow(ctx, customerMailThatDidNotCount, workspaceID, conversationID).Scan(&contactEmail, &wroteElsewhere, &failedVerification, &postedToWorkspace)
+	var wroteElsewhere, failedVerification, postedToWorkspace, readFromMailbox bool
+	err := tx.QueryRow(ctx, customerMailThatDidNotCount, workspaceID, conversationID).Scan(&contactEmail, &wroteElsewhere, &failedVerification, &postedToWorkspace, &readFromMailbox)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return &domain.TrialOutboundError{}
 	}
@@ -206,6 +212,8 @@ func trialFirstContactRefusal(ctx context.Context, tx pgx.Tx, workspaceID, conve
 		return &domain.TrialOutboundError{Unverified: domain.ReasonSenderAuthenticationFailed}
 	case postedToWorkspace:
 		return &domain.TrialOutboundError{Unverified: domain.ReasonMailNotViaHostedAddress}
+	case readFromMailbox:
+		return &domain.TrialOutboundError{Unverified: domain.ReasonMailNotViaHostedAddress, FromMailbox: true}
 	}
 	return &domain.TrialOutboundError{}
 }
@@ -271,7 +279,7 @@ func (s *Store) storageCap(plan string) int64 {
 // accessStorageCap is the cap in effect for access: the largest cap of the paid plans it holds
 // (Access.StorageLimit), or the test override of WithPaidStorageBytes.
 func (s *Store) accessStorageCap(access domain.Access) int64 {
-	if domain.StorageCountsImports(access.Plan) && s.paidStorage > 0 {
+	if domain.StorageCountsImports(access.Plan) && !access.Sandbox && s.paidStorage > 0 {
 		return s.paidStorage
 	}
 	return access.StorageLimit()
@@ -365,7 +373,7 @@ func (s *Store) CheckStorage(ctx context.Context, tx pgx.Tx, workspaceID string,
 		return err
 	}
 	if used+addBytes > limit {
-		return &domain.StorageLimitError{Plan: access.Plan, Used: used, Adding: addBytes, Limit: limit, Upgrade: domain.StorageUpgradeFor(access.Plan, s.plansOnSale)}
+		return &domain.StorageLimitError{Plan: access.Plan, Used: used, Adding: addBytes, Limit: limit, Upgrade: domain.StorageUpgradeFor(access.Plan, s.plansOnSale), Sandbox: access.Sandbox}
 	}
 	return nil
 }

@@ -2,8 +2,8 @@ import type { ConversationFilters } from '../api/schemas';
 import { allStatuses, defaultStatus, flagKeys, listKeys, textKeys } from './inbox-query';
 import type { InboxQuery, InboxQueryKey } from './inbox-query';
 
-// Changing inbox filters and turning them into a saved view and back. Only the lazy Filter and Views
-// menus need these, so they are kept apart from inbox-query.ts, which the first screen loads.
+// Changing inbox filters and turning them into a saved view and back. The lazy Filter and Views menus change
+// filters with them; the sidebar and the list's title read a view's filters through queryOf (lib/inbox-scope.ts).
 
 type ListKey = (typeof listKeys)[number];
 const isList = (key: string): key is ListKey => (listKeys as readonly string[]).includes(key);
@@ -21,7 +21,7 @@ export function filtersOf(query: InboxQuery): ConversationFilters {
   if (status !== allStatuses) filters.status = split(status);
   for (const key of listKeys) if (key !== 'status' && query[key]) filters[key] = split(query[key]);
   // A result's snapshot and a conversation's code name rows, not a view: neither is saved.
-  for (const key of textKeys) if (query[key] && key !== 'result' && key !== 'ref') filters[key] = query[key];
+  for (const key of textKeys) if (query[key] && key !== 'result' && key !== 'report' && key !== 'ref') filters[key] = query[key];
   for (const key of flagKeys) if (query[key] !== undefined) filters[key] = query[key];
   return filters as ConversationFilters;
 }
@@ -35,7 +35,7 @@ export function queryOf(filters: ConversationFilters): InboxQuery {
   }
   if (!query.status) query.status = allStatuses;
   for (const key of textKeys) {
-    const value = key === 'result' || key === 'ref' ? undefined : filters[key];
+    const value = key === 'result' || key === 'report' || key === 'ref' ? undefined : (filters as Record<string, string | undefined>)[key];
     if (value) query[key] = value;
   }
   for (const key of flagKeys) {

@@ -4,13 +4,19 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 )
 
 const requestIDHeader = "X-Request-Id"
+
+// statusClientClosed is the status the access log gives a request whose client left before the answer, as
+// nginx does. No response carries it: the client is gone.
+const statusClientClosed = 499
 
 // proxyRequestID is the shape of an id a reverse proxy may hand us: printable and short enough for a log
 // line and a header. Anything else is replaced, so a client cannot inject line breaks or markup into logs.
@@ -47,16 +53,20 @@ func WithRequestID(next http.Handler) http.Handler {
 		recorder := &statusRecorder{ResponseWriter: response, status: http.StatusOK}
 		started := time.Now()
 		next.ServeHTTP(recorder, request.WithContext(context.WithValue(request.Context(), requestIDKey{}, id)))
-		level := slog.LevelDebug
+		level, status, closed := slog.LevelDebug, recorder.status, []any(nil)
 		switch {
-		case recorder.status >= 500:
+		case status >= 400 && errors.Is(request.Context().Err(), context.Canceled):
+			// The client left before the answer (a page closed or left, #796): the handler failed on the
+			// canceled context and its error reached nobody. Nothing failed, so it is not logged as an error.
+			level, status, closed = slog.LevelInfo, statusClientClosed, []any{"client_closed", true}
+		case status >= 500:
 			level = slog.LevelError
-		case recorder.status >= 400:
+		case status >= 400:
 			level = slog.LevelWarn
 		}
 		// The path only: a query string can carry a customer's search words.
-		slog.Log(request.Context(), level, "api request", "request_id", id, "method", request.Method, "path", request.URL.Path,
-			"status", recorder.status, "duration_ms", time.Since(started).Milliseconds())
+		slog.Log(request.Context(), level, "api request", append([]any{"request_id", id, "method", request.Method, "path", loggedPath(request.URL.Path),
+			"status", status, "duration_ms", time.Since(started).Milliseconds()}, closed...)...)
 	})
 }
 
@@ -78,4 +88,17 @@ func (r *statusRecorder) Flush() {
 	if flusher, ok := r.ResponseWriter.(http.Flusher); ok {
 		flusher.Flush()
 	}
+}
+
+// loggedPath is the path a log line may hold: the token of a customer's feedback link under a reply AI sent
+// (/f/<token>, #281) is a secret, so the log keeps the route and drops the token.
+func loggedPath(path string) string {
+	if strings.HasPrefix(path, "/f/") && len(path) > len("/f/") {
+		return "/f/…"
+	}
+	// The same for a rating link (/r/<token>, #120).
+	if strings.HasPrefix(path, "/r/") && len(path) > len("/r/") {
+		return "/r/…"
+	}
+	return path
 }

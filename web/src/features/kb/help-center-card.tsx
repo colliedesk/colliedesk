@@ -5,11 +5,18 @@ import { useScrollToHashWhenReady } from '../../lib/scroll-to-hash';
 import { messages } from '../../messages';
 import { useSaveFeedback } from '../settings/save-feedback';
 import { kbApi } from './kb-api';
+import { HelpCenterAnalyticsSection } from './help-center-analytics';
+import { HelpCenterApproval } from './help-center-approval';
+import { HelpCenterShowTags } from './help-center-show-tags';
+import { HelpCenterFeedbackConversations } from './help-center-feedback-conversations';
+import { HelpCenterRequests } from './help-center-requests';
+import { helpCentersApi, helpCentersKey } from './help-centers-api';
 import { HelpCenterDomainSection } from './help-center-domain';
 import { HelpCenterFreshdeskRedirectSection } from './help-center-freshdesk-redirect';
 import { HelpCenterSearchConsoleSection } from './help-center-search-console';
 import { kbMessages } from './kb-messages';
 import './help-center-card.css';
+import { teamLink, teamRel } from './team-link';
 
 // The brand settings are a chunk of their own (with their styles and the preview), asked for as soon as this
 // card's chunk runs, so the card's switch and title never wait for them. A plain import rather than
@@ -21,7 +28,7 @@ const loadThemeSection = () => (themeSection ??= import('./help-center-theme-for
   throw error;
 }));
 
-function Brand({ canManage }: { canManage: boolean }) {
+export function Brand({ canManage }: { canManage: boolean }) {
   const [Section, setSection] = useState<ThemeSection>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -60,7 +67,7 @@ export function HelpCenterSettings({ canManage, workspaceName, timezone = 'UTC' 
   const on = settings.data.enabled;
   return <>
     <p role="status" className="saved-state" data-on={on ? 'true' : 'false'}>{on ? kbMessages.helpCenterOn : kbMessages.helpCenterOff}</p>
-    <p className="muted-copy">{kbMessages.helpCenterAddress} <a href={settings.data.url} target="_blank" rel="noopener noreferrer">{settings.data.url}</a></p>
+    <p className="muted-copy hc-address">{kbMessages.helpCenterAddress} <a href={teamLink(settings.data.url)} target="_blank" rel={teamRel}>{settings.data.url}</a></p>
     {canManage
       ? <form className="stacked-form" onSubmit={(event) => { event.preventDefault(); if (!feedback.pending) save.mutate({ enabled, title: title.trim() }); }}>
           <label className="field-inline"><input type="checkbox" checked={enabled} onChange={(event) => { feedback.touch(); setEnabled(event.target.checked); }} /><span>{kbMessages.helpCenterEnable}</span></label>
@@ -71,9 +78,22 @@ export function HelpCenterSettings({ canManage, workspaceName, timezone = 'UTC' 
             {feedback.status}</span>
         </form>
       : <p className="muted-copy">{kbMessages.helpCenterAdminsOnly}</p>}
+    <HelpCenterApproval settings={settings.data} canManage={canManage} />
+    <HelpCenterShowTags settings={settings.data} canManage={canManage} />
+    <HelpCenterShowTags field="show_author" settings={settings.data} canManage={canManage} />
+    <HelpCenterFeedbackConversations settings={settings.data} canManage={canManage} />
+    <PrimaryRequests canManage={canManage} timezone={timezone} />
     <HelpCenterDomainSection canManage={canManage} timezone={timezone} />
     <HelpCenterSearchConsoleSection canManage={canManage} />
+    <HelpCenterAnalyticsSection canManage={canManage} timezone={timezone} />
     <HelpCenterFreshdeskRedirectSection />
     <Brand canManage={canManage} />
   </>;
+}
+
+// PrimaryRequests is the primary's Customer requests, changed on it by id like any help center's.
+function PrimaryRequests({ canManage, timezone }: { canManage: boolean; timezone: string }) {
+  const list = useQuery({ queryKey: helpCentersKey, queryFn: helpCentersApi.list });
+  const primary = list.data?.help_centers.find((each) => each.primary);
+  return primary ? <HelpCenterRequests center={primary} canManage={canManage} timezone={timezone} /> : null;
 }

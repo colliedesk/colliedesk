@@ -8,7 +8,7 @@ import { WebFormSection } from './web-form-section';
 // A form that exists is saved by the page's Save, which the provider draws.
 const render = (ui: ReactElement) => renderPlain(ui, { wrapper: SettingsEditsProvider });
 
-const off: WebFormSettings = { enabled: false, allowed_origins: [], submit_path: '/api/v1/public/forms/acme' };
+const off: WebFormSettings = { enabled: false, allowed_origins: [], submit_path: '/api/v1/public/forms/acme', request_suggestions: true };
 const on: WebFormSettings = { ...off, enabled: true, allowed_origins: ['https://colliedesk.com', 'http://localhost:3000'] };
 
 test('is off by default, shows the state and the address a site posts to', () => {
@@ -158,4 +158,56 @@ test('the code help explains the hidden website field in plain words', () => {
   expect(within(code).getByRole('button', { name: 'About Code for your page' }))
     .toHaveAccessibleDescription(/Keep the field named website empty: it is a trap for spam bots, and a message with it filled in is thrown away\./);
   expect(code).not.toHaveTextContent('as if stored');
+});
+
+const form = '55555555-5555-4555-8555-555555555555';
+const channelForm: WebFormSettings = { ...on, channel_id: form, submit_path: `/api/v1/public/web-forms/${form}` };
+
+test('the Embed tab offers article suggestions: on by default, with the code that asks for them and counts the ones that answered', async () => {
+  const writeText = vi.fn(() => Promise.resolve());
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  const onSuggestions = vi.fn(() => Promise.resolve());
+  render(<WebFormSection part="embed" settings={channelForm} canManage onSave={vi.fn()} onSuggestions={onSuggestions} />);
+  const section = screen.getByRole('region', { name: 'Article suggestions' });
+  const box = within(section).getByRole('checkbox', { name: 'Suggest articles before a message is sent' });
+  expect(box).toBeChecked();
+  const base = `${window.location.origin}/api/v1/public/web-forms/${form}`;
+  const code = within(section).getByText(/Suggest articles while the visitor writes/);
+  expect(code).toHaveTextContent(`fetch('${base}/suggestions'`);
+  expect(code).toHaveTextContent(`fetch('${base}/avoided'`);
+  expect(code).toHaveTextContent('suggestion_token');
+  expect(within(section).getByText('Counted in Results as requests avoided.')).toBeVisible();
+  expect(within(section).getByRole('button', { name: 'About Article suggestions' })).toBeInTheDocument();
+  fireEvent.click(within(section).getByRole('button', { name: 'Copy code' }));
+  expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining(`${base}/suggestions`));
+  expect(await within(section).findByText('Code copied')).toBeInTheDocument();
+
+  fireEvent.click(box);
+  expect(onSuggestions).toHaveBeenCalledWith(false);
+});
+
+test('suggestions turned off hide their code; a role that cannot change the form reads the state', () => {
+  const { unmount } = render(<WebFormSection part="embed" settings={{ ...channelForm, request_suggestions: false }} canManage onSave={vi.fn()} onSuggestions={vi.fn()} />);
+  const section = screen.getByRole('region', { name: 'Article suggestions' });
+  expect(within(section).getByRole('checkbox', { name: 'Suggest articles before a message is sent' })).not.toBeChecked();
+  expect(within(section).queryByText(/Suggest articles while the visitor writes/)).toBeNull();
+  expect(within(section).queryByRole('button', { name: 'Copy code' })).toBeNull();
+  unmount();
+  render(<WebFormSection part="embed" settings={channelForm} canManage={false} />);
+  expect(screen.getByRole('checkbox', { name: 'Suggest articles before a message is sent' })).toBeDisabled();
+});
+
+test('a refused suggestions switch says why', async () => {
+  const { InvalidRequestError } = await import('../../api/client');
+  render(<WebFormSection part="embed" settings={channelForm} canManage onSave={vi.fn()} onSuggestions={() => Promise.reject(new InvalidRequestError('The form could not be changed.'))} />);
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Suggest articles before a message is sent' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The form could not be changed.');
+});
+
+test('the Settings page form and a form without its own address have no suggestions section', () => {
+  const { unmount } = render(<WebFormSection settings={channelForm} canManage onSave={vi.fn()} />);
+  expect(screen.queryByRole('region', { name: 'Article suggestions' })).toBeNull();
+  unmount();
+  render(<WebFormSection part="embed" settings={on} canManage onSave={vi.fn()} />);
+  expect(screen.queryByRole('region', { name: 'Article suggestions' })).toBeNull();
 });

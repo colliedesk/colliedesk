@@ -76,6 +76,10 @@ func TestImportFreshdeskWritesReportsAndExitsNonZeroUnlessOK(t *testing.T) {
 		if !strings.Contains(output.String(), "Status: "+status) || strings.Contains(output.String(), cliTestKey) {
 			t.Fatalf("output:\n%s", output.String())
 		}
+		// A run that did not fail says where the drafts for its most frequent questions are offered (#349).
+		if strings.Contains(output.String(), "Next: Knowledge → Gaps") != (status != freshdesk.StatusFailed) {
+			t.Fatalf("%s output, next step:\n%s", status, output.String())
+		}
 		files, _ := filepath.Glob(filepath.Join(reports, "freshdesk-import-import-desk-*"))
 		if len(files) != 2 {
 			t.Fatalf("report files = %v", files)

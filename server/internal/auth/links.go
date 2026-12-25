@@ -63,9 +63,10 @@ func (s *Service) Handoff(ctx context.Context, principal Principal) (string, err
 }
 
 type createdLink struct {
-	Token string
-	URL   string
-	ID    string
+	Token     string
+	URL       string
+	ID        string
+	CreatedAt time.Time
 }
 
 func (s *Service) createLinkTx(ctx context.Context, tx pgx.Tx, workspaceID, agentID, email, kind, ceiling string, creatorID *string) (createdLink, error) {
@@ -82,13 +83,14 @@ func (s *Service) createLinkFor(ctx context.Context, tx pgx.Tx, workspaceID, age
 		nullableAgent = agentID
 	}
 	var linkID, slug string
+	var createdAt time.Time
 	err = tx.QueryRow(ctx, `INSERT INTO pairing_links(workspace_id,agent_id,email,kind,role_ceiling,token_hash,created_by_agent_id,expires_at)
-		VALUES($1,$2,lower($3),$4,$5,$6,$7,$8) RETURNING id::text, (SELECT slug FROM workspaces WHERE id=$1)`,
-		workspaceID, nullableAgent, email, kind, ceiling, hash, creatorID, s.now().Add(lifetime)).Scan(&linkID, &slug)
+		VALUES($1,$2,lower($3),$4,$5,$6,$7,$8) RETURNING id::text, (SELECT slug FROM workspaces WHERE id=$1), created_at`,
+		workspaceID, nullableAgent, email, kind, ceiling, hash, creatorID, s.now().Add(lifetime)).Scan(&linkID, &slug, &createdAt)
 	if err != nil {
 		return createdLink{}, fmt.Errorf("create %s link: %w", kind, err)
 	}
-	return createdLink{Token: token, URL: s.redeemURL(token, slug), ID: linkID}, nil
+	return createdLink{Token: token, URL: s.redeemURL(token, slug), ID: linkID, CreatedAt: createdAt}, nil
 }
 
 // linkOf finds the workspace and kind of the one-time link with token. A link's workspace is unknown
@@ -111,10 +113,32 @@ func (s *Service) linkOf(ctx context.Context, token string) (string, string, err
 // Redeem spends a one-time link for a new session; cookie tells whether the session will be a browser's
 // cookie (true) or a bearer token the client keeps.
 func (s *Service) Redeem(ctx context.Context, token, requestedRole, label string, cookie bool) (Redeemed, error) {
+	return s.redeem(ctx, token, requestedRole, label, cookie, "")
+}
+
+// RedeemFromBrowser is Redeem for a cookie session in a browser that already holds the session cookie
+// current ("" for none). A link into a sandbox remembers the session of the workspace it was opened
+// from, so the same browser can go back.
+func (s *Service) RedeemFromBrowser(ctx context.Context, token, requestedRole, label, current string) (Redeemed, error) {
+	return s.redeem(ctx, token, requestedRole, label, true, current)
+}
+
+func (s *Service) redeem(ctx context.Context, token, requestedRole, label string, cookie bool, current string) (Redeemed, error) {
 	// The redemption itself, with its checks and the row lock, runs scoped to the link's workspace.
 	linkWorkspace, _, err := s.linkOf(ctx, token)
 	if err != nil {
 		return Redeemed{}, fmt.Errorf("redeem link: %w", err)
+	}
+	// Read before the redemption's transaction starts, so no request holds two connections.
+	var openedFrom *string
+	if current != "" {
+		from, err := s.openedFrom(ctx, linkWorkspace, token, current)
+		if err != nil {
+			return Redeemed{}, fmt.Errorf("redeem link: %w", err)
+		}
+		if from != "" {
+			openedFrom = &from
+		}
 	}
 	tx, err := s.db.BeginWorkspace(ctx, linkWorkspace)
 	if err != nil {
@@ -224,10 +248,10 @@ func (s *Service) Redeem(ctx context.Context, token, requestedRole, label string
 		label = "Browser session"
 	}
 	// role_ceiling is kept for a rollback; role_id is what limits the session now.
-	if _, err := tx.Exec(ctx, `INSERT INTO sessions(workspace_id,agent_id,token_hash,role_ceiling,label,expires_at,role_id)
+	if _, err := tx.Exec(ctx, `INSERT INTO sessions(workspace_id,agent_id,token_hash,role_ceiling,label,expires_at,role_id,opened_from_session_id)
 		SELECT $1,a.id,$3,CASE WHEN NOT $6 AND `+store.HoldsAdminRole+` THEN 'admin' ELSE 'agent' END,$4,$5,
-			CASE WHEN $6 THEN (SELECT r.id FROM roles r WHERE r.workspace_id=$1 AND r.system='agent') END
-		FROM agents a WHERE a.workspace_id=$1 AND a.id=$2`, workspaceID, *agentID, sessionHash, label, now.Add(sessionLifetime), limited); err != nil {
+			CASE WHEN $6 THEN (SELECT r.id FROM roles r WHERE r.workspace_id=$1 AND r.system='agent') END,$7
+		FROM agents a WHERE a.workspace_id=$1 AND a.id=$2`, workspaceID, *agentID, sessionHash, label, now.Add(sessionLifetime), limited, openedFrom); err != nil {
 		return Redeemed{}, fmt.Errorf("create session: %w", err)
 	}
 	result, err := scanRedeemed(ctx, tx, workspaceID, *agentID)
@@ -243,10 +267,10 @@ func (s *Service) Redeem(ctx context.Context, token, requestedRole, label string
 
 func scanRedeemed(ctx context.Context, tx pgx.Tx, workspaceID, agentID string) (Redeemed, error) {
 	var result Redeemed
-	err := tx.QueryRow(ctx, `SELECT w.id::text,w.slug,w.name,w.timezone,a.id::text,a.email,a.display_name,`+store.AgentRolesColumn+`,a.timezone_override
+	err := tx.QueryRow(ctx, `SELECT w.id::text,w.slug,w.name,w.timezone,w.sandbox_of IS NOT NULL,a.id::text,a.email,a.display_name,`+store.AgentRolesColumn+`,a.timezone_override,a.public_name
 		FROM workspaces w JOIN agents a ON a.workspace_id=w.id WHERE w.id=$1 AND a.id=$2`, workspaceID, agentID).
-		Scan(&result.Workspace.ID, &result.Workspace.Slug, &result.Workspace.Name, &result.Workspace.Timezone,
-			&result.Agent.ID, &result.Agent.Email, &result.Agent.DisplayName, &result.Agent.Roles, &result.Agent.TimezoneOverride)
+		Scan(&result.Workspace.ID, &result.Workspace.Slug, &result.Workspace.Name, &result.Workspace.Timezone, &result.Workspace.Sandbox,
+			&result.Agent.ID, &result.Agent.Email, &result.Agent.DisplayName, &result.Agent.Roles, &result.Agent.TimezoneOverride, &result.Agent.PublicName)
 	if err != nil {
 		return Redeemed{}, fmt.Errorf("load redeemed identity: %w", err)
 	}

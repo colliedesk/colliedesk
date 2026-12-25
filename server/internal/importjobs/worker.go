@@ -14,6 +14,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/freshdesk"
+	"github.com/colliedesk/colliedesk/server/internal/results"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -52,12 +53,19 @@ type WorkerOptions struct {
 	BaseURL func(host string) string
 	// Configure changes the importer options of every run; tests and end-to-end builds point the network at a fake.
 	Configure func(*freshdesk.Options)
+	// AfterReport runs once an import's reconcile report is ready (OK, FAILED or UNVERIFIED), outside its
+	// transaction, with who started the import: the first AI backtest may start then. Nil does nothing.
+	AfterReport func(ctx context.Context, workspaceID, agentID string) error
 	// Mailer and MailFrom send the admins a notice when an import ends; nil sends nothing.
 	Mailer   Mailer
 	MailFrom string
 	// Origin is the address of the app, for the link in the notice; with HelpCenterDomain it also gives
 	// the importer the help center's address, which old Freshdesk help center links are pointed at.
 	Origin, HelpCenterDomain string
+	// SyncInterval is the time between two passes of a sync with Freshdesk; default DefaultSyncInterval.
+	// SyncMaxTickets bounds a pass (freshdesk.Options.SyncMaxTickets); 0 is the importer's default.
+	SyncInterval   time.Duration
+	SyncMaxTickets int
 	// Workers is how many jobs run at once in this process; default 2.
 	Workers                           int
 	Interval, Lease, Heartbeat, Flush time.Duration
@@ -86,7 +94,8 @@ func NewWorker(options WorkerOptions) *Worker {
 	for _, d := range []struct {
 		value *time.Duration
 		def   time.Duration
-	}{{&options.Interval, defaultInterval}, {&options.Lease, defaultLease}, {&options.Heartbeat, defaultHeartbeat}, {&options.Flush, defaultFlush}} {
+	}{{&options.Interval, defaultInterval}, {&options.Lease, defaultLease}, {&options.Heartbeat, defaultHeartbeat}, {&options.Flush, defaultFlush},
+		{&options.SyncInterval, DefaultSyncInterval}} {
 		if *d.value <= 0 {
 			*d.value = d.def
 		}
@@ -198,13 +207,17 @@ func (w *Worker) process(parent context.Context, item claimed) error {
 	key, err := w.options.Keys.open(item.workspaceID, item.id, job.sealedKey, job.sealedKeyID)
 	if err != nil {
 		message := "The server cannot read the Freshdesk API key any more (it restarted, or its key ring changed). Enter the key again to go on."
-		return run.update(ctx, `state='waiting_key', error_code=$4, error_message=$5, sealed_key=NULL, sealed_key_id=NULL, claim_token=NULL, lease_until=NULL, updated_at=$6`,
+		return run.update(ctx, `state='waiting_key', error_code=$4, error_message=$5, sealed_key=NULL, sealed_key_id=NULL, claim_token=NULL, lease_until=NULL, updated_at=$6,
+			sync_error_code=CASE WHEN phase IN ('sync','switch') THEN $4 END, sync_error_message=CASE WHEN phase IN ('sync','switch') THEN $5 END,
+			sync_error_at=CASE WHEN phase IN ('sync','switch') THEN $6::timestamptz END`,
 			CodeKeyUnavailable, message, now)
 	}
 	options := w.importOptions(job, key, run.onProgress)
 	switch job.Phase {
 	case PhasePreview:
 		return run.preview(ctx, options)
+	case PhaseSync:
+		return run.syncPass(ctx, options)
 	case PhaseRecent:
 		if err := run.recent(ctx, options); err != nil || run.ended || ctx.Err() != nil {
 			return err
@@ -218,8 +231,11 @@ func (w *Worker) process(parent context.Context, item claimed) error {
 func (w *Worker) importOptions(job runRow, key string, onProgress func(freshdesk.ProgressEvent)) freshdesk.Options {
 	options := freshdesk.Options{WorkspaceSlug: job.slug, BaseURL: w.options.BaseURL(job.Domain), APIKey: key, Storage: w.options.Storage,
 		Cloud: w.options.Cloud, PlansOnSale: w.options.PlansOnSale, PaidStorageBytes: w.options.PaidStorageBytes, ReserveRateLimit: true,
-		IncludePersonalCannedResponses: job.Options.IncludePersonalCannedResponses, HelpCenterPortal: job.Options.HelpCenterPortal, OnProgress: onProgress,
-		Origin: w.options.Origin, HelpCenterDomain: w.options.HelpCenterDomain, OldHelpCenterDomain: job.Options.OldHelpCenterDomain}
+		IncludePersonalCannedResponses: job.Options.IncludePersonalCannedResponses, OnProgress: onProgress,
+		Origin: w.options.Origin, HelpCenterDomain: w.options.HelpCenterDomain, OldHelpCenterDomain: job.Options.OldHelpCenterDomain,
+		MilestoneByCaller: true,
+		// The request form needs the confirmation emails the platform address sends.
+		SystemMail: w.options.Mailer != nil && w.options.MailFrom != ""}
 	if w.options.Configure != nil {
 		w.options.Configure(&options)
 	}
@@ -427,6 +443,9 @@ func (r *jobRun) recent(ctx context.Context, options freshdesk.Options) error {
 
 func (r *jobRun) full(ctx context.Context, options freshdesk.Options) error {
 	report, err := r.worker.runImport(ctx, r.worker.options.Pool, options)
+	if err != nil && r.job.Phase == PhaseSwitch {
+		return r.syncFail(ctx, err)
+	}
 	if err != nil {
 		var capErr *freshdesk.StorageCapError
 		if errors.As(err, &capErr) && r.job.HasInterimReport {
@@ -447,11 +466,41 @@ func (r *jobRun) full(ctx context.Context, options freshdesk.Options) error {
 			claim_token=NULL, lease_until=NULL, updated_at=$9`, encoded, report.Markdown(), CodeRetryingFailures,
 			fmt.Sprintf("%d item(s) failed; the import tries them again.", len(report.Failures)), r.now().Add(time.Minute), r.now())
 	}
-	// Replies and tickets of people no agent matched while importing get their link, with the end.
-	return r.endAnd(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		return relinkAll(ctx, tx, r.item.workspaceID, *r.job.AccountSource)
+	if r.job.Phase == PhaseSwitch && report.Status != freshdesk.StatusOK {
+		return r.switchIncomplete(ctx, report, encoded)
+	}
+	if r.job.Phase != PhaseSwitch && r.job.Options.KeepInSync {
+		return r.startSync(ctx, report, encoded)
+	}
+	// Replies and tickets of people no agent matched while importing get their link, with the end, and an OK run
+	// is the workspace's import_finished milestone in the same transaction: both commit with the end of the job
+	// or neither does. A refused write rolls the end back, so the job is never failed by it, its report is not
+	// discarded, and the next run ends it again (the ledger skips what is done; the trial extension and the
+	// links are written by every run).
+	if err := r.endAnd(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		if err := relinkAll(ctx, tx, r.item.workspaceID, *r.job.AccountSource); err != nil {
+			return err
+		}
+		if report.Status == freshdesk.StatusOK {
+			return results.RecordImportFinished(ctx, tx, r.item.workspaceID, *r.job.AccountSource, r.now())
+		}
+		return nil
 	},
-		StateFinished, report.Status, "", "", encoded, ptr(report.Markdown()))
+		StateFinished, report.Status, "", "", encoded, ptr(report.Markdown())); err != nil {
+		return err
+	}
+	// With the reconcile report ready and committed, the first AI backtest may start by itself
+	// (AfterReport decides); a refusal there never fails the import.
+	if after := r.worker.options.AfterReport; after != nil {
+		agent := ""
+		if r.job.CreatedBy != nil {
+			agent = *r.job.CreatedBy
+		}
+		if err := after(context.WithoutCancel(ctx), r.item.workspaceID, agent); err != nil {
+			r.worker.options.Logger.Error("start the AI backtest after an import", "workspace_id", r.item.workspaceID, "error", err)
+		}
+	}
+	return nil
 }
 
 // fewerFailures reports whether a FAILED report is worth another run: the first one is, a later one
