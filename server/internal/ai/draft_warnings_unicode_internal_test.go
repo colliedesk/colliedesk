@@ -59,6 +59,14 @@ func TestADraftWarnsOfAMadeUpNumberInUnicodeForms(t *testing.T) {
 		"2012-2045",
 		"2024–2026", // a range of years reads the same, so it is listed too
 		"2024-2026",
+		"100-500", // six digits with ASCII hyphens are always listed
+		"2026-11-15",
+		"0987•654•321",     // bullets
+		"０３ー１２３４ー５６７８",     // the long vowel mark
+		"〇九八七六五四三二一",       // Chinese numerals
+		"０９８７（６５４）３２１",     // fullwidth brackets
+		"0987～654～321",     // fullwidth tildes
+		"0987 **654** 321", // bold text
 	} {
 		got := numberWarnings("Call "+number+" for a refund. Thanks!", c)
 		if len(got) != 1 || got[0] != number {
@@ -111,9 +119,7 @@ func TestADraftDoesNotWarnOfOrdinaryFiguresInUnicodeForms(t *testing.T) {
 		"Order #4821 shipped on 15/11/2026.",
 		"Order #４８２１ shipped on ２０２６/１１/１５, in 3–5 days.",
 		"Teams with 100–500 tickets a month pick Growth.",
-		"Teams with 100-500 tickets a month pick Growth.",
 		"It was released on 2026–11–15.",
-		"It was released on 2026-11-15.",
 		"Support is open 9–5 on weekdays.",
 		"Support is open 9-5 on weekdays.",
 		"A 100 m² room holds 2³ desks, see note ①.",
@@ -123,5 +129,27 @@ func TestADraftDoesNotWarnOfOrdinaryFiguresInUnicodeForms(t *testing.T) {
 		if got := numberWarnings(reply, c); len(got) != 0 {
 			t.Errorf("%q: number warnings = %q, want none", reply, got)
 		}
+	}
+}
+
+// A number the team's procedure or a lookup's answer holds has a source, in whatever form it is written
+// there. What a draft says next to a known number stays unlisted, as before.
+func TestADraftDoesNotWarnOfANumberAProcedureOrALookupHoldsInAnotherForm(t *testing.T) {
+	c := draftContext{subject: "Refund", threadText: "Customer: where is my refund? Call me on 0912 345 678.",
+		procedure: &draftProcedure{procedureText: procedureText{steps: "Give the refund line, ０２８–３８２２–９９９９."}}, looked: []string{`{"parcel":"٤٤٠١٢٢١٠٨٨"}`}}
+	for _, reply := range []string{
+		"Call the refund line on 028 3822 9999.",
+		"Call the refund line on 028–3822–9999 – 24/7.",
+		"Your parcel is 4401221088.",
+		"Your parcel is 4401\u00a02210\u00a088.",
+		"We call you on 0912 345 678 – 2 tries at most.",
+		"It costs $1000–2000 a year.",
+	} {
+		if got := numberWarnings(reply, c); len(got) != 0 {
+			t.Errorf("%q: number warnings = %q, want none", reply, got)
+		}
+	}
+	if got := numberWarnings("Your parcel is ４４０１２２１０９９.", c); len(got) != 1 {
+		t.Errorf("a parcel no lookup answered: number warnings = %q, want one", got)
 	}
 }

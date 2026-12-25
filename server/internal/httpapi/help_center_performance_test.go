@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"html"
 	"net/http"
 	"sort"
 	"strings"
@@ -41,10 +42,21 @@ func TestHelpCenterPagesLatencyBudget(t *testing.T) {
 	if brand == "" {
 		t.Fatal("the themed help center links no brand style sheet")
 	}
+	if home := visit(site, base, "198.51.100.2").Body.String(); !strings.Contains(home, "https://budget.example/header/5") ||
+		!strings.Contains(home, "https://budget.example/footer/10") || !strings.Contains(home, `aria-label="Instagram"`) {
+		t.Fatal("the themed help center shows not all 5 header links, 10 footer links and 6 social icons")
+	}
+	if home := visit(site, base, "198.51.100.3").Body.String(); !strings.Contains(home, `class="topic-count"`) || !strings.Contains(home, "View all ") {
+		t.Fatal("the themed help center shows no article counts")
+	}
+	if article := visit(site, base+"/a/1000-article-1000", "198.51.100.3").Body.String(); !strings.Contains(article, "By Budget Author") {
+		t.Fatal("the article page of the budget fixture shows no author")
+	}
 	paths := map[string]string{
 		"brand style sheet":  brand,
 		"logo":               base + "/_/logo/" + logo,
 		"home":               base,
+		"solutions":          base + "/c/",
 		"collection":         base + "/c/budget",
 		"collection last":    base + fmt.Sprintf("/c/budget?page=%d", domain.MaxKBArticles/2/50),
 		"article":            base + "/a/1000-article-1000",
@@ -53,6 +65,10 @@ func TestHelpCenterPagesLatencyBudget(t *testing.T) {
 		"search prefix":      base + "/search?q=" + word[:3],
 		"search no match":    base + "/search?q=zzzzqqqq",
 		"search title":       base + "/search?q=Article+1998",
+		"suggest two words":  base + "/search/suggest?q=" + word + "+" + other,
+		"suggest prefix":     base + "/search/suggest?q=" + word[:3],
+		"suggest no match":   base + "/search/suggest?q=zzzzqqqq",
+		"suggest title":      base + "/search/suggest?q=Article+1998",
 		"sitemap":            base + "/sitemap.xml",
 		"llms.txt":           base + "/llms.txt",
 		"article markdown":   base + "/a/2-article-2.md",
@@ -64,6 +80,7 @@ func TestHelpCenterPagesLatencyBudget(t *testing.T) {
 		"fr article 100k":    base + "/fr/a/2-article-fr-2",
 		"fr search":          base + "/fr/search?q=" + word + "+" + other,
 		"fr search title":    base + "/fr/search?q=Article+fr+1998",
+		"fr suggest":         base + "/fr/search/suggest?q=" + word + "+" + other,
 	}
 	for name, path := range paths {
 		p95 := helpCenterP95(t, site, path)
@@ -71,6 +88,29 @@ func TestHelpCenterPagesLatencyBudget(t *testing.T) {
 		if p95 > inboxLatencyBudget {
 			t.Errorf("help center %s p95 %s exceeds %s", name, p95, inboxLatencyBudget)
 		}
+	}
+	// A reader's click on the contact link under a search that found nothing: counted once, then a 303
+	// to the contact link.
+	empty := visit(site, base+"/search?q=zzzzqqqq", "198.51.100.250", "User-Agent", browserAgent)
+	match := contactSearchLink.FindStringSubmatch(empty.Body.String())
+	if match == nil {
+		t.Fatalf("the empty search of the budget fixture offers no counted contact link: %.300s", searchContactLink(empty.Body.String()))
+	}
+	click := html.UnescapeString(match[1])
+	durations := make([]time.Duration, 50)
+	for index := range durations {
+		started := time.Now()
+		response := visit(site, click, fmt.Sprintf("198.51.100.%d", index+1), "User-Agent", browserAgent)
+		durations[index] = time.Since(started)
+		if response.Code != http.StatusSeeOther {
+			t.Fatalf("GET %s status=%d", click, response.Code)
+		}
+	}
+	sort.Slice(durations, func(left, right int) bool { return durations[left] < durations[right] })
+	p95 := durations[(len(durations)*95+99)/100-1]
+	t.Logf("help center contact click p95=%s", p95)
+	if p95 > inboxLatencyBudget {
+		t.Errorf("help center contact click p95 %s exceeds %s", p95, inboxLatencyBudget)
 	}
 }
 
@@ -118,9 +158,19 @@ func TestHelpCenterCustomHostLatencyBudget(t *testing.T) {
 	}
 }
 
+// budgetLinks are n links with 40-character labels, the most a theme holds.
+func budgetLinks(name string, n int) []map[string]any {
+	links := make([]map[string]any, n)
+	for i := range links {
+		label := fmt.Sprintf("%s link %d", name, i+1)
+		links[i] = map[string]any{"label": label + strings.Repeat(".", 40-len(label)), "url": fmt.Sprintf("https://budget.example/%s/%d", strings.ToLower(name), i+1)}
+	}
+	return links
+}
+
 // brandColumns are the columns of help_centers brandKBBudget changes and puts back.
 const brandColumns = `logo_media_id, favicon_media_id, logo_alt, linkback_url, contact_url, contact_phone, color_primary, color_header,
-	color_header_text, color_background, color_text, color_link, color_footer, body_font, heading_font, custom_css, content_version`
+	color_header_text, color_background, color_text, color_link, color_footer, body_font, heading_font, custom_css, header_links, footer_links, social_links, content_version, show_article_counts, show_author`
 
 // brandKBBudget gives workspace A of the shared fixture a full theme whose logo and favicon are an
 // image of its own, with about 31 KiB of custom CSS, and returns that image's id. The cleanup removes the image and puts A's help
@@ -149,7 +199,28 @@ func brandKBBudget(t *testing.T, pool *pgxpool.Pool, storage attachments.Storage
 		contact_url='mailto:help@budget.example', contact_phone='+1 (555) 010-2030', color_primary='#0b5cad', color_header='#0b5cad',
 		color_header_text='#ffffff', color_background='#ffffff', color_text='#1f2328', color_link='#0b5cad', color_footer='#f6f8fa',
 		body_font='humanist-sans', heading_font='transitional-serif', custom_css=repeat(E'.budget-rule a:hover{border-bottom:2px solid #0b5cad}\n', 600),
-		content_version=content_version+1 WHERE workspace_id=$1`, workspaceID, logo); err != nil {
+		header_links=(SELECT jsonb_agg(jsonb_build_object('label', rpad('Header link '||n, 40, '.'), 'url', 'https://budget.example/header/'||n)) FROM generate_series(1,5) n),
+		footer_links=(SELECT jsonb_agg(jsonb_build_object('label', rpad('Footer link '||n, 40, '.'), 'url', 'https://budget.example/footer/'||n)) FROM generate_series(1,10) n),
+		social_links='{"x":"https://x.com/budget","linkedin":"https://www.linkedin.com/company/budget","facebook":"https://www.facebook.com/budget",
+			"youtube":"https://www.youtube.com/@budget","github":"https://github.com/budget","instagram":"https://www.instagram.com/budget"}',
+		show_article_counts=true, show_author=true, content_version=content_version+1 WHERE workspace_id=$1`, workspaceID, logo); err != nil {
+		t.Fatal(err)
+	}
+	// Every article has an author with a public name, so each article page reads it (show_author).
+	author := queryString(t, pool, `SELECT id::text FROM agents WHERE workspace_id=$1 ORDER BY created_at LIMIT 1`, workspaceID)
+	savedName := queryString(t, pool, `SELECT coalesce(public_name,'') FROM agents WHERE id=$1`, author)
+	t.Cleanup(func() {
+		if _, err := pool.Exec(ctx, `UPDATE kb_articles SET author_agent_id=NULL WHERE workspace_id=$1`, workspaceID); err != nil {
+			t.Errorf("remove the authors: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE agents SET public_name=NULLIF($2,'') WHERE id=$1`, author, savedName); err != nil {
+			t.Errorf("put the public name back: %v", err)
+		}
+	})
+	if _, err := pool.Exec(ctx, `UPDATE agents SET public_name='Budget Author' WHERE id=$1`, author); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE kb_articles SET author_agent_id=$2 WHERE workspace_id=$1`, workspaceID, author); err != nil {
 		t.Fatal(err)
 	}
 	return logo
@@ -178,18 +249,50 @@ func TestHelpCenterHostileArticlesLatencyBudget(t *testing.T) {
 		"open images":    strings.Repeat("![](", 20000),
 		"emphasis":       strings.Repeat("*a", 50000),
 		"strong":         strings.Repeat("**a", 33333),
+		// Code blocks: a language name chroma does not know made it scan every lexer (3 to 15 ms a
+		// block), and some lexers take seconds on a few kilobytes of crafted code.
+		"unknown languages":      strings.Repeat("```x\n```\n", 11000),
+		"long unknown languages": strings.Repeat("```"+strings.Repeat("q", 32)+"\n```\n", 2400),
+		"many short blocks":      strings.Repeat("```go\na\n```\n", 8000),
+		"long known blocks":      strings.Repeat("```yaml\n"+strings.Repeat("key: value # note\n", 444)+"```\n", 12),
+		"c newlines":             strings.Repeat("```c\n"+strings.Repeat("\n", 7999)+"```\n", 12),
+		"java newlines":          strings.Repeat("```java\n"+strings.Repeat("\n", 7999)+"```\n", 12),
+		"yaml colons":            strings.Repeat("```yaml\n"+strings.Repeat(":", 8000)+"\n```\n", 12),
+		"json slashes":           strings.Repeat("```json\n"+strings.Repeat("/", 8000)+"\n```\n", 12),
+		"many answers":           "## a?\n\n" + strings.Repeat("b\n\n", 33000) + "## c?\n\nd",
+		"empty headings":         strings.Repeat("##\n", 33000),
+		"escaped answers":        "## a?\n\n" + strings.Repeat("\\*&amp;\n\n", 11000) + "## c?\n\nd",
 	}
 	for name, body := range bodies {
-		article := kbArticle(t, api, admin, map[string]any{"collection_id": collection.ID, "title": name, "body_md": body, "status": "published"})
-		path := fmt.Sprintf("/help/%s/a/%d-%s", slug, article.Number, article.Slug)
 		// The first visit renders the text cold: it is held to the budget too, and must be the
-		// rendered page, not the text shown while a render runs late.
-		started := time.Now()
-		first := visit(site, path, "198.51.100.250").Body.String()
-		cold := time.Since(started)
-		t.Logf("help center hostile %s cold=%s", name, cold)
-		if cold > inboxLatencyBudget || strings.Contains(first, `class="plain-note"`) {
-			t.Errorf("help center hostile %s rendered cold in %s (budget %s)", name, cold, inboxLatencyBudget)
+		// rendered page, not the text shown while a render runs late. One visit is one sample, and a busy
+		// runner can only make it slower, so a visit over the budget is measured again on a new article of
+		// the same shape: text that is slow to render is over it every time (#795).
+		var path, first string
+		for attempt := 1; ; attempt++ {
+			text := body
+			if attempt > 1 { // other last characters, or the page kept from the first visit would answer
+				text = body[:len(body)-4] + fmt.Sprintf("%4d", attempt)
+			}
+			article := kbArticle(t, api, admin, map[string]any{"collection_id": collection.ID, "title": fmt.Sprintf("%s %d", name, attempt),
+				"body_md": text, "status": "published"})
+			path = fmt.Sprintf("/help/%s/a/%d-%s", slug, article.Number, article.Slug)
+			started := time.Now()
+			first = visit(site, path, "198.51.100.250").Body.String()
+			cold := time.Since(started)
+			t.Logf("help center hostile %s cold=%s", name, cold)
+			if cold <= inboxLatencyBudget && !strings.Contains(first, `class="plain-note"`) {
+				break
+			}
+			if attempt == 3 {
+				t.Errorf("help center hostile %s rendered cold in %s (budget %s), over it %d times", name, cold, inboxLatencyBudget, attempt)
+				break
+			}
+		}
+		// Colouring multiplies a block's HTML by up to 18; the article's limit on coloured code keeps
+		// this page of 96,000 characters of YAML under 400,000 bytes (all of it coloured is 1.7 MB).
+		if name == "long known blocks" && len(first) > 400_000 {
+			t.Errorf("help center hostile %s page is %d bytes, over 400,000", name, len(first))
 		}
 		// 20 visits each, not 50, since this gate shares its CI runner with every other latency gate.
 		p95 := helpCenterPercentile(t, site, path, 20)
@@ -263,7 +366,11 @@ func TestHelpCenterThemePreviewLatencyBudget(t *testing.T) {
 	theme := map[string]any{"logo_media_id": logo, "favicon_media_id": logo, "logo_alt": "KB Budget", "linkback_url": "https://budget.example/",
 		"contact_url": "mailto:help@budget.example", "contact_phone": "+1 (555) 010-2030",
 		"colors":    map[string]any{"primary": "#0b5cad", "header": "#0b5cad", "header_text": "#ffffff", "background": "#ffffff", "text": "#1f2328", "link": "#0b5cad", "footer": "#f6f8fa"},
-		"body_font": "humanist-sans", "heading_font": "transitional-serif"}
+		"body_font": "humanist-sans", "heading_font": "transitional-serif",
+		"header_links": budgetLinks("Header", 5), "footer_links": budgetLinks("Footer", 10),
+		"social_links": map[string]any{"x": "https://x.com/budget", "linkedin": "https://www.linkedin.com/company/budget", "facebook": "https://www.facebook.com/budget",
+			"youtube": "https://www.youtube.com/@budget", "github": "https://github.com/budget", "instagram": "https://www.instagram.com/budget"},
+		"show_article_counts": true}
 	call := func(page string) (time.Duration, string) {
 		t.Helper()
 		started := time.Now()

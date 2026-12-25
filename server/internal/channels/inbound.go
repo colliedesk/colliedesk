@@ -123,6 +123,10 @@ type Inbound struct {
 	Place *Place
 	// Role is who wrote it: RoleCustomer (the default) or RoleStaff (a team member on the channel's app).
 	Role string
+	// Recipients are the addresses a message was sent to, lowercased: the channel's support address and
+	// the To, Cc, Delivered-To and X-Original-To lines. Only email has them; arrival rules read them
+	// (the "to" condition) and they are not stored.
+	Recipients []string
 }
 
 // SenderKey is the key the journal and the rate limits record the message by.

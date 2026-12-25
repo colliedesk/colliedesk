@@ -124,10 +124,11 @@ func TestALongSentenceIsNotCutInsideAUnicodeNumber(t *testing.T) {
 	}
 }
 
-// A range or a date written with a dash is not a phone number: two groups of up to three digits
-// ("100-500", "9–5") or a year, month and day ("2026–11–15"). A number of phone length written with
-// dashes is still hidden, and so is a dashed run that is no such range or date. A range of years
-// ("2024–2026") is hidden too: a made-up hotline ("1900-2000") reads the same.
+// A range or a date written with an en or em dash is not a phone number: two groups of up to three
+// digits ("100–500", "9–5") or a year, month and day ("2026–11–15"). A number of phone length written
+// with dashes is still hidden, and so is a dashed run that is no such range or date. A range of years
+// ("2024–2026") is hidden too: a made-up hotline ("1900-2000") reads the same. With ASCII hyphens six
+// digits or more that the articles do not hold are always hidden: "987-654" is a number too.
 func TestNumberRangesAndDatesWithDashesAreShown(t *testing.T) {
 	f := newChatFilter(unicodeArticles(t))
 	for _, c := range []struct {
@@ -147,10 +148,11 @@ func TestNumberRangesAndDatesWithDashesAreShown(t *testing.T) {
 		{"We supported 2024—2026 releases.", true},
 		{"We supported releases (2024–2026).", true},
 		{"Teams with 100–500 tickets a month pick Growth.", false},
-		{"Teams with 100-500 tickets a month pick Growth.", false},
+		{"Teams with 100-500 tickets a month pick Growth.", true},
 		{"Teams with １００–５００ tickets a month pick Growth.", false},
 		{"Released on 2026–11–15.", false},
-		{"Released on 2026-11-15.", false},
+		{"Released on 2026-11-15.", true},
+		{"Call 987-654 for a refund.", true},
 		{"Support is open 9–5 on weekdays.", false},
 		{"Support is open 9-5 on weekdays.", false},
 		{"Released on 1999–12–31.", false},
@@ -195,5 +197,101 @@ func TestPhoneNumbersInCompatibilityFormsAreFoundInTheArticles(t *testing.T) {
 	want := []string{"02838229999", "02838221234", "0912345678", "0987654321"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("phone digits = %q, want %q", got, want)
+	}
+}
+
+// Separators and digits that only look like the ones above: other dots, dashes and blanks, control
+// characters, Chinese numerals, and the ** of bold text, which the chat page takes out before it shows
+// the answer.
+func TestMadeUpPhoneNumbersWithLookAlikeSeparatorsAreHidden(t *testing.T) {
+	f := newChatFilter(unicodeArticles(t))
+	for _, number := range []string{
+		"0987•654•321",           // bullet
+		"0987∙654∙321",           // bullet operator
+		"0987⋅654⋅321",           // dot operator
+		"0987‧654‧321",           // hyphenation point
+		"0987。654。321",           // ideographic full stop
+		"0987｡654｡321",           // halfwidth ideographic full stop
+		"٠٩٨٧\u06d4٦٥٤\u06d4٣٢١", // Arabic full stop
+		"0987⁃654⁃321",           // hyphen bullet
+		"0987˗654˗321",           // modifier minus
+		"0987⁻654⁻321",           // superscript minus
+		"0987₋654₋321",           // subscript minus
+		"0987➖654➖321",           // heavy minus
+		"0987─654─321",           // box drawing line
+		"０３ー１２３４ー５６７８",           // the long vowel mark Japanese numbers are written with
+		"0987～654～321",           // fullwidth tilde
+		"0987∼654∼321",           // tilde operator
+		"0987\u2800654\u2800321", // braille blank
+		"0987\u3164654\u3164321", // Hangul filler
+		"0987\uffa0654\uffa0321", // halfwidth Hangul filler
+		"0987\u115f654\u115f321", // Hangul choseong filler
+		"0987\u0007654\u0007321", // control character
+		"〇九八七六五四三二一",             // Chinese numerals
+		"0987❨654❩321",           // ornamental brackets
+		"0987﹝654﹞321",           // small tortoise shell brackets
+		"0987［654］321",           // fullwidth square brackets
+		"**0987** **654** **321**",
+		"0987**654**321",
+	} {
+		answer := "Call " + number + " for a refund. Thanks!"
+		for _, piece := range []int{2, 5, 1000} {
+			if out, hidden := stream(f, answer, piece); !hidden || strings.ContainsAny(out, "0987六五٠٩٦") {
+				t.Errorf("piece %d %q was shown: %q", piece, number, out)
+			}
+		}
+	}
+}
+
+// An altered number is made up even when part of it is in the articles (+84 912 345 678).
+func TestAPartOfAKnownNumberDoesNotVouchForTheRest(t *testing.T) {
+	f := newChatFilter(unicodeArticles(t))
+	for _, number := range []string{"84 912 345\u00a0999", "84912345–999", "099–345678", "099 – 345 678", "84 912 345 678 – 987 654"} {
+		if out, hidden := stream(f, "Call "+number+" for a refund.", 5); !hidden {
+			t.Errorf("%q was shown: %q", number, out)
+		}
+	}
+}
+
+// What the filter showed before it read Unicode separators and is no phone number stays shown: a known
+// number next to another one or to a few digits, prices, times, dates and order numbers.
+func TestFiguresWithUnicodeSeparatorsThatAreNoPhoneNumberAreShown(t *testing.T) {
+	f := newChatFilter(unicodeArticles(t) + " Sales 0912 345 678 – support 0903 111 222. Plans: 500.000 or 700.000.")
+	for _, answer := range []string{
+		"Call 0912 345 678 – 24/7.",
+		"Call **0912 345 678** (24/7).",
+		"Call 0912–345–678 – 24/7.",
+		"Call 0912 345 678 · 0903 111 222.",
+		"Call 0903 111 222 – 0912 345 678.",
+		"Call +84 912 345 678 — 24 hours a day.",
+		"The plans cost 500.000–700.000 a month.",
+		"It costs $1000–2000 a year.",
+		"It costs 1000–2000 € a year.",
+		"It costs 1\u202f299\u202f–\u202f1\u202f499 € a year.",
+		"It costs 1\u202f299\u202f000 ₫ a year.",
+		"Uptime was 99.9–99.99% last year.",
+		"Teams with 1.000–5.000 orders pick Growth.",
+		"Teams with 1000～5000 orders pick Growth.",
+		"Teams with 100 – 500 tickets a month pick Growth.",
+		"Order #5731 – 15 items.",
+		"Orders #5731–5740 shipped.",
+		"Order 4401 2210 88 – 3 items.",
+		"Released on 15–11–2026.",
+		"We are open 9.00–17.00 every day.",
+		"We are open 09.00 – 17.30 every day.",
+		"We are closed 15.11.–20.11. this year.",
+	} {
+		for _, piece := range []int{2, 5, 1000} {
+			if out, hidden := stream(f, answer, piece); hidden || out != answer {
+				t.Errorf("piece %d hid part of %q: %q", piece, answer, out)
+			}
+		}
+	}
+	// The same shapes around a number that is no price, time or range.
+	for _, answer := range []string{"Call $0987–6543 now.", "Call $1900–1234 now.", "Call 27.38–65.99 now.", "Call 1.900–1.234 now.",
+		"Call 0987\u00a0654\u00a0321 ₫ now.", "Call ０９８７６５～４３２１ now."} {
+		if out, hidden := stream(f, answer, 5); !hidden {
+			t.Errorf("%q was shown: %q", answer, out)
+		}
 	}
 }

@@ -10,7 +10,7 @@ request that proves an endpoint, key and model work) and `Stream` (the answer ha
 written, for the help center's chat only; see [AI chat](ai-chat.md)). A `Request` carries a model, an
 effort level (`low`, `medium`, `high`), Colliedesk's own system text (optionally in blocks, one of
 which may end a cached prefix), the conversation, an output limit and an optional JSON Schema. There
-are no sampling knobs and no tool use:
+are no sampling knobs, and only reply drafts send tools ([Lookups](#lookups)):
 
 1. Claude models refuse `temperature`, `top_p` and `top_k` (HTTP 400 since 2026-10-21). Turning
    thinking off (`NoThinking`) is sent only to models that take it at the effort asked (Claude Haiku
@@ -26,8 +26,9 @@ are no sampling knobs and no tool use:
 5. Team features do not stream: they run as background tasks, so an answer is a resource the web
    app, the API and MCP read the same way. Only the end-user chat streams; a stream never asks for a
    refusal fallback, because text already shown cannot be replaced by another model's.
-6. No tool use: the model never acts. The worst a bad answer can do is a suggestion a person
-   declines or a draft a person rewrites.
+6. Tools only read, and only for reply drafts. The model still never acts: it sends nothing and writes
+   nothing, and a person reads every draft that looked something up. The worst a bad answer can do is
+   a suggestion a person declines or a draft a person rewrites.
 
 ## One call is one attempt
 
@@ -120,7 +121,49 @@ is `blocked_address`, so Settings can say the address is on a private network.
 
 Claude's prompt cache is isolated per Anthropic organization and workspace, not per Colliedesk
 workspace, and a hit needs a byte-identical prefix: it cannot return one workspace's text to another,
-it only makes a repeated prefix cheaper. Colliedesk keeps no AI answers in memory.
+it only makes a repeated prefix cheaper. Colliedesk keeps no AI answers in memory. OpenAI-compatible
+servers cache by themselves, without a marker; the marks below change nothing in their requests
+(`TestSystemPartsSendTheSameBodyAsSystem`).
+
+What is cached (`aiprovider.Request`: a `SystemPart` marked `Cache`, and `CacheHistory`):
+
+- **Help chat**: the rules, the workspace's block and, when it fits, the whole knowledge base are one
+  cached system prefix; the history is cached after it (automatic caching). A pre-warm request writes
+  the prefix when a visitor focuses the question, unless a call used it in the last 4 minutes
+  ([ai-chat.md](ai-chat.md)).
+- **Evals**: the chat eval (the help chat's prompt); the MCP task eval (tools and instructions, and
+  automatic caching, so each turn of a task reads the earlier ones); `collie intake-eval` (the system
+  prompt, and with `--runs` above 1 the case's messages too, asked that many times in a row).
+
+What is not cached, and why:
+
+- **Reply drafts** (system prompt 1,332 bytes), **triage** (1,023) and the **backtest judge** (1,237,
+  about 310–410 tokens): the system prompt is under the 512-token minimum, and everything else in their
+  prompts differs from ticket to ticket, so a mark would save little or nothing.
+- The **backtest's sorting** (957 bytes and the category list), the **knowledge base conflict check**
+  (692) and **knowledge base article drafts** (802): short system prompts, marked neither.
+- **Live AI intake**: it marks nothing. Its system prompt is about 1,600 bytes, near the minimum, and
+  the rest differs from card to card.
+
+The lifetime is five minutes and each read starts it again for free; a write costs 1.25 times the input
+price. The one-hour lifetime costs 2 times and is not used: an eval reads its shared parts again within
+seconds, and a help chat's next question usually follows within minutes (a quiet one writes the prefix
+again).
+
+Claude caches a prefix only above a minimum length; under it there is no error, just no cache. Claude
+Opus 5.6 and 5.5, Sonnet 5.6 and 5.5 and Haiku 5.5 need 512 tokens; other models differ, see
+[Claude's prompt caching reference](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
+Changing the tools or the system prompt loses the cache, and requests sent in parallel read it only
+once the first answer has started; changing `output_config.format` loses it too
+([structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)).
+Checked against those pages on 2026-12-24.
+
+The evals print what their calls used: input, cache write, cache read and output tokens, the hit rate
+(cache read ÷ all prompt tokens) and the cost, priced call by call. A figure the provider does not
+report, or a model with no listed price, is `unknown` (`null` in JSON), never 0; an OpenAI-compatible
+server's cache writes are always unknown, and its cache reads until it reports a cached token. The eval prices are
+list prices in `internal/evalprice`, which only tests import; `intake-eval` uses the operator's
+`ai.server.prices`.
 
 ## Settings: providers, slots, consent
 
@@ -198,6 +241,13 @@ leaves no row. No prompt or answer is stored.
 
 Handlers register per kind (`Worker.Handle`); a task without one fails (`no_handler`).
 
+A kind that is not a feature names the feature whose model and usage it borrows: `slotOf` maps
+`kb_import_draft` (an import's article drafts, [knowledge-base.md](knowledge-base.md#drafts-after-an-import))
+to `draft`, and `featureOf` meters backtest kinds as `backtest`. Backtest and import-draft tasks are
+claimed after people's own tasks of the workspace. A handler that must wait for something outside the
+queue (an import draft waiting for its conversations to be indexed) returns `errNotIndexedYet`: the
+task goes back without counting an attempt, for at most `notIndexedWait`.
+
 ## Automatic limits and the allowance
 
 Automatic tasks count against `ai_automatic_limits` (default 300 a UTC day, 30 a minute) when they
@@ -248,13 +298,10 @@ closes its row. Only a call that would not fit with nothing running fails `ai_al
 3. **Sources come from the database.** The model answers with `source_ids` (`kb1`, `past2`) that name
    what the prompt offered; an id it was not offered is dropped, and the title, number and link come
    from the retrieval rows. Warnings list emails, numbers of six digits or more and other customers'
-   names in the draft that the conversation, subject and prompt do not hold. Numbers are compared as
-   `foldPhones` writes them, the fold the help chat's filter uses, so a number in another script's
-   digits, as superscript, circled or keycap digits, or with Unicode separators is caught; the warning
-   shows it as the draft wrote it. A range or a date written with dashes (`isDashedRangeOrDate`: a range
-   of up to three digits a side `100-500`, a real date `2026-11-15`) is not listed; every other dashed
-   number, such as `1900-1234` or `555-1234`, is, and so is a year range `2024–2026`, which reads the
-   same as a made-up hotline `1900-2000`. The articles a ready draft
+   names in the draft that the conversation, subject and prompt do not hold. Numbers are read as the
+   help chat's filter reads them (`madeUpNumbers`, docs/internals/ai-chat.md), so one written with another
+   script's digits or Unicode separators is listed too, as the draft wrote it. Auto-answer never sends a
+   draft with a warning, so the same check guards the replies no person reads first. The articles a ready draft
    used are also rows of `ai_draft_sources`, for the article's monthly count: a containment search on
    `ai_drafts.sources` cannot use an index under row-level security (non-leakproof operator).
 4. **Refused before queueing.** `POST` answers 409 `ai_feature_off`, 402 `ai_allowance_reached` and 429
@@ -291,6 +338,19 @@ closes its row. Only a call that would not fit with nothing running fails `ai_al
 9. **The list is paged.** `GET …/ai-drafts` takes `before` (the `next_before` of the page read, a
    draft id) and `limit` (20, at most 50), ordered by `(created_at, id)` descending, so every earlier
    draft that still holds files can be reached.
+10. **Waiting for a draft.** `GET …/ai-drafts/{id}?wait=` (the automatic draft card and Draft with AI
+    hold it) is answered by a notification, not a loop of reads: whatever ends a pending draft runs
+    `store.NotifyDraftIn` in the same transaction, on the live chat channel with the payload
+    `<workspace>:draft:<id>` ([live-chat.md](live-chat.md#long-poll-and-listennotify-not-sse-or-websocket)).
+    A new way to end a draft must call it (or `notifyDraftOfTask`), or the card learns of it only from
+    the 2 s read the wait also makes. Two ends are SQL triggers that call nothing (a teammate's reply
+    stops a queued automatic draft; resolving or closing stops every pending one), and that read is
+    what answers them: not worth a migration. `TestEveryEndOfADraftNotifiesItsWaiter` covers the Go
+    ends, `TestAIDraftWakeLatencyBudget` the 100 ms from commit to answer. A woken wait answers with what
+    it reads, even a draft still being written: the hub wakes everyone when the server closes, and a wait
+    that went on would hold the shutdown. The card gives its held
+    request up when the conversation closes, so requests never pile up on a browser's connections, and
+    reads the list every 10 s only while the held request failed.
 
 ## Triage suggestions
 
@@ -374,6 +434,150 @@ closes its row. Only a call that would not fit with nothing running fails `ai_al
    automatic drafts never touch a person's. The model also says `reply_needed`, kept for automatic
    drafts only.
 
+## Would have sent by itself
+
+Shadow auto-answer (#281) measures, without sending, which automatic drafts AI could send on its own.
+
+1. **Marked when the draft is ready.** `recordAutoAnswer` (`ai/auto_answer.go`) runs in the
+   transaction that makes an automatic AI draft ready. `autoanswer.Excluded` names the first rule it
+   fails: no reply needed, not email (only mail through the platform address, the workspace's domain
+   or Gmail; a web form or help center line never proved its address), missing info, warnings, no
+   article, a source a customer may not read (`autoanswer.PublicSourcesSQL`: only articles the help
+   chat may quote, a cited translation in a shown language), not open, or a sender whose check did
+   not vouch for the From domain (DMARC aligned, `email_meta.sender_aligned`; SPF alone or no
+   Authentication-Results is not enough, as when AI sends: the shadow never promises more than AI would
+   send) or who is not the contact. A candidate then reads the gate in the same transaction
+   (`store.AutoAnswerGatesOf`) and keeps it in `gate_snapshot`; a later label never changes it.
+2. **Labels on Results are people's decisions** (`autoanswer.LabelSQL`): sent nearly unchanged is right;
+   sent edited, discarded by a person, or any other reply between `ready_at` and the decision is wrong; a
+   resolve, a newer draft or expiry is no label. The gate does not read them.
+3. **The gate** (owner decision 29/11/2026, `store.AutoAnswerGatesOf`). The workspace: one with at least 300
+   imported conversations a person answered (`has_import`) must pass a check of that history (below); one
+   without needs nothing more. An article: 10 drafts AI wrote citing it that a person sent as written
+   (`autoanswer.ArticleGateSQL`), since its last reset (a published edit, or a translation's first published
+   version: text nobody proved yet; a version of kind `draft` is unpublished and resets nothing). A draft
+   sent edited or discarded neither counts nor resets. No window: an open article stays open until it
+   resets. 300 and 10 are the first values (owner): a change says which daily numbers made it. Constants,
+   never a setting.
+4. **Hidden until decided.** The API returns the four columns only once the draft has an `outcome`
+   (`draftColumns`), and Results and readiness count only decided drafts, so the mark never sways the
+   person deciding. A share link leaves the shadow numbers out (`results.withoutShadow`).
+
+## The workspace's check
+
+A workspace with history proves itself on it before AI sends (#281, owner decision 29/11/2026;
+`store/auto-answer-replay.go`).
+
+1. **Only "Run the replay" proves it.** A backtest (#99) started with `purpose=auto_answer_gate` is a check:
+   400 conversations as of each reply (`as_of_reply`), with the model drafts use, graded by the drafts'
+   own judge (no `judge` of a person's choosing: a lenient one would prove nothing), no `sample_of`. A
+   backtest people start (New backtest, Run again, a comparison, the one after an import) has purpose
+   `backtest` and never opens or closes the gate, so pressing New backtest never changes what AI sends.
+2. **Four numbers, one SQL.** `autoanswer.ReplayRowSQL` classes each graded row that needed a reply:
+   handed (fails `Excluded`'s rules on the row's facts: missing information, a warning, no article, a
+   source no customer may read today, `ReplayPublicSQL`), sendable (`close`) or wrong (`partly`, `off`).
+   The proof, the `auto_answer` filter of the rows routes (list, total, prev/next) and the skip set all
+   read it; `TestReplayCoverageAndPrecisionUseTheSameCandidateRulesAsLive` pins it to `Excluded`.
+3. **The newest finished check on the drafts model decides** (`draftModelMatchSQL`: source, provider,
+   model). It passes with 300 drafted and none wrong. None on this model but one on another: closed,
+   `replay_model` (#281 Q23); the level an admin chose stays, and AI sends again once a check on the new
+   model passes. A later live wrong ("It didn't", a Wrong check) resets only its articles.
+4. **A new check replays other conversations** (Q22): a check leaves out every conversation an earlier
+   check that did not pass (a wrong, or under 300 drafted) replayed; the estimate says how many
+   (`skipped_checked`). The failed runs are read first (`ReplayGateFailedIDsSQL`) and passed as an array:
+   inlined, the planner re-ran their four numbers for every conversation (a minute on 2,500).
+5. **History used up.** When fewer than 300 conversations are left to check, the gate stays closed
+   (`history_used_up`): auto-answer is switched on only after a check of at least 300 drafted with none
+   wrong (owner), so neither a wrong answer nor a check that drafted too few lets the articles take over.
+   Readiness shows the newest check that answered one wrong (any model; a later one that drafted too few
+   proves nothing), else the last check, so its answers stay one link away (`rows?auto_answer=wrong`),
+   and `resolved_to_recheck` (300 − left) says how many more resolved conversations a new check needs.
+   Only a workspace without that history (fewer than 300 imported, Q-B8) earns the gate from its articles.
+   The count stops at 300 (`historyLeftSQL`) and runs only while the gate is closed.
+
+## Sends by itself
+
+Where an admin raised drafts to `auto` (#281), a candidate AI would send is held and then sent.
+
+1. **Raising needs four things** (`checkAutoSend`, in the transaction that raises it, in the order an
+   admin fixes them; readiness `auto_send.locked_reason` says the same): the admin's `confirm_auto_send`
+   (400 `confirm_needed`), something that proves who sent an email (`store.SendersCheckedIn`:
+   `email.trusted_authserv_id`, or a connected Gmail inbox; 409 `sender_check_missing`), a workspace that
+   passed its check (409 `workspace_not_ready`), and an article that earned its gate (409 `gate_closed`). Lowering never asks,
+   and stops every hold (`store.StopAutoSendIn`, reason `switched_off`). Another provider takes drafts at
+   `auto` or `suggest` to `off`, on the workspace and on channels (`lowerChannelLevels`); another model of
+   the same provider changes nothing.
+2. **The hold.** `recordAutoAnswer` sets `auto_send_at` = `ready_at` + 5 minutes (`autoanswer.HoldWindow`,
+   a constant) only for a candidate whose gates are open, where drafts are at `auto`, for mail whose
+   `email_meta.sender_aligned` is true (the trusted stamp vouched for the From domain: DMARC, or DKIM of
+   exactly that domain; a bare SPF pass is not). The trigger `ai_draft_on_customer_message` stops the hold
+   on any other reply (`agent_replied`) and on any new customer message (`customer_wrote`); Stop, Use draft
+   and Discard stop it with the person's name.
+3. **The send.** The AI worker's tick lists due drafts across workspaces (`PrivilegeAutoSendClaim`, ids
+   only) and `store.SendAutoAnswer` sends each in its own workspace's transaction: the reply-number lock
+   first, then `FOR UPDATE` on the draft, then every rule again (level, nobody replied, the customer did not
+   write, open, aligned sender, public sources, the workspace's check (`workspace_not_ready`), the articles'
+   gates (`gate_closed`)). The reply is the draft's text, with no author and no
+   model call; the draft becomes `auto_sent`, the conversation `pending` with cause `auto_answer`. A rule
+   that fails records the reason on the draft, which stays for a person. **Trap:** Stop takes the same row
+   lock, so Stop and the send end in exactly one outcome (`TestStopAndTheSendRaceEndsInExactlyOneOutcome`).
+4. **Never its own proof.** A reply AI sent never counts toward its article's 10. A person checks every
+   reply AI sent until each cited article has 10 replies AI sent since its last reset and the workspace 300
+   checked, then one in ten by the draft id (`autoanswer.CheckWanted`, #281 Q25). A Wrong check starts the
+   article over (`check_wrong`) and stops the holds citing it (`store.StopHeldCitingIn`); taking it back
+   takes that start back. On Results `LabelSQL` reads a reply AI sent by its check.
+5. **Not the team's work.** The reply carries `Auto-Submitted: auto-replied` (RFC 3834), so a help desk on
+   the other side drops it instead of answering. It does not meet the first response target
+   (`messages_sla_reply` skips it) and Results measure the team's first response from the customer's next
+   message (`results.aiAnswered`).
+
+## Feedback and confirmed resolutions
+
+Every reply AI sent carries two links to one page, `/f/<token>` on the app's own address (#281).
+
+1. **The token** is the first 18 bytes of HMAC-SHA256(server secret `auto_answer_feedback`,
+   `workspace:draft`), 24 characters of base64url, so the plain-text email stays short. The outbox derives
+   it when it writes the email; the database keeps only its SHA-256 (`ai_auto_answer_feedback`). The page
+   finds the row by that hash (`PrivilegeAutoAnswerFeedback`, ids only), then checks the token against the
+   secret again: replacing the secret ends every old link. Unknown, expired (7 days) and rotated links show
+   one 404 page that names no workspace, in the reader's `Accept-Language`. The access log drops the token
+   (`loggedPath`).
+2. **GET records nothing** (mail clients open links to scan them); the buttons POST, then 303 to
+   `?done=1`. "This helped" confirms a resolution (`ai_auto_answer_resolutions`, kind `helped`) and is no
+   label: the customer cannot judge the team's policy. "It didn't" is final: the conversation goes open and
+   unassigned (cause `customer_feedback`), the resolution is taken back, the articles it cited start over
+   (`didnt`, owner decision 29/11/2026: one "didn't help" sends an article back to suggest) and the holds
+   citing them stop. On Results `LabelSQL` reads the reply as wrong.
+3. **Seven quiet days.** The AI worker's tick (`ResolveQuietAutoAnswers`, `PrivilegeAutoAnswerQuietClaim`)
+   resolves a conversation still pending 7 days after AI's reply with no message since and no "It didn't"
+   (cause `auto_answer_silent`, resolution `silent` unless it was `helped`). Reopen is the way back.
+4. **A way to a person, always.** The email's lines say AI wrote the reply, and either give the two links
+   or, when there is no link (no token), say to reply for a person. A server without a public address
+   cannot make the links, so drafts never reach `auto` there (`feedback_link`): `netguard.LinkableOrigin`
+   refuses an APP_ORIGIN left at its default `http://localhost:8080`, a `.localhost` name and a private or
+   reserved address. A server the operator runs on a network of its own (`ai.allow_private_base_urls`) may
+   link to a private address there, never to this machine (localhost, loopback, 0.0.0.0): no customer opens
+   it. Only an `-tags e2e` build links to its own 127.0.0.1 (`netguard/e2e_origin.go`), so the journeys
+   can open the links. The outbox writes no link to an address it refuses.
+5. **The meter.** A confirmed resolution is what billing reads later (#262): nothing is charged.
+   Results show `cost_per_resolution_micro_usd` from the usage of the drafts AI sent.
+
+## The gap loop and the first 7 days
+
+1. **What AI could not answer is a knowledge gap** (#281 Must 3). A person's own reply on a conversation
+   whose automatic draft found information missing queues `draft_missing_info` (`queueMissingInfoGaps`, in
+   the reply's transaction; a reply sent from that draft, a token's, AI's or a channel's notice queues
+   nothing); a customer's "It didn't" queues `auto_answer_handoff`. The source of both is the
+   conversation, so the gap lists it and an article starts from it; the note is the person's reply (by
+   name) or the article AI cited. A deleted conversation takes its signals with it.
+2. **An article from a gap** drafts the next question at once and sends by itself only once it earned its
+   own 10 (readiness `from_gap`).
+3. **Day N of 7** (`results.sinceStart`): from the workspace's creation or its newest finished import that
+   was not undone, by the day each question arrived in the workspace's timezone: confirmed, AI sent and
+   waiting, needed a person (an undecided draft included, though shadow and live numbers leave it out). A
+   day is final 7 days after it; shown until day 30. Telemetry sends the internal target as
+   `auto_answer_coverage_day3` and `_day7` once those days passed after an import.
+
 ## Levels per channel
 
 Migration `20261029120000-ai-channel-levels`. A workspace still decides whether a feature may send
@@ -392,8 +596,9 @@ feature does by itself: `off`, `suggest`, `auto`.
    `automatic` is gone from the table; the API still returns it, read from the level, and still takes
    it (`nextLevel`), so an older client keeps what it meant. `TestAIChannelLevelsMigrationKeepsWhatEachWorkspaceRanByItself`
    checks that the same customer message queues the same tasks before and after.
-3. **What never runs by itself.** CHECKs refuse `auto` for drafts (AI never sends) and for intake as
-   a workspace default: intake's gate is a channel's, so a chat channel added later never starts at
+3. **What never runs by itself.** Drafts reach `auto` only where an admin confirmed it, on the
+   workspace or an email channel (#281, "Sends by itself" below; `CheckChannelLevel` refuses another
+   channel type). A CHECK refuses `auto` for intake as a workspace default: intake's gate is a channel's, so a chat channel added later never starts at
    `auto`. Intake rows exist only on a scope its type declares (`Definition.IntakeScopes`, which the
    registry refuses unless the scope collects with a `Gather`); the database does not know the types,
    so `SetChannelLevel` checks and answers 422 `intake_not_supported`.
@@ -421,6 +626,218 @@ feature does by itself: `off`, `suggest`, `auto`.
    (`images`, `contact_profile`, `external:<name>`); giving and taking one back both need
    `ai_settings:update`.
 
+## Backtests
+
+Migrations `20261129100000-ai-backtests`, `20261129101000-ai-backtest-sorting` and
+`20261129102000-ai-backtest-groups`,
+`server/internal/ai/backtest*.go`, issue #99.
+
+1. **One call at a time per run, as a chain.** Starting a run writes its rows and queues the first
+   row's draft. A draft's `Record` writes the row and queues its grade in the same transaction; a grade's
+   `Record` scores the row and queues the next row's draft, or ends the run. A task that fails or is
+   cancelled moves the run on from `Worker.finish`, after it changed the task (`backtestTaskEnded`): the
+   row fails with the code, and a code no later call would escape (`ai_allowance_reached`, a key or a
+   model refused, `provider_gone`, `workspace_locked`) ends the run `failed`. `release`, `retry` and a
+   lost claim never move it. So a run never has two calls out, and at most one run lives per workspace
+   (a partial unique index, and the start holds the workspace's advisory lock).
+2. **Last in the queue.** The claim orders backtest tasks after people's and automatic ones. They are
+   not automatic (no row of `ai_automatic_limits` or `draft_per_day`): the run bounds itself (its
+   sample, and it stops `over_estimate` once it spent 1.2 times its confirmed estimate). A run is
+   `queued` until its first call starts, then `running`.
+3. **Its own models.** A run copies the drafts' and the judge's source, provider and model; the worker
+   binds them (`resolveBacktest`), not `ai_slots`, so a slot turned off mid-run does not stop it, and a
+   provider deleted mid-run (`ON DELETE SET NULL`) stops it `provider_gone`. Confirming is the consent:
+   an `ai_settings_events` row `backtest_confirmed` names the recipients.
+4. **The run after an import (#99 Q1, Q1b).** `importjobs.WorkerOptions.AfterReport` hands the workspace
+   to `StartBacktestAfterImport` once the reconcile report committed. It starts only while the draft slot
+   is on and active on the server's provider, whose allowance bounds what it spends; on the workspace's
+   own key, which bills it, nothing starts and `GET /api/v1/ai/backtests` answers `first_run`
+   (`own_key`, `drafts_off` or `allowance_short`) so the report offers the estimate and one Confirm.
+5. **Nothing written later is read.** T is the first `outgoing` message without `notice_kind` and not
+   detached; the sample is resolved or closed conversations with a customer message before T, newest T
+   first. The draft reuses the draft engine (`loadDraftThreadAndSources`, `writeDraft`) with T as the
+   cutoff of the thread and of retrieval (`docs/internals/ai-retrieval.md`, point 5);
+   `TestBacktestDraftNeverSeesMessagesAfterTheReplayedReply` plants canaries after T in the thread, in a
+   past conversation, in a note and in an article. The judge alone reads the agent's real reply.
+6. **The real reply is never copied.** A row names it (`reply_message_id`) and reads it; a row goes with
+   its conversation (an import undone), and the report counts what left (`counts.removed`). Draft text
+   and reasons are erased 90 days after the run ended; scores stay.
+7. **One source of counts.** `BacktestCounts` (sampled, drafted, scored, failed, pending, removed) is what
+   the report, the Results card and the email count from; the email's sentences
+   (`BacktestStopSentence`, `backtest_email.go`) are the report's (`backtest-entry-messages.ts`), held equal
+   by `TestTheEmailSaysTheSameCountsAsTheReport`. A run replayed `drafted + failed`; what its numbers
+   count is `scored`, and none scored has no number.
+8. **A run left without a task fails `interrupted`.** The restore script drops `ai_tasks`, and an undo
+   takes a conversation's tasks: the sweep ends a live run with no queued or running task (a run is
+   never resumed by itself, which would spend again unasked).
+9. **Cancel is a PATCH, the estimate a GET.** The start takes an Idempotency-Key and the confirm carries
+   the estimate it shows (409 `backtest_estimate_changed` when it differs now); stopping is
+   `PATCH {state: cancelled}` and records who stopped it.
+10. **The email** is claimed once per run (`email_sent_at`) by the worker's tick, to the person who
+   confirmed it (for the run after an import, who ran the import), with totals only, times in their zone.
+   A run cancelled before it started sends none.
+11. **What the AI auto-answer gate reads (#281) stays.** The gate counts a row as a candidate from
+   `ai_backtest_runs` (`draft_source`, `draft_provider_id`, `draft_model`, `knowledge`, `state`,
+   `finished_at`), `ai_backtest_rows` (`score`, `reply_needed`, `has_missing_info`, `warning_count`) and
+   `ai_backtest_sources.kb_article_id`. The sweep never erases those columns: `has_missing_info` and
+   `warning_count` are written with the draft beside the texts they summarize, and `has_missing_info` is
+   NULL until a row is drafted (not false), so a row never drafted is never counted.
+   `TestABacktestRowKeepsWhatMadeItACandidateAfterItsTextIsErased`. The candidate rule itself is #281's.
+12. **Time and cost per draft are the draft call's own.** `draft_latency_ms`, `draft_cost_micro_usd` and
+   `draft_provider_cost` sum every usage row of the draft task (a retry after a provider error included)
+   and are written with the draft; `seconds_per_draft` is their average, never the run's time over its
+   rows, which holds the grades and the queue (`TestSecondsPerDraftIsTheDraftCallAloneNotTheGradeOrTheQueue`).
+13. **The allowance pays the score first (#99 Q4).** At least min(20, sample) replays, the sorting cut to
+   leave room for them; then more replays; then the sorting. Short even with no sorting: `allowance_short`
+   in the estimate, 402 on start, and the run after an import is skipped with a log line. With fewer than
+   20 replies the floor is one sort, and the sorting is cut to what is left.
+14. **The sorting pass comes first and reads only the first message.** `ai_backtest_sorted` holds the
+   latest `sort_size` conversations (every status but spam, with a customer message), the type the team
+   set (`origin->>'type'`) and the types offered (`sort_types`, copied at start, at most 50, only this
+   workspace's). One `backtest_sort` task each, on the draft model, before the first draft; it reads the
+   subject and the first customer message only, so no cutoff applies. A run with too few replies keeps
+   `sample_size` 0, sorts, then ends `not_enough_replies`. Trap: a conversation is usually both sorted and
+   replayed, so anything keyed by (run, conversation) must also read the task's `kind`
+   (`backtestTaskEnded`): a failed sort never fails the reply row
+   (`TestASortThatFailsLeavesItsConversationsReplyToBeScored`). `counts.sort_pending` above 0 on a
+   stopped run is "stopped while sorting".
+15. **By ticket type.** The report's `by_type` scores the replays per `origin->>'type'` (the sorting's
+   label source), so a workspace with few tags still has groups.
+16. **A comparison is a group of runs, one model each.** `group_id` joins them, `group_position` orders
+   them; the first runs (and sorts), the others are `waiting`: live (a start is refused) but holding no
+   task, so the one-live-run index (queued or running) still holds. Each run keeps one draft model, so the
+   auto-answer gate (#281) reads it as before. Every run copies the first's rows (same conversation, reply,
+   replay_at) and the judge is the same; `sorting_run_id` points at the run whose sorting it shows. A run
+   that ends by itself moves the next waiting one to queued in the same transaction (`startWaitingAfter`);
+   a stop cancels the waiting ones; deleting the live one starts the next; the sweep fails `interrupted` a
+   waiting run with nothing live before it. The email is claimed for the whole group once none of it is
+   live, and sent for its first run that ended by itself, listing every model. Starting holds the
+   workspace's advisory lock, so two starts at once leave one group. Each run's `estimate_micro_usd` is its
+   share (its drafts, their grades, the sorting for the first), so `over_estimate` stays per run.
+17. **A run again is a new group with `sample_of_run_id`.** It copies the earlier run's rows still there,
+   its judge, and shows its sorting (no new sort); knowledge defaults to `current`. `before` counts the
+   earlier run's scored rows only on the conversations scored in both, so both sides share one
+   denominator; deleting the earlier run sets `sample_of_run_id` NULL and drops `before`. A `sample_of`
+   of another workspace is the same 404 as one that never existed.
+
+## Procedures
+
+Migration `20261229100000-ai-procedures`, `server/internal/ai/procedure*.go`, issue #825. A team's
+instructions for one kind of request: versioned text like a saved reply, plus the lookup tools a draft
+under it may use.
+
+- **The pick is its own call, with no tools** (`procedurePickRequest`): names and "use when" of the live
+  procedures in the system turn, the customer's thread as data, an answer limited by schema to `p1…` or
+  `none`. It is written on the draft before the call that may look something up, and a retried attempt
+  keeps it, so nothing a customer or another system says later moves a draft to other tools.
+- **A pick that does not work out is `failed`, not `none`:** the draft is still written, looks nothing
+  up and is never sent by AI. A retryable provider error retries the task first; after 10 s
+  (`pickTimeout`) or a refusal it is `failed`.
+- **No live procedure, no change:** no pick, and the draft request is byte-identical to one from before.
+- **Tools.** Under a procedure the session offers only `allowed tools ∩ the version's tools`, and each
+  call is checked again that this version is still the live one (turning it off holds for a running
+  draft). Once any procedure is live, a draft that follows none (`none`, `failed`, or asked for none)
+  looks nothing up.
+- **Never sent by AI.** `procedure_version IS NOT NULL` or `procedure_pick='failed'` excludes the draft
+  (`autoanswer`), stops a held send, and keeps it out of an article's count. `none` follows #281 as
+  before: the owner's decision, or a team with one procedure would lose auto-answer everywhere.
+- **What AI reads is the live version, not the newest.** Turning on or off adds no version. A restore
+  from the trash or of a version comes back not live, as does a restored workspace backup.
+- **The procedure's text is a source for warnings:** an address or link it names was not made up. It is
+  escaped into the system turn, before Colliedesk's rules that win over it.
+- **Numbers are read from `ai_drafts`, 30 days back**, not kept: there is no counter to drift.
+- **The trash is purged by the AI worker's sweep** after 30 days; drafts keep `procedure_name`.
+- **A try (`purpose='procedures'`)** picks then drafts under the newest version of the chosen
+  procedures and calls no lookup server: other systems show today's data, not that day's. It needs 20
+  answered conversations and sorts nothing. A plain backtest snapshots the live procedures when it
+  starts (`ai_backtest_runs.procedures`); the auto-answer check uses none, so it measures what AI may
+  send.
+
+### Suggested from history
+
+Migration `20261230100000-ai-procedure-suggestions`, `ai/procedure_suggest.go`. One run: a grouping
+call over the newest 200 solved conversations (subject and first 300 characters asked, masked), then
+one write per kind of at least 5 conversations, at most 8, reading up to 8 of them from
+`ai_retrieval_docs`.
+
+- **Nothing it writes can act by itself.** A suggestion is never live and carries `tools: []`; the
+  answer's schema has neither field. Customer text can steer the words, not what they may do, so the
+  safety is a person reading it: `confirm_live` once (`confirmed_at`), `warnings` for addresses, links
+  and numbers (none is vouched for), and MCP gives the text under `untrusted_customer_content` until
+  confirmed.
+- **Writes are chained**, one queued at a time, so a stop costs at most the call in flight; a run's
+  cost is read from its calls, so that one is counted.
+- **Lock order: task, then procedures or run**, as the worker records an answer. A stop and an undone
+  import cancel the tasks first, and again once they hold the other lock (the answer they waited for
+  may have queued the next write); the other order is a deadlock.
+- **Asking again makes no copy.** The grouping call gets the procedures outside the trash (name and
+  use_when, in the user turn as data: a suggestion's words came from customers) as not to be repeated, but the code is what holds: a kind with one of their names (any
+  case) is dropped before its write, and a write that comes back under a taken name is not kept
+  (`covered`, not counted in `kinds_found`). No name gets a number. No kind left ends the run
+  `finished` with nothing, not failed.
+- **A trial leaves out source conversations** (`candidatesFor`, purpose `procedures`): a procedure
+  graded on what it was written from scores high for no reason.
+- **Automatic once per workspace**, after an import, on the server's provider within the allowance
+  (`firstRunReason`, like the first backtest), less what backtests that have not ended are still to
+  spend by their estimates. Any earlier run, also a failed one, stops it; `too_few` sent nothing and
+  does not.
+- **Undo import** trashes a suggestion with more than half of its sources in that import when it is at
+  version 1 and never confirmed; it runs before the conversations are deleted, as that cascades the
+  sources away.
+- **The kinds are model text from history**: erased 90 days after the run ended.
+
+## Lookups
+
+A reply draft may read from the MCP servers its workspace added (`internal/lookup`, `ai/lookups.go`).
+Customer text reaches the model in the same request as the tools, so nothing here relies on the model
+behaving:
+
+- **Read-only twice.** A tool needs the server's `readOnlyHint` and an admin's tick. The hint alone is
+  the other system's word.
+- **Fingerprint.** The tick holds the SHA-256 of name, description, input schema and `readOnlyHint`.
+  Before the first call of an attempt the server is listed again; a tool that differs is not called and
+  is turned off for the workspace. The description is in it because the model reads it. Each call is
+  checked again, as it is reserved, against what the admin allows now, so turning a server or tool off
+  holds for a draft already running.
+- **The customer is Colliedesk's to name.** `customer_argument` is taken out of the schema the model
+  sees and filled with the contact's email. In what the model chose, any `@domain` that is not part of
+  the contact's whole address refuses the call, so quoting or spacing the local part hides nothing. A tool without it is allowed only as `any_customer`, and says so under the draft.
+- **Limits over all attempts of a draft**, counted from `ai_lookup_calls`: 3 rounds a writing, 5 sent
+  calls, 10 s a call, 20 s together, the turns that may call a tool within 45 s of the task, and
+  `lookup_per_day` for the workspace (a row is written under an advisory lock before anything is sent).
+  A retried task answers a repeated question from the log instead of asking again. No cache otherwise:
+  an answer is about one moment.
+- **A deploy stopping a lookup.** When the task's context is cancelled, nothing is recorded then about
+  the call or the list: the task is released and asks again, and a call already sent stays `started`,
+  counting toward the 5. The sweep closes it as `timeout` once it is a lease and two minutes old, so it
+  does count in `failed_30d` and reads as no answer in time; a task that runs again only after that
+  reads this `timeout` and does not ask again.
+- **No transaction is open** while a server or the provider is asked.
+- **Failure writes the draft anyway.** A provider that refuses the tools (bad request, unknown model)
+  gets the request a workspace without lookups sends, and is not offered that tool set again for an
+  hour (in memory, per workspace, key, provider, model and tool set).
+- **No `fallbacks` with tools:** nothing shows that a `fallback` block sent back beside a `tool_use` is
+  accepted. The assistant turn goes back as the provider wrote it, so thinking and its signature are
+  unchanged, and the output schema stays on every turn.
+- **No prompt caching for the loop:** writing the cache costs 1.25 times on every draft that has tools
+  and pays only when enough drafts really look something up. Measure it from the usage's `cache_*`
+  tokens and call counts before adding a breakpoint.
+- **Without an allowed tool the request is byte-identical** to one from before lookups.
+- **A [procedure](#procedures) narrows the tools**, never widens them.
+- **A looked-up draft** (`ai_drafts.looked_up`, set when any tool call was recorded) is never sent by
+  AI and never counts toward an article's gate: the other system's text can ask for anything.
+- **Nothing is looked up** for a sandbox, a backtest, or a live chat still going with a visitor who has
+  not proven the address (they would read the answer at once).
+- **The credential** is sealed (`tokenseal`, context `ai-lookup-server:<workspace>:<id>`), opened only
+  to build the request and set only on requests to the saved host; netguard dials, no redirect is
+  followed, a response is cut at 1 MB, and the SDK's errors, which can quote the address and body, are
+  reduced to a code at once. An answer that echoes the credential has it hidden before it is stored.
+- **The lookup's context carries only its deadline.** The MCP SDK reads values from a context, so a
+  call made while serving an MCP tool would send the caller's protocol version to the other server.
+
+Not used: the provider's own MCP connector (the credential would leave Colliedesk and the calls could
+not be checked), resources, prompts, sampling, elicitation and roots.
+
 ## Prompt injection: what is stopped and what is accepted
 
 Customer text can ask a model anything, and wrapping it as data only lowers the odds that the model obeys.
@@ -438,7 +855,15 @@ So nothing a model writes acts outside its feature's own narrow answer, and each
 - Autofix: an agent token sends only the text the preview built (`fix_text_edited`); Cursor gets a fixed
   opening and the title in `<customer-subject>` (`autofix.AgentPrompt`).
 
-Accepted: triage applied by itself may be talked into another priority, tag or assignee of the
+- A lookup's answer reaches the model as data in `<lookup_result>` with its closing tags escaped, and
+  the draft it helped write is read by a person ([Lookups](#lookups)).
+- A customer cannot pick the tools: the [procedure](#procedures) is chosen in a call with no tools, only
+  among the team's live ones, and a draft written under it is read by a person.
+
+Accepted: a tool allowed as `any_customer` can be talked into another customer's data by an order number
+in a message (the draft says so and a person sends it), and one server's answer can reach another's
+input; a message can talk the pick into another live procedure, or into none (a person reads the draft;
+under `none` the rules of #281 still hold); triage applied by itself may be talked into another priority, tag or assignee of the
 workspace's own (the admin chose the parts, and Undo takes them back); text inside an image intake sends;
 what a Cursor agent can reach while it runs is set in Cursor, not here.
 

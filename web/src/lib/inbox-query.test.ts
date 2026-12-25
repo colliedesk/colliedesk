@@ -87,3 +87,44 @@ test('a view saves the Targets filter and the Due first sort, and opens on them 
   const read = conversationFiltersSchema.parse(JSON.parse(JSON.stringify(filters)));
   expect(queryOf(read)).toMatchObject({ sla: 'overdue,due_soon', sort: 'due' });
 });
+
+test('a rating filter and a number of one team member are read from a link; an unknown rating is dropped', () => {
+  const result = '11111111-1111-4111-8111-111111111111:30d.satisfaction_bad.22222222-2222-4222-8222-222222222222';
+  expect(inboxQueryFromSearch({ status: 'all', result })).toEqual({ status: 'all', result });
+  expect(inboxQueryFromSearch({ result: '11111111-1111-4111-8111-111111111111:30d.satisfaction_bad.unassigned' }).result).toBe('11111111-1111-4111-8111-111111111111:30d.satisfaction_bad.unassigned');
+  expect(inboxQueryFromSearch({ result: '11111111-1111-4111-8111-111111111111:30d.satisfaction_bad.someone' }).result).toBeUndefined();
+  const query = inboxQueryFromSearch({ satisfaction: 'bad,meh,none', rated_after: '2026-11-22T00:00:00Z' });
+  expect(query).toEqual({ satisfaction: 'bad,none', rated_after: '2026-11-22T00:00:00Z' });
+  expect(apiQuery(query, 1)).toContain('satisfaction=bad%2Cnone');
+});
+
+test('a saved view keeps the rating filter and the rated range', () => {
+  const query = { status: 'all', satisfaction: 'bad,unrated', rated_after: '2026-11-22T00:00:00Z', rated_before: '2026-11-29T00:00:00Z' };
+  const filters = filtersOf(query);
+  expect(filters).toEqual({ satisfaction: ['bad', 'unrated'], rated_after: '2026-11-22T00:00:00Z', rated_before: '2026-11-29T00:00:00Z' });
+  expect(queryOf(filters)).toEqual(query);
+});
+
+test('a team report count opens its conversations in any status, and is never saved in a view', () => {
+  const report = 'resolved:2026-11-01:2026-11-30:agent:11111111-1111-4111-8111-111111111111';
+  const query = inboxQueryFromSearch({ status: 'all', report });
+  expect(query).toEqual({ status: 'all', report });
+  expect(apiQuery(query, 1)).toBe(`sort=due&report=${encodeURIComponent(report)}&page=1&page_size=50`);
+  expect(inboxQueryFromSearch({ report: 'created:2026-11-01:2026-11-30:untagged' }).report).toBe('created:2026-11-01:2026-11-30:untagged');
+  expect(inboxQueryFromSearch({ report: 'opened:2026-11-01:2026-11-30' })).toEqual({});
+  expect(inboxQueryFromSearch({ report: 'created:2026-11-01:2026-11-30:agent:someone' })).toEqual({});
+  expect(filtersOf(query)).toEqual({});
+  expect(queryOf({ report } as never)).toEqual({ status: 'all' });
+});
+
+test('a number of the imported history opens its conversations, one question too', () => {
+  for (const metric of ['history.repeat', 'history.question.22222222-2222-4222-8222-222222222222']) {
+    const result = `11111111-1111-4111-8111-111111111111:${metric}`;
+    expect(inboxQueryFromSearch({ status: 'all', result })).toEqual({ status: 'all', result });
+  }
+});
+
+test('a condition on a team field is kept in the address, one without its field id is dropped', () => {
+  const id = '2f0c1c9e-6a3b-4a0d-9e1b-0d6b2a9c7b11';
+  expect(inboxQueryFromSearch({ field: `${id}.none,${id}.min.50,nonsense` }).field).toBe(`${id}.none,${id}.min.50`);
+});

@@ -16,3 +16,10 @@ test('a customer who wrote, but whose mail the trial cannot count, is told the r
   expect(retryRefusalText(refusal)).toBe(server);
   expect(replyRefusalText(refusal)).not.toMatch(/wrote to you first/);
 });
+
+test('a reply on a conversation kept in sync with Freshdesk says to reply there, in the server\'s words (#98)', () => {
+  const server = 'This conversation is kept in sync with Freshdesk, which is still where you answer customers. Reply in Freshdesk; once your support email reaches Colliedesk, an admin selects I have switched (Settings > Data) and you can reply here.';
+  expect(replyRefusalText(new ConflictError(server, { code: 'synced_from_freshdesk', message: server }))).toBe(server);
+  // Another conflict keeps the plain words.
+  expect(replyRefusalText(new ConflictError('Something else', { code: 'import_state' }))).toBe('The reply could not be sent. Your text is still here; try again.');
+});

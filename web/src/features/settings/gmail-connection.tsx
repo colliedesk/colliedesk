@@ -12,6 +12,7 @@ import { gmailMessages } from './gmail-messages';
 import type { MailboxProvider, MailboxReturn } from './gmail-return';
 import { microsoftMessages } from './microsoft-messages';
 import { selfHostGuide } from '../../lib/self-host-guide';
+import { serverRealm } from './use-mcp-address';
 
 const messages = { ...shared, ...gmailMessages, ...microsoftMessages };
 
@@ -83,8 +84,7 @@ function returnText(returned: MailboxReturn): string {
   return Object.hasOwn(text.returnErrors, reason) ? text.returnErrors[reason] : text.connectFailed;
 }
 
-// useCloud tells Colliedesk Cloud the way the server tells it (realm in problem-report-text.go): the realm
-// analytics name, else cloud sign-in with billing. Read here, in this chunk, so the main bundle does not grow.
+// useCloud tells Colliedesk Cloud the way the server tells it (serverRealm).
 function useCloud() {
   return useRealm() === 'cloud';
 }
@@ -92,8 +92,7 @@ function useCloud() {
 // useRealm is 'cloud', 'self-hosted', or undefined while the public config is on its way.
 function useRealm(): 'cloud' | 'self-hosted' | undefined {
   const config = useQuery({ queryKey: ['public-config'], queryFn: api.config }).data;
-  if (!config) return undefined;
-  return (config.product_analytics.realm ?? (config.cloud_sign_in.enabled && config.billing.enabled ? 'cloud' : null)) === 'cloud' ? 'cloud' : 'self-hosted';
+  return config ? serverRealm(config) : undefined;
 }
 
 // GmailDataDisclosure says, before an admin goes to Google's consent page, how Colliedesk Cloud handles Google
@@ -218,7 +217,7 @@ export function MailboxConnection({ gmail, microsoft: offeredMicrosoft, supportA
     <section ref={block} className="gmail-connection" aria-labelledby="gmail-connection-heading">
       <div className="heading-with-tip"><h3 id="gmail-connection-heading">{messages.mailboxHeading}</h3>
         <HelpTip label={messages.mailboxHeading} text={connection ? text.connectedWhy : messages.mailboxWhy} /></div>
-      <p className="muted-copy">{messages.mailboxDescription}</p>
+      <p className="muted-copy">{gmail.reads_inbox && active !== 'microsoft' ? messages.mailboxDescriptionGmailReads : messages.mailboxDescription}</p>
       {returned && (returned.kind === 'error'
         ? <p role="alert" className="error-copy">{returnText(returned)}
             {returned.reason === 'address_mismatch' && returned.provider === 'microsoft' && <> {messages.microsoftAliasNotSupported(supportAddress)}</>}
@@ -251,6 +250,11 @@ export function MailboxConnection({ gmail, microsoft: offeredMicrosoft, supportA
         {canManage && available(active!) && <span className="button-row">{connectButton(active!, text.reconnect, true)}</span>}
       </div>}
       {connection?.status === 'connected' && available(active!) && <p className="muted-copy">{text.connected(connection.address, formatDate(connection.connected_at, timezone))}</p>}
+      {/* Whether new mail of the Gmail inbox comes in by itself; said only on a server that reads inboxes. */}
+      {active === 'google' && connection?.status === 'connected' && gmail.available && gmail.inbox && gmail.inbox.state !== 'off' && (gmail.inbox.state === 'reading'
+        ? <p className="muted-copy" data-testid="gmail-inbox">{gmail.inbox.message}{gmail.inbox.read_at && <> {messages.gmailInboxReadAt(formatDate(gmail.inbox.read_at, timezone))}</>}</p>
+        : <div role="note" className="warning-note" data-testid="gmail-inbox"><p>{gmail.inbox.message}</p>
+            {canManage && <span className="button-row">{connectButton('google', messages.gmailInboxAllowReading)}</span>}</div>)}
       {/* Only while the server has Microsoft settings: without them, the note above says what to set. */}
       {connection && active === 'microsoft' && microsoft?.available && microsoft.server_credentials_refused && canManage &&
         <p role="note" className="warning-note">{messages.microsoftServerCredentials}</p>}

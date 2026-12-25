@@ -2,10 +2,12 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/colliedesk/colliedesk/server/internal/autofixworker"
 	"github.com/colliedesk/colliedesk/server/internal/cursor/cursortest"
 	"html"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/google"
 	"github.com/colliedesk/colliedesk/server/internal/httpapi"
+	"github.com/colliedesk/colliedesk/server/internal/lookup/lookuptest"
 	"github.com/colliedesk/colliedesk/server/internal/mailimage"
 	"github.com/colliedesk/colliedesk/server/internal/microsoft"
 	"github.com/colliedesk/colliedesk/server/internal/store"
@@ -41,23 +44,28 @@ type contractFixture struct {
 	contactID, conversationID string
 	// mergeDuplicateID is merged by the contract case; undoMergeID is a merge the undo case reverts.
 	mergeDuplicateID, undoMergeID string
-	inviteID, sessionID           string
-	updateTagID, deleteTagID      string
-	updateReplyID, deleteReplyID  string
-	updateReplySeen               string
-	trashReplyID, restoreReplyID  string
-	restoreReplySeen              string
-	deleteReplySeen               string
-	trashReplySeen                string
-	updateViewID, deleteViewID    string
-	updateViewSeen                string
-	trashViewID                   string
-	attachmentID                  string
-	mailImagePath                 string
-	redeemToken, logoutToken      string
-	usedInviteToken               string
-	inboundSecret                 string
-	failedReplyID                 string
+	// timeEntryID is time logged on conversationID: changed, deleted and restored by the cases.
+	timeEntryID                  string
+	inviteID, sessionID          string
+	updateTagID, deleteTagID     string
+	updateReplyID, deleteReplyID string
+	updateReplySeen              string
+	trashReplyID, restoreReplyID string
+	restoreReplySeen             string
+	deleteReplySeen              string
+	trashReplySeen               string
+	updateViewID, deleteViewID   string
+	updateViewSeen               string
+	// fieldID is a dropdown with a value on conversationID, changed by its case; deleteFieldID was never used.
+	fieldID, fieldSeen, deleteFieldID string
+	trashViewID                       string
+	attachmentID                      string
+	mailImagePath                     string
+	remoteImageURL                    string
+	redeemToken, logoutToken          string
+	usedInviteToken                   string
+	inboundSecret                     string
+	failedReplyID                     string
 	// noteID is a note of the admin that the contract case asks the agent on.
 	noteID                   string
 	deleteChannelToken       string
@@ -68,11 +76,19 @@ type contractFixture struct {
 	requestToken                                       string
 	approveRequestID, rejectRequestID, cancelRequestID string
 	kb                                                 contractKB
+	kbTemplates                                        contractKBTemplates
+	kbReviews                                          contractKBReviews
+	rules                                              contractRules
 	imports                                            importJobs
 	// aiProviderID is changed, checked and finally deleted by the AI cases.
 	aiProviderID string
 	// aiDraftID is a draft of conversationID, still queued: read, then discarded by the cases.
 	aiDraftID string
+	// lookupURL is a stand-in MCP server, lookupServerID the lookup server added for it.
+	lookupURL, lookupServerID string
+	procedures                contractProcedures
+	// backtestID is a finished backtest of conversationID that the cases read; backtestDeleteID one they delete.
+	backtestID, backtestDeleteID string
 	// aiTriageID is a ready suggestion of conversationID (high priority), accepted by the cases;
 	// aiTriageOtherID a ready one of another conversation, dismissed.
 	aiTriageID, aiTriageOtherID, aiTriageOtherConversation, aiTriageNewConversation, aiDraftsProviderID string
@@ -100,7 +116,13 @@ func newContractFixture(t *testing.T) contractFixture {
 	fakeGitHub := startContractGitHub(t)
 	cursorStandIn := cursortest.New(cursorCanaryKey)
 	t.Cleanup(cursorStandIn.Close)
-	imageHost := newImageHost(t, serveBytes("image/png", tinyPNG))
+	imageHost := newImageHost(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/pasted.png" { // a whole image, as the media library takes it
+			serveBytes("image/png", kbPNG)(w, r)
+			return
+		}
+		serveBytes("image/png", tinyPNG)(w, r)
+	})
 	api, service, pool, dns := testAPIWithConfig(t, func(config *httpapi.Config) {
 		config.Attachments = storage
 		config.MailImages = mailimage.NewFetcher(allowing(imageHost))
@@ -114,6 +136,8 @@ func newContractFixture(t *testing.T) contractFixture {
 		config.Google = google.Config{ClientID: "contract-client", ClientSecret: "not-a-secret", Keys: keys, Base: "http://127.0.0.1:1"}
 		config.Microsoft = microsoft.Config{ClientID: "contract-client", ClientSecret: "not-a-secret", Tenant: "common", Keys: keys, Base: "http://127.0.0.1:1"}
 		config.AI = fakeAIConfig(&aiprovider.Fake{})
+		// The stand-in lookup server is on loopback.
+		config.AI.AllowPrivateBaseURLs = true
 		config.GitHub = fakeGitHub.Config()
 		config.Cursor = &autofixworker.Cursor{Base: cursorStandIn.URL()}
 	})
@@ -135,6 +159,7 @@ func newContractFixture(t *testing.T) contractFixture {
 	})
 	attachmentID := seedAttachment(t, pool, storage, adminToken, api, noteID, "contract.txt", "contract bytes")
 	seedImportDetails(t, pool, workspaceID(t, api, adminToken), conversationID, noteID)
+	timeEntryID := logTime(t, api, adminToken, conversationID, map[string]any{"minutes": 5}).ID
 	fixID := seedContractFix(t, api, pool, adminToken, conversationID)
 	github := seedContractGitHub(t, api, fakeGitHub, adminToken)
 	updateTagID := create(t, api, adminToken, "/api/v1/tags", map[string]any{"name": "Update contract tag"})
@@ -154,6 +179,8 @@ func newContractFixture(t *testing.T) contractFixture {
 	}
 	restoreReplySeen := seenAt(t, api, adminToken, restoreReplyID)
 	kb := seedContractKB(t, api, adminToken)
+	kbTemplates := seedContractKBTemplates(t, api, adminToken)
+	rules := seedContractRules(t, api, adminToken)
 	updateViewID := create(t, api, adminToken, "/api/v1/saved-views", map[string]any{"name": "Update contract view", "scope": "shared", "filters": map[string]any{"status": []string{"open"}}})
 	updateViewSeen := viewSeen(t, api, adminToken, updateViewID)
 	deleteViewID := create(t, api, adminToken, "/api/v1/saved-views", map[string]any{"name": "Delete contract view", "scope": "personal", "filters": map[string]any{}})
@@ -161,6 +188,7 @@ func newContractFixture(t *testing.T) contractFixture {
 	if response := request(t, api, http.MethodDelete, "/api/v1/saved-views/"+trashViewID, nil, adminToken, nil); response.Code != http.StatusOK {
 		t.Fatalf("trash contract view status=%d body=%s", response.Code, response.Body.String())
 	}
+	fieldID, fieldSeen, deleteFieldID := seedContractFields(t, api, adminToken, conversationID)
 
 	inviteID, agentURL := createContractInvite(t, api, adminToken, "agent@contract-all.example.com", "agent")
 	agentRedeem := request(t, api, http.MethodPost, "/api/v1/auth/redeem", map[string]any{"token": linkToken(t, agentURL)}, "", nil)
@@ -234,6 +262,7 @@ func newContractFixture(t *testing.T) contractFixture {
 	}
 
 	agentID := memberIDByEmail(t, api, adminToken, "agent@contract-all.example.com")
+	kbReviews := seedContractKBReviews(t, api, adminToken, agentSession.Token, kb.collectionID)
 	requestToken := issueToken(t, api, adminToken, "Contract requester", "read").Token
 	// Agent requests are gone; the two decision routes answer 410 to a workspace session.
 	approveRequestID, rejectRequestID, cancelRequestID := "00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000a2", ""
@@ -270,7 +299,20 @@ func newContractFixture(t *testing.T) contractFixture {
 		t.Fatalf("ask for an AI draft: %d %s", queued.Code, queued.Body.String())
 	}
 	aiDraftID := draft.ID
+	lookups := lookuptest.New(t, nil)
+	lookups.Add(lookuptest.Tool{Name: "get_subscription", ReadOnly: true})
+	lookupServerID := create(t, api, adminToken, "/api/v1/ai/lookup-servers", map[string]any{"label": "Contract billing", "url": lookups.URL(), "auth_kind": "bearer", "credential": "lk-contract-0001"})
+	if _, err := pool.Exec(context.Background(), `INSERT INTO ai_lookup_calls(workspace_id,draft_id,server_id,server_label,tool,any_customer,sent,automatic,status,started_at,finished_at,latency_ms)
+		SELECT d.workspace_id,d.id,$2,'Contract billing','get_subscription',false,true,false,'ok',now(),now(),3 FROM ai_drafts d WHERE d.id=$1`, aiDraftID, lookupServerID); err != nil {
+		t.Fatal(err)
+	}
+	procedures := seedContractProcedures(t, api, adminToken)
+	if err := pool.QueryRow(context.Background(), `INSERT INTO ai_procedure_runs(workspace_id,state,trigger,conversations)
+		VALUES($1,'cancelled','manual',30) RETURNING id::text`, workspaceID(t, api, adminToken)).Scan(&procedures.suggestionRunID); err != nil {
+		t.Fatal(err)
+	}
 	aiChatID := seedChatSession(t, pool, workspaceID(t, api, adminToken), conversationID)
+	backtestID, backtestDeleteID := seedBacktests(t, pool, workspaceID(t, api, adminToken), conversationID)
 	if response := request(t, api, http.MethodPut, "/api/v1/ai/slots/triage", map[string]any{"source": "provider", "provider_id": draftsProvider, "enabled": true}, adminToken, nil); response.Code != http.StatusOK {
 		t.Fatalf("turn triage on: %d %s", response.Code, response.Body.String())
 	}
@@ -303,9 +345,33 @@ func newContractFixture(t *testing.T) contractFixture {
 		t.Fatal(err)
 	}
 	oauthClientID := registerContractOAuthClient(t, api)
-	return contractFixture{trialOfferToken: trialOfferToken, trialAcceptToken: trialAcceptToken, oauthClientID: oauthClientID, intakeCardID: intakeCardID, operatorRequestID: operatorRequestID, operatorCancelID: operatorCancelID, operatorLink: operatorLink, operatorToken: operatorToken, operatorLogoutToken: operatorLogoutToken, operatorCookie: operatorCookie, github: github, fixID: fixID, webFormChannelID: channelIDs["web_form"], emailChannelID: channelIDs["email"], secondEmailChannelID: billing.ID, aiTriageAutoID: aiTriageAutoID, aiTriageAutoConversation: autoTriageConversation, aiDraftID: aiDraftID, aiChatID: aiChatID, aiTriageID: aiTriageID, aiTriageOtherID: aiTriageOtherID, aiTriageOtherConversation: otherTriageConversation, aiTriageNewConversation: newTriageConversation, aiDraftsProviderID: draftsProvider, aiProviderID: aiProviderID, imports: imports, requestToken: requestToken, approveRequestID: approveRequestID, rejectRequestID: rejectRequestID, cancelRequestID: cancelRequestID, roleID: roleID, spareRoleID: spareRoleID, deletedRoleID: deletedRoleID, agentID: agentID, api: api, portalToken: portalToken, webhookBody: string(subscription.event("subscription.updated")), inboundSecret: inboundSecret, failedReplyID: failedReplyID, noteID: noteID, deleteChannelToken: deleteChannelToken, adminToken: adminToken, agentToken: agentSession.Token,
-		contactID: contactID, conversationID: conversationID, mergeDuplicateID: mergeDuplicateID, undoMergeID: undoMergeID, inviteID: inviteID, sessionID: sessionID,
-		updateTagID: updateTagID, deleteTagID: deleteTagID, updateReplyID: updateReplyID, updateReplySeen: updateReplySeen, deleteReplyID: deleteReplyID, trashReplyID: trashReplyID, restoreReplyID: restoreReplyID, restoreReplySeen: restoreReplySeen, deleteReplySeen: deleteReplySeen, trashReplySeen: trashReplySeen, updateViewID: updateViewID, updateViewSeen: updateViewSeen, deleteViewID: deleteViewID, trashViewID: trashViewID, attachmentID: attachmentID, mailImagePath: mailImagePath, redeemToken: linkToken(t, redeemURL), usedInviteToken: linkToken(t, agentURL), logoutToken: logout.Token, kb: kb}
+	return contractFixture{procedures: procedures, lookupURL: lookups.URL(), lookupServerID: lookupServerID, trialOfferToken: trialOfferToken, trialAcceptToken: trialAcceptToken, oauthClientID: oauthClientID, intakeCardID: intakeCardID, operatorRequestID: operatorRequestID, operatorCancelID: operatorCancelID, operatorLink: operatorLink, operatorToken: operatorToken, operatorLogoutToken: operatorLogoutToken, operatorCookie: operatorCookie, github: github, fixID: fixID, webFormChannelID: channelIDs["web_form"], emailChannelID: channelIDs["email"], secondEmailChannelID: billing.ID, aiTriageAutoID: aiTriageAutoID, aiTriageAutoConversation: autoTriageConversation, aiDraftID: aiDraftID, aiChatID: aiChatID, backtestID: backtestID, backtestDeleteID: backtestDeleteID, aiTriageID: aiTriageID, aiTriageOtherID: aiTriageOtherID, aiTriageOtherConversation: otherTriageConversation, aiTriageNewConversation: newTriageConversation, aiDraftsProviderID: draftsProvider, aiProviderID: aiProviderID, imports: imports, requestToken: requestToken, approveRequestID: approveRequestID, rejectRequestID: rejectRequestID, cancelRequestID: cancelRequestID, roleID: roleID, spareRoleID: spareRoleID, deletedRoleID: deletedRoleID, agentID: agentID, api: api, portalToken: portalToken, webhookBody: string(subscription.event("subscription.updated")), inboundSecret: inboundSecret, failedReplyID: failedReplyID, noteID: noteID, deleteChannelToken: deleteChannelToken, adminToken: adminToken, agentToken: agentSession.Token,
+		contactID: contactID, conversationID: conversationID, mergeDuplicateID: mergeDuplicateID, undoMergeID: undoMergeID, timeEntryID: timeEntryID, inviteID: inviteID, sessionID: sessionID,
+		updateTagID: updateTagID, deleteTagID: deleteTagID, updateReplyID: updateReplyID, updateReplySeen: updateReplySeen, deleteReplyID: deleteReplyID, trashReplyID: trashReplyID, restoreReplyID: restoreReplyID, restoreReplySeen: restoreReplySeen, deleteReplySeen: deleteReplySeen, trashReplySeen: trashReplySeen, updateViewID: updateViewID, updateViewSeen: updateViewSeen, deleteViewID: deleteViewID, trashViewID: trashViewID, fieldID: fieldID, fieldSeen: fieldSeen, deleteFieldID: deleteFieldID, attachmentID: attachmentID, mailImagePath: mailImagePath, remoteImageURL: imageHost.URL + "/pasted.png", redeemToken: linkToken(t, redeemURL), usedInviteToken: linkToken(t, agentURL), logoutToken: logout.Token, kb: kb, kbTemplates: kbTemplates, kbReviews: kbReviews, rules: rules}
+}
+
+// seedContractFields adds a required field that stays empty on the conversation, a dropdown with a
+// value there, and a field nothing ever used.
+func seedContractFields(t *testing.T, api http.Handler, admin, conversationID string) (fieldID, fieldSeen, deleteFieldID string) {
+	t.Helper()
+	add := func(input map[string]any) (string, string) {
+		response := request(t, api, http.MethodPost, "/api/v1/conversation-fields", input, admin, nil)
+		var field struct {
+			ID        string `json:"id"`
+			UpdatedAt string `json:"updated_at"`
+		}
+		if response.Code != http.StatusCreated || json.Unmarshal(response.Body.Bytes(), &field) != nil {
+			t.Fatalf("contract field status=%d body=%s", response.Code, response.Body.String())
+		}
+		return field.ID, field.UpdatedAt
+	}
+	add(map[string]any{"name": "Contract order number", "type": "text", "required_on_close": true})
+	fieldID, fieldSeen = add(map[string]any{"name": "Contract plan", "type": "dropdown", "options": []string{"Free", "Paid"}})
+	deleteFieldID, _ = add(map[string]any{"name": "Contract unused", "type": "number"})
+	if response := request(t, api, http.MethodPatch, "/api/v1/conversations/"+conversationID, map[string]any{"fields": []map[string]any{{"id": fieldID, "value": "Paid"}}}, admin, nil); response.Code != http.StatusOK {
+		t.Fatalf("contract field value status=%d body=%s", response.Code, response.Body.String())
+	}
+	return fieldID, fieldSeen, deleteFieldID
 }
 
 // seedMailImage gives the conversation's incoming message HTML with one remote image and returns the
@@ -390,6 +456,38 @@ func memberIDByEmail(t *testing.T, api http.Handler, token, email string) string
 	return ""
 }
 
+// seedBacktests writes two finished backtests, the first with one scored row of the conversation.
+func seedBacktests(t *testing.T, pool *pgxpool.Pool, workspaceID, conversationID string) (string, string) {
+	t.Helper()
+	ids := make([]string, 2)
+	for i := range ids {
+		if err := pool.QueryRow(context.Background(), `INSERT INTO ai_backtest_runs(workspace_id,state,trigger,knowledge,requested_size,sample_size,considered,eligible,
+				draft_source,draft_provider_label,draft_model,draft_effort,judge_source,judge_provider_label,judge_model,grader_version,started_at,finished_at)
+			VALUES($1,'finished','manual','as_of_reply',200,1,1,1,'server','Contract AI','claude-haiku-5-5','low','server','Contract AI','claude-haiku-5-5','grade-1',
+				now(),now())
+			RETURNING id::text`, workspaceID).Scan(&ids[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(context.Background(), `INSERT INTO ai_backtest_rows(workspace_id,run_id,conversation_id,position,reply_message_id,replay_at,state,
+			draft_text,score,cause,reason,similarity,has_missing_info)
+		SELECT $1,$2,$3,1,m.id,m.created_at,'scored','Try tray two.','partly','needed_lookup','The agent looked up the order.',0.4,false
+		FROM messages m WHERE m.workspace_id=$1 AND m.conversation_id=$3 ORDER BY m.created_at LIMIT 1`, workspaceID, ids[0], conversationID); err != nil {
+		t.Fatal(err)
+	}
+	// The first run sorted the conversation too, with a type of the team's and the model's guess.
+	if _, err := pool.Exec(context.Background(), `UPDATE ai_backtest_runs SET sort_size=1,sort_considered=1,sort_marked_spam=0,sort_types='{Billing}' WHERE id=$1`,
+		ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(context.Background(), `INSERT INTO ai_backtest_sorted(workspace_id,run_id,conversation_id,position,state,automated,need,type_expected,
+			type_guess,reason,sorted_at)
+		VALUES($1,$2,$3,1,'sorted',false,'lookup','Billing','Billing','The customer asks where the order is.',now())`, workspaceID, ids[0], conversationID); err != nil {
+		t.Fatal(err)
+	}
+	return ids[0], ids[1]
+}
+
 // seedChatSession adds a help chat channel and one handed-off chat of the workspace with every field
 // the contract allows filled.
 func seedChatSession(t *testing.T, pool *pgxpool.Pool, workspaceID, conversationID string) string {
@@ -467,4 +565,71 @@ func seedTrialOffer(t *testing.T, pool *pgxpool.Pool, workspace string) string {
 		t.Fatal(err)
 	}
 	return token
+}
+
+// contractRules are arrival rules for the rule routes' cases: one to change, one to delete and one in
+// the trash to restore. Their condition matches no fixture mail.
+type contractRules struct {
+	updateID, updateSeen, deleteID, trashID string
+}
+
+func seedContractRules(t *testing.T, api http.Handler, admin string) contractRules {
+	t.Helper()
+	add := func(name string) (string, string) {
+		response := request(t, api, http.MethodPost, "/api/v1/rules", map[string]any{"name": name,
+			"conditions": []map[string]any{{"field": "to", "value": "nobody@contract-rules.example"}}, "actions": map[string]any{"priority": "low"}}, admin, nil)
+		if response.Code != http.StatusCreated {
+			t.Fatalf("contract rule %s: %d %s", name, response.Code, response.Body.String())
+		}
+		var rule struct {
+			ID        string `json:"id"`
+			UpdatedAt string `json:"updated_at"`
+		}
+		decode(t, response, &rule)
+		return rule.ID, rule.UpdatedAt
+	}
+	var rules contractRules
+	rules.updateID, rules.updateSeen = add("Update contract rule")
+	rules.deleteID, _ = add("Delete contract rule")
+	rules.trashID, _ = add("Trashed contract rule")
+	if response := request(t, api, http.MethodDelete, "/api/v1/rules/"+rules.trashID, nil, admin, nil); response.Code != http.StatusOK {
+		t.Fatalf("trash contract rule: %d %s", response.Code, response.Body.String())
+	}
+	return rules
+}
+
+// contractProcedures are one procedure per case that changes it; id is the one the reads open.
+type contractProcedures struct {
+	id, updateID, updateSeen, deleteID, deleteSeen, trashID, trashSeen, restoreID, restoreSeen string
+	// suggestionRunID is a stopped run of suggestions: stopping it again answers it, and leaves the
+	// workspace free for the case that starts one.
+	suggestionRunID string
+}
+
+func seedContractProcedures(t *testing.T, api http.Handler, admin string) contractProcedures {
+	t.Helper()
+	write := func(name string) (string, string) {
+		response := request(t, api, http.MethodPost, "/api/v1/ai/procedures", procedureBody(name), admin, nil)
+		wantResponse(t, response, http.StatusCreated, "")
+		var p struct {
+			ID        string `json:"id"`
+			UpdatedAt string `json:"updated_at"`
+		}
+		decode(t, response, &p)
+		return p.ID, p.UpdatedAt
+	}
+	var out contractProcedures
+	out.id, _ = write("Contract refunds")
+	out.updateID, out.updateSeen = write("Contract update")
+	out.deleteID, out.deleteSeen = write("Contract delete")
+	out.restoreID, out.restoreSeen = write("Contract version")
+	trashID, seen := write("Contract trashed")
+	wantResponse(t, request(t, api, http.MethodDelete, "/api/v1/ai/procedures/"+trashID+"?updated_at="+url.QueryEscape(seen), nil, admin, nil), http.StatusNoContent, "")
+	response := request(t, api, http.MethodGet, "/api/v1/ai/procedures/"+trashID, nil, admin, nil)
+	var trashed struct {
+		UpdatedAt string `json:"updated_at"`
+	}
+	decode(t, response, &trashed)
+	out.trashID, out.trashSeen = trashID, trashed.UpdatedAt
+	return out
 }

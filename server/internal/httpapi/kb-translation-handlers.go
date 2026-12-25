@@ -39,8 +39,11 @@ func (a *API) shownLanguages(response http.ResponseWriter, request *http.Request
 	return shown, true
 }
 
-// addressKBArticleTranslations fills in the addresses of an article's translations.
+// addressKBArticleTranslations fills in the addresses of an article's translations. Every answer with a
+// whole article passes here, so it also leaves out the conversations an AI draft was written from for a
+// caller who may not read conversations.
 func (a *API) addressKBArticleTranslations(response http.ResponseWriter, request *http.Request, home string, article *domain.KBArticle) bool {
+	hideGapConversations(principal(request), article)
 	if len(article.Translations) == 0 {
 		return true
 	}
@@ -75,7 +78,11 @@ func (a *API) addressedKBTranslation(response http.ResponseWriter, request *http
 }
 
 func (a *API) getHelpCenterLanguages(response http.ResponseWriter, request *http.Request) {
-	languages, err := a.store.GetHelpCenterLanguages(request.Context(), principal(request).Workspace.ID)
+	helpCenterID, ok := helpCenterIDOf(response, request)
+	if !ok {
+		return
+	}
+	languages, err := a.store.GetHelpCenterLanguagesIn(request.Context(), principal(request).Workspace.ID, helpCenterID)
 	if err != nil {
 		writeStoreError(response, err)
 		return
@@ -84,6 +91,10 @@ func (a *API) getHelpCenterLanguages(response http.ResponseWriter, request *http
 }
 
 func (a *API) putHelpCenterLanguages(response http.ResponseWriter, request *http.Request) {
+	helpCenterID, ok := helpCenterIDOf(response, request)
+	if !ok {
+		return
+	}
 	var input struct {
 		Languages *[]domain.HelpCenterLanguageInput `json:"languages"`
 	}
@@ -95,12 +106,12 @@ func (a *API) putHelpCenterLanguages(response http.ResponseWriter, request *http
 	who := principal(request)
 	// Showing or hiding a language changes the public help center.
 	shown := func() (bool, error) {
-		return a.store.HelpCenterLanguagesShownChange(request.Context(), who.Workspace.ID, *input.Languages)
+		return a.store.HelpCenterLanguagesShownChange(request.Context(), who.Workspace.ID, helpCenterID, *input.Languages)
 	}
 	if a.refuseUnlessHeld(response, request, who, auth.PermKBArticlesPublish, shown) {
 		return
 	}
-	languages, err := a.store.SetHelpCenterLanguages(request.Context(), who.Workspace.ID, *input.Languages)
+	languages, err := a.store.SetHelpCenterLanguagesIn(request.Context(), who.Workspace.ID, helpCenterID, *input.Languages)
 	var inUse *store.HelpCenterLanguagesInUseError
 	if errors.As(err, &inUse) {
 		writeJSON(response, http.StatusConflict, map[string]any{"error": errorBody(response, map[string]any{"code": "language_in_use",
@@ -266,27 +277,33 @@ func (a *API) updateKBTranslation(response http.ResponseWriter, request *http.Re
 		SEOTitle  *string    `json:"seo_title"`
 		SEODesc   *string    `json:"seo_description"`
 		Outdated  *bool      `json:"outdated"`
+		Autosave  bool       `json:"autosave"`
 	}
 	if err := decodeJSON(request, &input); err != nil || input.UpdatedAt == nil ||
 		(input.Title == nil && input.Slug == nil && input.BodyMD == nil && input.Status == nil && input.SEOTitle == nil && input.SEODesc == nil && input.Outdated == nil) {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Send the updated_at you last read, and a new title, slug, body_md, status, seo_title, seo_description or outdated.")
 		return
 	}
-	who := principal(request)
-	publishes := func() (bool, error) {
-		if input.Status != nil && *input.Status == domain.KBPublished {
-			return true, nil
-		}
-		return a.store.KBTranslationPublished(request.Context(), who.Workspace.ID, request.PathValue("id"), request.PathValue("locale"))
+	if input.Autosave && (input.Slug != nil || input.Status != nil || input.SEOTitle != nil || input.SEODesc != nil || input.Outdated != nil) {
+		writeError(response, http.StatusBadRequest, "invalid_request", "An autosave changes only title and body_md; save the other fields without autosave.")
+		return
 	}
-	// Marking it up to date or outdated changes nothing customers read.
-	contentChanges := input.Title != nil || input.Slug != nil || input.BodyMD != nil || input.Status != nil || input.SEOTitle != nil || input.SEODesc != nil
-	if contentChanges && a.refuseUnlessHeld(response, request, who, auth.PermKBArticlesPublish, publishes) {
+	who := principal(request)
+	// Publishing or unpublishing changes the help center; a change to a published translation is saved
+	// as its draft, which the help center does not show.
+	publishes := func() (bool, error) {
+		if input.Status == nil {
+			return false, nil
+		}
+		published, err := a.store.KBTranslationPublished(request.Context(), who.Workspace.ID, request.PathValue("id"), request.PathValue("locale"))
+		return (*input.Status == domain.KBPublished) != published, err
+	}
+	if a.refuseUnlessHeld(response, request, who, auth.PermKBArticlesPublish, publishes) {
 		return
 	}
 	translation, err := a.store.UpdateKBTranslation(request.Context(), who.Workspace.ID, savedReplyActor(request.Context(), who), request.PathValue("id"), request.PathValue("locale"),
 		*input.UpdatedAt, store.KBTranslationChange{Title: input.Title, Slug: input.Slug, BodyMD: input.BodyMD, Status: input.Status, SEOTitle: input.SEOTitle,
-			SEODescription: input.SEODesc, Outdated: input.Outdated})
+			SEODescription: input.SEODesc, Outdated: input.Outdated, Autosave: input.Autosave})
 	if err != nil {
 		writeKBError(response, err)
 		return
@@ -375,9 +392,6 @@ func (a *API) restoreKBTranslationVersion(response http.ResponseWriter, request 
 		return
 	}
 	who := principal(request)
-	if a.refuseUnlessHeld(response, request, who, auth.PermKBArticlesPublish, a.translationIsPublished(request, who)) {
-		return
-	}
 	// A repeated press (same Idempotency-Key) answers the first restore again and adds no version.
 	articleID, locale := request.PathValue("id"), request.PathValue("locale")
 	a.runOnce(response, request, http.StatusOK, restoreKBTranslationVersionOperation, []string{articleID, locale, strconv.Itoa(version), seen.UTC().Format(time.RFC3339Nano)},
@@ -395,10 +409,6 @@ func (a *API) restoreKBTranslationVersion(response http.ResponseWriter, request 
 }
 
 func (a *API) putKBCollectionTranslation(response http.ResponseWriter, request *http.Request) {
-	// A collection's name is the help center's navigation.
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermKBArticlesPublish, nil) {
-		return
-	}
 	var input struct {
 		Name        *string `json:"name"`
 		Description string  `json:"description"`
@@ -416,9 +426,6 @@ func (a *API) putKBCollectionTranslation(response http.ResponseWriter, request *
 }
 
 func (a *API) deleteKBCollectionTranslation(response http.ResponseWriter, request *http.Request) {
-	if a.refuseUnlessHeld(response, request, principal(request), auth.PermKBArticlesPublish, nil) {
-		return
-	}
 	collection, err := a.store.DeleteKBCollectionTranslation(request.Context(), principal(request).Workspace.ID, request.PathValue("id"), request.PathValue("locale"))
 	if errors.Is(err, domain.ErrKBTranslationNotFound) {
 		writeError(response, http.StatusNotFound, "not_found", "The collection has no name in that language.")

@@ -29,14 +29,17 @@ test.each(channelTypes.map((ui) => [ui.type, ui] as const))('%s has its words, i
   expect(ui.description).not.toBe('');
   expect(ui.connectLabel).not.toBe('');
   expect(typeof ui.Icon).toBe('function');
-  expect(ui.tabs.length).toBeGreaterThan(0);
+  // A type with a page of its own (help chat: Settings → Help chat) has no tabs and no connect form here: its
+  // channel pages open that page, so it must name it.
+  if (ui.page) expect(ui.page('33333333-3333-4333-8333-333333333333')).toMatch(/^\/settings\/[a-z-]+\?channel=33333333-3333-4333-8333-333333333333$/);
+  else expect(ui.tabs.length).toBeGreaterThan(0);
   // History is the shared tab every channel page ends with.
   expect(ui.tabs.map((tab) => tab.id)).not.toContain('history');
   const { result } = renderHook(() => ui.panels.use());
   await waitFor(() => expect(result.current.status).toBe('ready'));
   const panels = result.current.status === 'ready' ? result.current.module : undefined;
   for (const tab of ui.tabs) expect(typeof panels?.Tabs[tab.id], tab.id).toBe('function');
-  expect(typeof panels?.Connect).toBe('function');
+  if (!ui.page) expect(typeof panels?.Connect).toBe('function');
 });
 
 test('the shared channel pages name no channel type', () => {

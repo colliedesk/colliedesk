@@ -141,7 +141,7 @@ docker compose exec server /app/collie import undo --workspace <slug>
 If the workspace holds more than one import, add `--source helpscout:mailbox:<id>` (the report names
 the source). Undo removes the conversations the import created, with their messages, attachments
 and images, and the contacts and tags it created that nothing else uses. A conversation where your
-team wrote a message after the import is kept; the command lists its Help Scout conversation id.
+team wrote a message after the import, logged time, or changed imported time is kept; the command lists its Help Scout conversation id.
 
 ## Read the report
 
@@ -157,6 +157,13 @@ Each run writes `helpscout-import-<workspace>-<time>.md` for people and `.json` 
   conversation assigned to a Help Scout team (imported unassigned).
 
 Do not close the Help Scout account until the last report says `OK`.
+
+## After the import
+
+A report that says `OK` or `UNVERIFIED`, and what the command prints, end with the next step: **Knowledge → Gaps** offers, within a
+minute, drafts for the questions your solved conversations of the last 90 days asked most, with their
+cost shown before anything is written. Nothing is drafted or published until someone starts it
+([Drafts after an import](knowledge-base.md#drafts-after-an-import)).
 
 ## Limits
 

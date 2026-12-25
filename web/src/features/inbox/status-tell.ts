@@ -18,3 +18,13 @@ export function mayTellCustomers(rows: Conversation[]) {
 export function noticesOf(conversation: Conversation) {
   return conversation.status_notices ?? (conversation.may_tell_customer === false ? [] : undefined);
 }
+
+/** The statuses that would ask the customer for a rating by email (the detail only). */
+export function ratingOf(conversation: Conversation) {
+  return conversation.rating_on ?? [];
+}
+
+/** The statuses its chat would tell; an older server says only status_notices, all of them the chat's. */
+export function chatNoticesOf(conversation: Conversation) {
+  return conversation.chat_notices ?? noticesOf(conversation)?.filter((status) => !ratingOf(conversation).includes(status));
+}

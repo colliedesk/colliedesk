@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/aiprovider"
+	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -27,6 +28,8 @@ type slotRow struct {
 	updatedBy     *string
 	updatedAt     *time.Time
 	monthlyCap    *int64
+	// sandbox: the workspace is a sandbox (see sandbox.go).
+	sandbox bool
 }
 
 func (r slotRow) source() string {
@@ -72,7 +75,7 @@ func (s *Service) serverModels(slot string) (model, fallback *string) {
 
 func scanSlots(ctx context.Context, tx pgx.Tx, workspaceID string, lock bool) (map[string]slotRow, error) {
 	query := `SELECT slot,uses_server,provider_id::text,model,fallback_model,effort,enabled,default_level,auto_parts,consented_by::text,consented_at,updated_by::text,updated_at,
-		monthly_cap_micro_usd FROM ai_slots WHERE workspace_id=$1`
+		monthly_cap_micro_usd,(SELECT w.sandbox_of IS NOT NULL FROM workspaces w WHERE w.id=ai_slots.workspace_id) FROM ai_slots WHERE workspace_id=$1`
 	if lock {
 		query += ` FOR UPDATE`
 	}
@@ -83,7 +86,7 @@ func scanSlots(ctx context.Context, tx pgx.Tx, workspaceID string, lock bool) (m
 	list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (slotRow, error) {
 		var r slotRow
 		err := row.Scan(&r.slot, &r.usesServer, &r.providerID, &r.model, &r.fallbackModel, &r.effort, &r.enabled, &r.defaultLevel, &r.autoParts, &r.consentedBy, &r.consentedAt, &r.updatedBy, &r.updatedAt,
-			&r.monthlyCap)
+			&r.monthlyCap, &r.sandbox)
 		return r, err
 	})
 	if err != nil {
@@ -130,7 +133,7 @@ func (s *Service) view(slot string, row slotRow, found bool) Slot {
 		switch {
 		case s.config.ServerOff:
 			reason = OffServerProviderOff
-		case s.config.Server == nil || len(s.config.Server.ModelsFor(slot)) == 0:
+		case s.config.Server == nil || len(s.config.Server.ModelsFor(slot)) == 0, row.sandbox && s.config.PlanLimits:
 			reason = OffServerProviderMissing
 		case row.model != nil && !slices.Contains(s.config.Server.ModelsFor(slot), *row.model):
 			reason = OffModelNotOffered
@@ -266,6 +269,18 @@ func (s *Service) withUses(ctx context.Context, workspaceID string, provider Pro
 // SetSlot sets one feature. Turning it on, or moving it to another provider while it is on, records
 // the actor's consent: the feature's data goes to that provider from now on.
 func (s *Service) SetSlot(ctx context.Context, workspaceID string, actor Actor, slot string, input SlotInput) (Slot, error) {
+	var result Slot
+	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
+		var err error
+		result, err = s.SetSlotIn(ctx, tx, workspaceID, actor, slot, input)
+		return err
+	})
+	return result, err
+}
+
+// SetSlotIn is SetSlot in the caller's transaction, which is in the workspace: turning the help chat on
+// sets AI chat with the channel and the help center, all or nothing (PUT /api/v1/help-chat/live).
+func (s *Service) SetSlotIn(ctx context.Context, tx pgx.Tx, workspaceID string, actor Actor, slot string, input SlotInput) (Slot, error) {
 	if !slices.Contains(Slots, slot) {
 		return Slot{}, ErrNotFound
 	}
@@ -281,7 +296,7 @@ func (s *Service) SetSlot(ctx context.Context, workspaceID string, actor Actor, 
 	}
 	now := s.now().UTC()
 	var result Slot
-	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
+	err := func() error {
 		next := slotRow{slot: slot, effort: string(effort), enabled: input.Enabled}
 		label := ""
 		var offered []string
@@ -293,6 +308,11 @@ func (s *Service) SetSlot(ctx context.Context, workspaceID string, actor Actor, 
 			models := s.config.Server.ModelsFor(slot)
 			if len(models) == 0 {
 				return ErrNoServerProvider
+			}
+			if off, err := s.includedAIOff(ctx, tx, workspaceID); err != nil {
+				return err
+			} else if off {
+				return ErrSandboxServerAI
 			}
 			next.usesServer = true
 			// The operator picks the server's models; a workspace picks only the provider.
@@ -347,6 +367,12 @@ func (s *Service) SetSlot(ctx context.Context, workspaceID string, actor Actor, 
 		if err := nextLevel(slot, &next, current, found && !renewed, input); err != nil {
 			return err
 		}
+		// Raising drafts to auto: AI then emails customers by itself (#281).
+		if slot == SlotDraft && next.defaultLevel == LevelAuto && !(found && !renewed && current.defaultLevel == LevelAuto) {
+			if err := s.checkAutoSend(ctx, tx, workspaceID, input.ConfirmAutoSend, now); err != nil {
+				return err
+			}
+		}
 		next.monthlyCap = current.monthlyCap
 		if input.MonthlyCapSet {
 			next.monthlyCap = input.MonthlyCap
@@ -383,6 +409,10 @@ func (s *Service) SetSlot(ctx context.Context, workspaceID string, actor Actor, 
 		if err != nil {
 			return err
 		}
+		// A reply waiting to be sent by AI where drafts left auto stays a draft for a person.
+		if err := store.StopAutoSendIn(ctx, tx, workspaceID, now); err != nil {
+			return err
+		}
 		result = s.view(slot, row, true)
 		from := map[string]any{"enabled": false, "source": SourceNone}
 		if found {
@@ -397,7 +427,7 @@ func (s *Service) SetSlot(ctx context.Context, workspaceID string, actor Actor, 
 			providerID = *row.providerID
 		}
 		return addEvent(ctx, tx, workspaceID, "slot_changed", actor, providerID, label, slot, map[string]any{"from": from, "to": to}, now)
-	})
+	}()
 	return result, err
 }
 
@@ -481,7 +511,7 @@ func orderedParts(parts []string) []string {
 // legacyAutomatic is the older "runs by itself" switch a level means: triage applying by itself,
 // drafts written when a customer writes.
 func legacyAutomatic(slot, level string) bool {
-	return (slot == SlotTriage && level == LevelAuto) || (slot == SlotDraft && level == LevelSuggest)
+	return (slot == SlotTriage && level == LevelAuto) || (slot == SlotDraft && (level == LevelSuggest || level == LevelAuto))
 }
 
 // nextLevel decides the default level of a slot being set. kept says the admin's consent stands (the

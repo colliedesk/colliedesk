@@ -9,11 +9,13 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/ai"
 	"github.com/colliedesk/colliedesk/server/internal/cloudauth"
 	"github.com/colliedesk/colliedesk/server/internal/configerr"
 	"github.com/colliedesk/colliedesk/server/internal/database"
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/email"
 	"github.com/colliedesk/colliedesk/server/internal/github"
 	"github.com/colliedesk/colliedesk/server/internal/google"
@@ -52,10 +54,17 @@ type builtConfig struct {
 	SignupHashKey          string
 	MailImageCacheBytes    int64
 	KBVideoMaxBytes        int64
+	KBSearchRetention      time.Duration
+	KBEmailCaps            domain.KBEmailCaps
 	Retention              retentionSettings
 	ProblemReportWorkspace string
-	BillingAlertEmail      string
-	RequireTOTP            bool
+	// The trial emails' sender, Reply-To and reply workspace (lifecycle.*, #242).
+	LifecycleFrom, LifecycleReplyTo, LifecycleReplyWorkspace string
+	// LifecycleSince is lifecycle.since; nil when unset or not an RFC3339 time (LifecycleSinceInvalid).
+	LifecycleSince        *time.Time
+	LifecycleSinceInvalid bool
+	BillingAlertEmail     string
+	RequireTOTP           bool
 	// SwitchedOff are the features an operator switched off (serverconfig features.go); the settings
 	// above stay as they are, so the hosted cloud is still the hosted cloud with billing switched off.
 	SwitchedOff map[string]bool
@@ -105,6 +114,10 @@ func buildConfig(getenv func(string) string, retired map[string]string) (builtCo
 	keep(err)
 	built.KBVideoMaxBytes, err = kbVideoMaxBytesFromEnv(getenv)
 	keep(err)
+	built.KBSearchRetention, err = kbSearchRetentionFromEnv(getenv)
+	keep(err)
+	built.KBEmailCaps, err = kbEmailCapsFromEnv(getenv)
+	keep(err)
 	built.Retention, err = retentionSettingsFromEnv(getenv)
 	keep(err)
 	if value := getenv("RETENTION_MAX_DELETIONS_PER_DAY"); value != "" && err == nil {
@@ -113,6 +126,16 @@ func buildConfig(getenv func(string) string, retired map[string]string) (builtCo
 		}
 	}
 	built.ProblemReportWorkspace = strings.TrimSpace(getenv("PROBLEM_REPORT_WORKSPACE"))
+	built.LifecycleFrom = strings.TrimSpace(getenv("lifecycle.from"))
+	built.LifecycleReplyTo = strings.TrimSpace(getenv("lifecycle.reply_to"))
+	built.LifecycleReplyWorkspace = strings.TrimSpace(getenv("lifecycle.reply_workspace"))
+	if value := strings.TrimSpace(getenv("lifecycle.since")); value != "" {
+		if since, err := time.Parse(time.RFC3339, value); err == nil {
+			built.LifecycleSince = &since
+		} else {
+			built.LifecycleSinceInvalid = true
+		}
+	}
 	built.RequireTOTP = strings.TrimSpace(getenv("operator.require_totp")) == "true"
 	built.BillingAlertEmail = strings.TrimSpace(getenv("BILLING_ALERT_EMAIL"))
 	if built.BillingAlertEmail != "" && !strings.Contains(built.BillingAlertEmail, "@") {

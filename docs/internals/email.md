@@ -6,6 +6,12 @@ Decisions and traps only. Code: `server/internal/email` (parse, compose, SMTP, c
 
 ## Decisions
 
+- **Server mail about a workspace goes through `mailgate`** (#116): mentions, reviews, reminders, reports,
+  alerts. A sandbox's is dropped and counts as sent. Mail that belongs to no workspace passes
+  `mailgate.Platform`. A new mailer takes a `mailgate.Mailer`, never the SMTP sender. Mail to customers
+  does not go through it: the outbox never holds a sandbox's (docs/internals/channels.md). Hosted mail
+  addressed to a sandbox is refused.
+
 - **A conversation the team starts opens a thread.** `POST /conversations` with `body` writes the
   conversation and its first reply in one transaction through the same `enqueueReply` as any reply, so
   Message-ID, reply token, trial rules and Cc rules are the same, and a refusal stores nothing. The
@@ -34,6 +40,8 @@ Decisions and traps only. Code: `server/internal/email` (parse, compose, SMTP, c
   `sha256-<digest>@colliedesk.invalid` from From, To, Cc, Subject, Date, Content-Type and the body,
   not the raw bytes, so a redelivery through another hop is still a duplicate. In-Reply-To is
   capped at 10 ids and References at the last 50; all candidates resolve in one `= ANY` query.
+  These ids are stored and never sent: `email.Compose` leaves them out of `In-Reply-To` and
+  `References` (the sender never saw them, and they name the product).
 - **Trusted authentication only.** Only the topmost `Authentication-Results` whose authserv-id
   equals `EMAIL_TRUSTED_AUTHSERV_ID` counts; without that setting every message is `none`. DMARC
   decides when present; otherwise any DKIM or SPF pass is `pass`. The verdict is shown, not enforced.
@@ -44,7 +52,7 @@ Decisions and traps only. Code: `server/internal/email` (parse, compose, SMTP, c
   sends as its support address only after a DNS TXT check: `_colliedesk.<domain>` must hold
   `colliedesk-verification=<token>`. The token is per workspace, so one workspace's record never
   verifies another's. Changing the address resets verification and the token. Unverified, the
-  worker sends `"<workspace> via Colliedesk" <reply+<conversation token>@MAIL_FROM_DOMAIN>` as
+  worker sends `"<sender name>" <reply+<conversation token>@MAIL_FROM_DOMAIN>` as
   From and envelope sender, with `Reply-To: support+r-<token>@<support domain>`; replies thread
   through Reply-To and In-Reply-To. Without `MAIL_FROM_DOMAIN` an unverified workspace cannot send.
   `any` keeps the support address always (self-host, operator owns the relay).
@@ -239,7 +247,7 @@ Decisions and traps only. Code: `server/internal/email` (parse, compose, SMTP, c
   not a regex; `srcset` dropped; at most 50 distinct images per message, the rest get an empty `src`). An
   agent token gets the HTML as stored and the route is PersonOnly for tokens.
   - **Signature:** HMAC-SHA256 over workspace id and URL. The key is 32 random bytes in `server_secrets`
-    (created once with `INSERT ... ON CONFLICT DO NOTHING`, read by every process), so replicas, a deploy
+    (created once with `INSERT ... ON CONFLICT DO SELECT`, read by every process), so replicas, a deploy
     overlap and a restart all agree. It is not `SIGNUP_HASH_KEY`: that one has another purpose and another
     rotation.
   - **Fetch** (`mailimage.Fetcher`): the dialer's Control runs on every connection, so DNS rebinding and
@@ -358,6 +366,55 @@ unchanged; the workspace's Support address stays the identity customers see.
   - A wildcard MX does not apply to names that already have records (`app`, `www`, `send`, `rsend`, `mx`),
     which is why those slugs are reserved.
 
+## Knowledge base address (`kb@`)
+
+`kb@<slug>.<HOSTED_MAIL_DOMAIN>` turns a forward or Bcc into a draft article. It shares the hosted
+routing above and branches off before the conversation pipeline, so no conversation, contact or
+channel event is made.
+
+- **Routed by the envelope recipient only**, like every hosted address (`hostedTarget`). The recipient
+  check (`/inbound/recipient`) accepts it from the same lookup, so Postfix and routing agree.
+- **The sender is proven by the trusted stamp alone.** `email.Inbound.SenderAligned` is true only when
+  the topmost `Authentication-Results` with the trusted authserv-id says DMARC passed with
+  `header.from` the From domain, or DKIM passed with `header.d` (or the domain of `header.i`) exactly
+  that domain, and no DMARC check failed. SPF never counts: it checks the envelope sender. From is
+  written by the sender, and so is any `Authentication-Results` inside the message. Then From must be an
+  active member whose roles hold `kb_articles:create`; store cannot import `auth`, so httpapi passes
+  the permission to `KBEmailSenderOf`.
+- **No trusted server, no address.** Without `EMAIL_TRUSTED_AUTHSERV_ID` nothing can be proven, so
+  `offersKBAddress` is false and `kb_address` is null. The address also needs `HOSTED_MAIL_DOMAIN`
+  and the hosted mail feature switched on.
+- **`kb` is a reserved local part.** `newHostedLocal` skips it. A channel that took `hosted_local='kb'`
+  before this keeps its mail: routing prefers the live mailbox, and `kb_address` is null for that
+  workspace (`TestAnOlderMailboxAtKBKeepsItsMail`).
+- **Drops answer 200, never 4xx.** The forwarder must not retry or bounce: a bounce goes to the envelope
+  sender, who may be forged. The reason (`sender_not_verified`, `sender_not_member`,
+  `sender_not_permitted`, `no_collection`, `invalid_content`, `plan_limit`, `sender_hourly_cap`,
+  `workspace_hourly_cap`) is in the answer and in the `knowledge base email dropped` warning, with the
+  From domain and never an address.
+- **Hourly caps count drafts, not mail** (`kb_email.max_per_sender_per_hour`, `…_per_workspace_per_hour`,
+  hot settings). The count is `kb_email_articles` in the last hour: the sender is
+  `kb_email_articles.sender_agent_id`, the member proven at arrival, since the draft's author can change.
+  Dropped mail never counts, or a loop would lock its sender out forever. `KBEmailSenderOf` reads both
+  counts in its one query so a flood stores no bytes; `CreateKBEmailDraft` counts again after `lockKB`
+  so two mails at once cannot take the last place, and commits only the drop row then
+  (`TestKBEmailDraftsAtOnceStopAtTheCap`). A cap of 0 in `HotSettings` (an API built without
+  `cmd/collie`) means the default.
+- **Drops over a cap are listed, not in `channel_events`.** That table needs a channel, and the
+  knowledge base address exists without one. `kb_email_drops` keeps one row per reason, member and UTC
+  hour with a count and the cap in force, so a loop writes a row an hour; rows older than 30 days are
+  deleted when a drop is written. `EmailSettingsState` reads the last 7 days (20 rows) in its one query
+  as `kb_address_drops`.
+- **Dedupe by Message-ID** (a SHA-256 of the raw message when there is none), in `kb_email_articles`
+  keyed by workspace and message id. A second copy answers `duplicate` with the first article's id.
+  Deleting the article for good drops the row, so the same mail makes a new draft.
+- **The first live collection** is the one the knowledge base lists first (top level, then position,
+  then name). With none the mail is dropped; nothing creates a collection.
+- **Files are stored before the transaction**, as the media upload paths do, and discarded with
+  `DiscardObject` when the draft fails, is a duplicate, or leaves a file out. `DiscardObject` keeps an
+  object that any row of the workspace uses, under the object's lock. Inline and embedded parts are not
+  files of the article and are left out with the `<img>` tags of the HTML body.
+
 ## Cc on replies
 
 - `messages.cc text[]` (NULL = none, 1 to 10 entries) holds the list of an outgoing reply; the outbox
@@ -386,9 +443,9 @@ Code: `internal/google` (OAuth with PKCE, Gmail `messages.send`, no SDK), `inter
 stand-in tests and `cmd/google-stand-in` use), `internal/tokenseal`, `store/mailbox-connections.go`,
 `httpapi/gmail-handlers.go`, `emailoutbox/gmail.go`.
 
-- **Send only.** Scopes are `gmail.send` (sensitive, no CASA) plus `openid email`: `gmail.send` cannot read
-  the address it sends from (`users.getProfile` needs a read scope), and the ID token names it. Inbound
-  stays forwarding. Mailbox sync (`gmail.modify`, restricted, CASA) is phase B.
+- **Send only by default.** Scopes are `gmail.send` (sensitive, no CASA) plus `openid email`: `gmail.send` cannot
+  read the address it sends from (`users.getProfile` needs a read scope), and the ID token names it. Inbound
+  stays forwarding unless the operator turns on reading (next section).
 - **The transport is chosen when the reply is queued** (`email_outbox.transport`, also on retry), not when it
   is sent. A reply accepted for Gmail never leaves through SMTP: no connection (disconnected meanwhile) fails
   it with `MailboxDisconnectedNote`; a failed connection fails it with the reason. A retry chooses again.
@@ -454,6 +511,46 @@ stand-in tests and `cmd/google-stand-in` use), `internal/tokenseal`, `store/mail
 - **Agents.** Connect and disconnect need `channels:manage_credentials`. A token gets the consent URL
   as `url`, but only the token's person can finish it, in a browser signed in to Colliedesk. The callback
   is NotForPeople: no token can drive a browser through Google.
+
+
+## Reading the Gmail inbox (issue #95, phase B)
+
+Code: `internal/google/read.go` (profile, `history.list`, `messages.list`, `messages.get?format=raw`),
+`internal/gmailinbox` (the reader), `store/mailbox-inbox.go`, migration `20261120120000-gmail-inbox-read`.
+
+- **Behind a server switch, off by default.** `google.read_mailbox` adds `gmail.readonly` to the consent.
+  `gmail.readonly` is restricted (Google verification with CASA), so a server whose client is verified only
+  for `gmail.send` keeps exactly its old consent. Read only: nothing in the mailbox is changed, so not
+  `gmail.modify`, which Google would refuse without a feature that uses it. A grant without the scope (the
+  person unticked it) still connects and sends; `GmailSettings.inbox` says `not_granted`.
+- **Polling, not push.** Every minute, `MailboxesToRead` (`PrivilegeMailboxInboxRead`) lists up to 50 readable
+  connections least recently read first; each is read in its own workspace. Push (`users.watch` + Pub/Sub)
+  would need a Google Cloud topic per server, which a self-hosted server should not need.
+- **From the connection on, never a backfill.** The first read lists the inbox since the connection's second
+  (`after:`, whole seconds), so mail between the consent and that read is not skipped, and stores the
+  profile's history id taken before listing. Later reads
+  list `messageAdded` records with label INBOX since it and store the new history id only after every message
+  went through the pipeline; an error reads the same records again, and the pipeline finds the duplicates by
+  Message-ID (a message without one gets the same synthetic id from the same bytes). A history id Gmail no
+  longer keeps (404) falls back to listing the inbox since the last read minus an hour, after taking the
+  profile's history id first so nothing arriving meanwhile is skipped.
+- **The same door as forwarded mail.** Each message is `email.Parse`d with `mx.google.com` as the trusted
+  authserv-id (Gmail's own stamp is the top `Authentication-Results`), marked `Gmail` (not `Direct`: it passed the
+  support mailbox, so `mail_through_mailbox` turns true as with forwarding), and given to `pipeline.Receive` like the inbound route does: own address,
+  auto-replies, bounces, rate limits and plan limits all apply. Stored as `email_meta.via = gmail`; the held
+  copy's envelope keeps `gmail`, so parsing it again believes Gmail's verdict too.
+- **Only the channel's mail.** A connection whose account is the support address takes the whole inbox; one
+  that is not (an alias of a larger account) takes only mail with the support address among its recipients.
+  Spam and drafts are skipped. A message over 25 MiB or 100 files is skipped with a log line, as the inbound
+  route refuses it.
+- **The trial does not count it.** The account's owner can put any message in their own inbox
+  (`messages.insert`), headers included, so `via = gmail` is like `via = workspace` for the first-contact rule:
+  the refusal reason is `mail_not_via_hosted_address` with its own sentence.
+- **Failure is visible and one-way only where it must be.** A revoked grant marks the connection failed, as a
+  send does. A 403 that is not a rate limit (the scope withdrawn) sets `inbox_error_code=permission`: reading
+  stops, sending goes on, and the settings say `refused`. Reconnecting clears the history, the refusal and the
+  read time (`SaveMailboxConnection`), and the reader starts again from the new connection; a read that raced
+  a reconnect stores nothing (`connected_at` must match).
 
 ## Sending through Microsoft 365 (issue #95, step 1)
 

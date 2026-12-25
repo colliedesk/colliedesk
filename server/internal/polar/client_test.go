@@ -21,9 +21,11 @@ type fakePolar struct {
 	path   string
 	query  url.Values
 	auth   string
-	body   map[string]any
-	status int
-	reply  string
+	// version is the Polar-Version header of the last request.
+	version string
+	body    map[string]any
+	status  int
+	reply   string
 	// perPath answers "METHOD path" with its own reply; other requests get status and reply.
 	perPath map[string]canned
 }
@@ -38,6 +40,7 @@ func newFakePolar(t *testing.T, status int, reply string) *fakePolar {
 	fake := &fakePolar{status: status, reply: reply}
 	fake.server = httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		fake.method, fake.path, fake.query, fake.auth = request.Method, request.URL.Path, request.URL.Query(), request.Header.Get("Authorization")
+		fake.version = request.Header.Get("Polar-Version")
 		fake.body = nil
 		_ = json.NewDecoder(request.Body).Decode(&fake.body)
 		response.Header().Set("Content-Type", "application/json")
@@ -231,5 +234,17 @@ func TestHasPaidSubscriptionFailsOnPolarErrors(t *testing.T) {
 	fake := newFakePolar(t, http.StatusInternalServerError, `{}`)
 	if got, err := fake.client().HasPaidSubscription(context.Background(), "ws-1", time.Now()); err == nil || got {
 		t.Fatalf("got %v, %v; want an error and false", got, err)
+	}
+}
+
+// An unpinned request follows Polar's Current version, which moves every quarter; 2027-01 drops the
+// single product_id checkout and fields this client reads. Every call names the version it was built on.
+func TestEveryRequestPinsThePolarAPIVersion(t *testing.T) {
+	fake := newFakePolar(t, http.StatusOK, `{"items":[],"pagination":{"max_page":1}}`)
+	if _, err := fake.client().ListSubscriptions(context.Background()); err != nil {
+		t.Fatalf("ListSubscriptions: %v", err)
+	}
+	if fake.version != "2026-10" {
+		t.Fatalf("Polar-Version = %q, want 2026-10", fake.version)
 	}
 }

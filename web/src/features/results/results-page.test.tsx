@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Results, ResultsWindow } from '../../api/results';
 import { resultsSchema } from '../../api/results';
@@ -32,8 +32,11 @@ const baselineWindow = window({
   handle: { median_minutes: 15, conversations: 212 },
 });
 
+const quietHelpCenter = { from: '2026-09-23T12:00:00Z', to: '2026-10-23T12:00:00Z', views: 0, requests: 0, requests_avoided: 0, score: null, weeks: [], days: [], articles: [], articles_total: 0 };
+
 function results(overrides: Partial<Results> = {}): Results {
   return resultsSchema.parse({
+    help_center: { timezone: 'Europe/Berlin', windows: { '30d': quietHelpCenter, '7d': quietHelpCenter } },
     current: { id: '11111111-1111-4111-8111-111111111111', computed_at: '2026-10-23T11:20:00Z', measured_at: '2026-10-23T11:20:00Z',
       history_since: '2026-06-01T00:00:00Z', stats_read: 0, windows: { '30d': window(), '7d': window() } },
     baseline: { id: '22222222-2222-4222-8222-222222222222', computed_at: '2026-09-01T09:20:00Z', measured_at: '2026-09-01T09:12:00Z',
@@ -58,6 +61,41 @@ function renderPage(props: Partial<ResultsPageProps> = {}) {
 }
 
 describe('ResultsPage', () => {
+  it('shows what AI sent by itself on the team page only, never on a share page', () => {
+    const live = window({ ai: { sent_unchanged: 0, sent_edited: 0, discarded: 0, conversations_sent_unchanged: 0, auto_answer: { from: '2026-09-23T12:00:00Z', to: '2026-10-23T12:00:00Z',
+      timezone: 'UTC', on: true, questions: 10, sent: 4, checked_right: 4, checked_wrong: 0, to_check: 0, precision: null,
+      confirmed: 0, helped: 0, silent: 0, didnt: 0, coverage: null, cost_per_resolution_micro_usd: null, since_start: null, days: [] } } });
+    const data = results({ current: { ...results().current!, windows: { '30d': live, '7d': live } } });
+    const { unmount } = render(<ResultsPage results={data} loading={false} failed={false} onRetry={() => {}} window="30d" onWindow={() => {}} timezone="UTC"
+      isAdmin now={now} link={({ children }) => <span>{children}</span>} importLink={null} />);
+    expect(screen.getByRole('heading', { name: 'AI answers by itself' })).toBeVisible();
+    unmount();
+    render(<ResultsPage results={data} loading={false} failed={false} onRetry={() => {}} window="30d" onWindow={() => {}} timezone="UTC"
+      isAdmin now={now} link={({ children }) => <span>{children}</span>} importLink={null} shared={{ workspace: 'Acme' }} />);
+    expect(screen.queryByRole('heading', { name: 'AI answers by itself' })).toBeNull();
+  });
+
+  it('shows what AI would have sent on the team page only, never on a share page', () => {
+    const { unmount } = render(<ResultsPage results={results()} loading={false} failed={false} onRetry={() => {}} window="30d" onWindow={() => {}} timezone="UTC"
+      isAdmin now={now} link={({ children }) => <span>{children}</span>} importLink={null} />);
+    expect(screen.getByRole('heading', { name: 'Would have sent by itself' })).toBeVisible();
+    unmount();
+    render(<ResultsPage results={results()} loading={false} failed={false} onRetry={() => {}} window="30d" onWindow={() => {}} timezone="UTC"
+      isAdmin now={now} link={({ children }) => <span>{children}</span>} importLink={null} shared={{ workspace: 'Acme' }} />);
+    expect(screen.queryByRole('heading', { name: 'Would have sent by itself' })).toBeNull();
+  });
+
+  it('shows the help center section on the team page and never on a share page', () => {
+    const help = <section aria-label="Help center" />;
+    const { unmount } = render(<ResultsPage results={results()} loading={false} failed={false} onRetry={() => {}} window="30d" onWindow={() => {}} timezone="UTC"
+      isAdmin now={now} link={({ children }) => <span>{children}</span>} importLink={null} helpCenter={help} />);
+    expect(screen.getByRole('region', { name: 'Help center' })).toBeInTheDocument();
+    unmount();
+    render(<ResultsPage results={results()} loading={false} failed={false} onRetry={() => {}} window="30d" onWindow={() => {}} timezone="UTC"
+      isAdmin now={now} link={({ children }) => <span>{children}</span>} importLink={null} helpCenter={help} shared={{ workspace: 'Acme' }} />);
+    expect(screen.queryByRole('region', { name: 'Help center' })).toBeNull();
+  });
+
   it('shows each number next to the baseline, how it is counted, and the conversations it counts', () => {
     const { onWindow } = renderPage();
     const first = screen.getByRole('region', { name: 'First response time' });
@@ -215,8 +253,25 @@ describe('ResultsPage', () => {
     expect(screen.getByText('How your team is doing in Colliedesk. Every number opens the conversations it counts.')).toBeVisible();
     expect(screen.queryByText(/How your team did in Freshdesk/)).toBeNull();
     unmount();
-    renderPage();
-    expect(screen.getByText('How your team did in Freshdesk, next to how it does in Colliedesk. Every number opens the conversations it counts.')).toBeVisible();
+    renderPage({ team: <section aria-label="Team report" /> });
+    // The page header names the page; the comparison is said under the Results heading, after the Team report.
+    expect(screen.getByText('How your team is doing in Colliedesk. Every number opens the conversations it counts.')).toBeVisible();
+    const rolling = screen.getByRole('heading', { level: 2, name: 'Results' }).closest('header')!;
+    expect(within(rolling).getByText('How your team did in Freshdesk, next to how it does in Colliedesk.')).toBeVisible();
+    expect(within(rolling).getByRole('group', { name: 'Period' })).toBeVisible();
+    expect(within(rolling).getByText('Dates in your timezone, Europe/Berlin')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Team report' }).compareDocumentPosition(rolling) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps the Team report on screen while the rolling numbers load or fail', () => {
+    const team = <section aria-label="Team report" />;
+    renderPage({ results: undefined, loading: true, team });
+    expect(screen.getByRole('region', { name: 'Team report' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading results…');
+    cleanup();
+    renderPage({ failed: true, team });
+    expect(screen.getByRole('region', { name: 'Team report' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Reports did not load');
   });
 
   it('does not announce a comparison that is not coming when nothing was imported', () => {

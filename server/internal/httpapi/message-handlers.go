@@ -20,13 +20,17 @@ func (a *API) listMessages(response http.ResponseWriter, request *http.Request) 
 	}
 	var items []domain.Message
 	var err error
+	body := map[string]any{}
 	if request.URL.Query().Has("idempotency_key") {
 		items, err = a.messagesSentUnderKey(response, request, conversationID)
 		if errors.Is(err, errAnswered) {
 			return
 		}
 	} else {
-		items, err = a.store.ListMessages(request.Context(), identity.Workspace.ID, conversationID)
+		var timeline store.Timeline
+		timeline, err = a.store.ListTimeline(request.Context(), identity.Workspace.ID, conversationID)
+		items = timeline.Messages
+		body["arrival_rules"], body["time_rules"] = timeline.ArrivalRules, timeline.TimeRules
 	}
 	if err != nil {
 		writeStoreError(response, err)
@@ -38,7 +42,8 @@ func (a *API) listMessages(response http.ResponseWriter, request *http.Request) 
 			items[i].BodyHTML = a.presentMessageHTML(identity.Workspace.ID, items[i].BodyHTML)
 		}
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"items": items})
+	body["items"] = items
+	writeJSON(response, http.StatusOK, body)
 }
 
 // messagesSentUnderKey answers the message a send with the idempotency_key query stored in the

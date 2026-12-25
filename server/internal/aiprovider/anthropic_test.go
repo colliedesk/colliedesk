@@ -2,8 +2,10 @@ package aiprovider
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +30,8 @@ type recorded struct {
 	path   string
 	header http.Header
 	body   map[string]any
+	// raw is the body as it was sent, byte for byte.
+	raw []byte
 }
 
 func newFakeAPI(t *testing.T, status int, reply string) *fakeAPI {
@@ -38,7 +42,7 @@ func newFakeAPI(t *testing.T, status int, reply string) *fakeAPI {
 		var body map[string]any
 		_ = json.Unmarshal(data, &body)
 		fake.mu.Lock()
-		fake.hits = append(fake.hits, recorded{path: r.URL.Path, header: r.Header.Clone(), body: body})
+		fake.hits = append(fake.hits, recorded{path: r.URL.Path, header: r.Header.Clone(), body: body, raw: data})
 		status, reply, delay := fake.status, fake.reply, fake.delay
 		for key, values := range fake.header {
 			w.Header()[key] = values
@@ -376,5 +380,102 @@ func TestAnthropicBaseURLIsCheckedAndUnguardedOnlyOnRequest(t *testing.T) {
 	}
 	if _, err := provider.Complete(context.Background(), draftRequest()); CodeOf(err) != ErrorBlockedAddress {
 		t.Fatalf("default client reached loopback: %v", err)
+	}
+}
+
+// cachingAPI is a Claude API that keeps a prompt cache the way the real one does where it matters here:
+// a prefix is cached only where the request marks it (a cache_control on a system block, or the
+// top-level one, which covers the messages too) and read back only when it is the same byte for byte.
+// Tokens are bytes divided by four.
+func cachingAPI(t *testing.T) *httptest.Server {
+	t.Helper()
+	var mu sync.Mutex
+	cached := map[[32]byte]bool{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		var body struct {
+			Model        string            `json:"model"`
+			System       []json.RawMessage `json:"system"`
+			Messages     json.RawMessage   `json:"messages"`
+			CacheControl json.RawMessage   `json:"cache_control"`
+		}
+		if err := json.Unmarshal(data, &body); err != nil {
+			t.Error(err)
+		}
+		// The marked prefixes, shortest first, as the hierarchy system then messages.
+		var breakpoints [][]byte
+		prefix := []byte(body.Model)
+		for _, block := range body.System {
+			prefix = append(prefix, block...)
+			var marked struct {
+				CacheControl json.RawMessage `json:"cache_control"`
+			}
+			_ = json.Unmarshal(block, &marked)
+			if marked.CacheControl != nil {
+				breakpoints = append(breakpoints, append([]byte(nil), prefix...))
+			}
+		}
+		total := len(prefix) + len(body.Messages)
+		if body.CacheControl != nil {
+			breakpoints = append(breakpoints, append(append([]byte(nil), prefix...), body.Messages...))
+		}
+		read, end := 0, 0
+		mu.Lock()
+		for _, breakpoint := range breakpoints {
+			key := sha256.Sum256(breakpoint)
+			if cached[key] {
+				read = len(breakpoint)
+			}
+			cached[key] = true
+			end = len(breakpoint)
+		}
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[{"type":"text","text":"ok"}],
+			"stop_reason":"end_turn","usage":{"input_tokens":%d,"output_tokens":1,"cache_read_input_tokens":%d,"cache_creation_input_tokens":%d}}`,
+			(total-end)/4, read/4, (end-read)/4)
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+// A repeated request reads back what the first wrote, because the adapter sends the marked prefix the
+// same, byte for byte; a request that marks nothing is never read.
+func TestARepeatedRequestReadsTheCacheItWrote(t *testing.T) {
+	server := cachingAPI(t)
+	provider, err := NewAnthropic(AnthropicConfig{APIKey: secretKey, BaseURL: server.URL, HTTPClient: server.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(system string, history bool, user string) Usage {
+		t.Helper()
+		request := Request{Model: "claude-sonnet-5-5", Effort: EffortLow, MaxOutput: 100, CacheHistory: history,
+			Messages: []Message{{Role: RoleUser, Text: user}}}
+		if system != "" {
+			request.SystemParts = []SystemPart{{Text: system, Cache: true}}
+		}
+		response, err := provider.Complete(context.Background(), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response.Usage
+	}
+	system := strings.Repeat("Read the card and decide. ", 200)
+	first := ask(system, true, "the stock export fails")
+	if first.CacheWriteTokens == 0 || first.CacheReadTokens != 0 {
+		t.Fatalf("first call = %+v, want a write and no read", first)
+	}
+	second := ask(system, true, "the stock export fails")
+	if second.CacheReadTokens != first.CacheWriteTokens || second.CacheWriteTokens != 0 {
+		t.Errorf("second call = %+v, want the %d tokens the first wrote read back", second, first.CacheWriteTokens)
+	}
+	other := ask(system, true, "another card")
+	if other.CacheReadTokens == 0 || other.CacheReadTokens >= second.CacheReadTokens {
+		t.Errorf("another message = %+v, want the system prompt alone read back", other)
+	}
+	for range 2 {
+		if none := ask("", false, "the stock export fails"); none.CacheReadTokens != 0 || none.CacheWriteTokens != 0 {
+			t.Errorf("an unmarked request = %+v, want no cache", none)
+		}
 	}
 }

@@ -165,8 +165,11 @@ func TestComposeKeepsALongNonASCIIFilenameWithinLineLimitsAndReadsItBack(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if part.FileName() != name {
-		t.Fatalf("filename read back as %q", part.FileName())
+	// Read the name the way a mail client does: RFC 2231 continuations (filename*0*=, filename*1*=…)
+	// joined by mime.ParseMediaType. multipart.Part.FileName stopped joining them in Go 1.27.5.
+	_, dispositionParams, err := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+	if err != nil || dispositionParams["filename"] != name {
+		t.Fatalf("filename read back as %q (%v)", dispositionParams["filename"], err)
 	}
 	_, typeParams, err := mime.ParseMediaType(part.Header.Get("Content-Type"))
 	if err != nil || typeParams["name"] != name {

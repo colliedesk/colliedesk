@@ -17,7 +17,7 @@ type fakeMailer struct {
 	sent map[string][]string
 }
 
-func (m *fakeMailer) Send(_ context.Context, _ string, to []string, message []byte) error {
+func (m *fakeMailer) Send(_ context.Context, _, _ string, to []string, message []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.sent == nil {

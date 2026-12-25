@@ -1,0 +1,11 @@
+{{define "content"}}
+{{- $f := .Request}}{{$d := $f.Detail}}
+{{- with $f.Confirmed}}<div class="request-banner" role="status"><p><strong>{{$.R.Confirmed}}</strong> {{.}}</p></div>{{end}}
+<section class="page-head"><h1>{{$d.Subject}}</h1><p class="meta"><span class="request-status" data-status="{{$d.Status}}">{{$d.StatusLabel}}</span> {{$d.Meta}}</p>{{template "signedIn" .}}</section>
+<ol class="request-thread" aria-label="{{.R.Messages}}">
+{{- range $d.Messages}}<li class="request-message" data-from="{{.From}}"><h3>{{.Author}} <time datetime="{{.AtISO}}">{{.At}}</time></h3><pre class="request-body">{{.Body}}</pre>
+{{- if .Files}}<ul class="request-files" aria-label="{{$.R.Files}}">{{range .Files}}<li>{{.}}</li>{{end}}</ul><p class="request-files-note">{{.FilesNote}}</p>{{end}}</li>
+{{- end}}
+</ol>
+<div class="request-next"><p><strong>{{.R.NextTitle}}</strong></p><p>{{.R.NextText}}</p></div>
+{{end}}

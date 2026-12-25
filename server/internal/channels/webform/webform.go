@@ -54,6 +54,8 @@ func (a *Adapter) Outbound() channels.OutboundPart { return nil }
 // ConfigValue is the web form's configuration as the API takes it.
 type ConfigValue struct {
 	AllowedOrigins *[]string `json:"allowed_origins,omitempty"`
+	// RequestSuggestions turns the articles suggested while a visitor writes on or off; nil keeps it.
+	RequestSuggestions *bool `json:"request_suggestions,omitempty"`
 }
 
 // NormalizeOrigins lowercases, validates and de-duplicates allowed origins, keeping their order.
@@ -100,43 +102,55 @@ func (config) Validate(_ context.Context, _ pgx.Tx, _ string, current *channels.
 				Message: "allowed_origins must be a list of origins."}
 		}
 	}
+	detail := map[string]any{}
+	if value.RequestSuggestions != nil {
+		detail["request_suggestions"] = *value.RequestSuggestions
+	}
 	if value.AllowedOrigins == nil {
-		if current == nil {
-			value.AllowedOrigins = &[]string{}
-		} else {
-			return channels.ConfigChange{}, nil
+		if current != nil {
+			if len(detail) == 0 {
+				return channels.ConfigChange{}, nil
+			}
+			return channels.ConfigChange{Value: value, Detail: detail}, nil
 		}
+		value.AllowedOrigins = &[]string{}
 	}
 	origins, err := NormalizeOrigins(*value.AllowedOrigins)
 	if err != nil {
 		return channels.ConfigChange{}, &channels.FieldError{Fields: map[string]string{"allowed_origins": err.Error()}, Message: err.Error()}
 	}
 	value.AllowedOrigins = &origins
-	return channels.ConfigChange{Value: value, Detail: map[string]any{"allowed_origins": origins}}, nil
+	detail["allowed_origins"] = origins
+	return channels.ConfigChange{Value: value, Detail: detail}, nil
 }
 
 // Save writes the origins.
 func (config) Save(ctx context.Context, tx pgx.Tx, channel channels.Channel, change channels.ConfigChange) (channels.Event, error) {
 	var origins []string
-	if value, ok := change.Value.(ConfigValue); ok && value.AllowedOrigins != nil {
-		origins = *value.AllowedOrigins
+	var suggestions *bool
+	if value, ok := change.Value.(ConfigValue); ok {
+		if value.AllowedOrigins != nil {
+			origins = *value.AllowedOrigins
+		}
+		suggestions = value.RequestSuggestions
 	}
 	// A form added while the workspace has none takes the workspace's older address too, as every
 	// form had before a workspace could have several; it keeps it while it lives.
-	if _, err := tx.Exec(ctx, `INSERT INTO web_form_channels(workspace_id,allowed_origins,channel_id,legacy_slug)
-		VALUES($1,COALESCE($2,'{}'::text[]),$3,NOT EXISTS (SELECT 1 FROM web_form_channels WHERE workspace_id=$1))
-		ON CONFLICT(channel_id) DO UPDATE SET allowed_origins=COALESCE($2,web_form_channels.allowed_origins),updated_at=now()`,
-		channel.WorkspaceID, origins, channel.ID); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO web_form_channels(workspace_id,allowed_origins,channel_id,legacy_slug,request_suggestions)
+		VALUES($1,COALESCE($2,'{}'::text[]),$3,NOT EXISTS (SELECT 1 FROM web_form_channels WHERE workspace_id=$1),COALESCE($4,true))
+		ON CONFLICT(channel_id) DO UPDATE SET allowed_origins=COALESCE($2,web_form_channels.allowed_origins),
+			request_suggestions=COALESCE($4,web_form_channels.request_suggestions),updated_at=now()`,
+		channel.WorkspaceID, origins, channel.ID, suggestions); err != nil {
 		return channels.Event{}, fmt.Errorf("save web form: %w", err)
 	}
 	return channels.Event{Kind: "config_changed", Detail: change.Detail}, nil
 }
 
 func (config) Public(ctx context.Context, tx pgx.Tx, channel channels.Channel) (any, error) {
-	form := domain.WebForm{ChannelID: channel.ID, Enabled: channel.Enabled, AllowedOrigins: []string{}}
+	form := domain.WebForm{ChannelID: channel.ID, Enabled: channel.Enabled, AllowedOrigins: []string{}, RequestSuggestions: true}
 	var slug string
-	err := tx.QueryRow(ctx, `SELECT f.allowed_origins,f.legacy_slug,w.slug FROM web_form_channels f JOIN workspaces w ON w.id=f.workspace_id
-		WHERE f.workspace_id=$1 AND f.channel_id=$2`, channel.WorkspaceID, channel.ID).Scan(&form.AllowedOrigins, &form.LegacySlug, &slug)
+	err := tx.QueryRow(ctx, `SELECT f.allowed_origins,f.legacy_slug,w.slug,f.request_suggestions FROM web_form_channels f JOIN workspaces w ON w.id=f.workspace_id
+		WHERE f.workspace_id=$1 AND f.channel_id=$2`, channel.WorkspaceID, channel.ID).Scan(&form.AllowedOrigins, &form.LegacySlug, &slug, &form.RequestSuggestions)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}

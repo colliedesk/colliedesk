@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -42,6 +43,17 @@ func writeSavedReplyError(response http.ResponseWriter, err error) {
 	}
 }
 
+// writeSavedReplyDecodeError answers a body that does not read: the actions' own refusal when they are
+// what is wrong, else want.
+func writeSavedReplyDecodeError(response http.ResponseWriter, err error, want string) {
+	var invalid *domain.InvalidSavedReplyError
+	if errors.As(err, &invalid) {
+		writeError(response, http.StatusBadRequest, "invalid_request", invalid.Message)
+		return
+	}
+	writeError(response, http.StatusBadRequest, "invalid_request", want+" actions holds status, priority, assignee, add_tag_ids and remove_tag_ids.")
+}
+
 func (a *API) listSavedReplies(response http.ResponseWriter, request *http.Request) {
 	items, err := a.store.ListSavedReplies(request.Context(), principal(request).Workspace.ID)
 	if err != nil {
@@ -53,16 +65,18 @@ func (a *API) listSavedReplies(response http.ResponseWriter, request *http.Reque
 
 func (a *API) createSavedReply(response http.ResponseWriter, request *http.Request) {
 	var input struct {
-		Title string `json:"title"`
-		Body  string `json:"body"`
+		Title   string                   `json:"title"`
+		Body    string                   `json:"body"`
+		Actions domain.SavedReplyActions `json:"actions"`
 	}
 	if err := decodeJSON(request, &input); err != nil {
-		writeError(response, http.StatusBadRequest, "invalid_request", "A saved reply needs a title and text.")
+		writeSavedReplyDecodeError(response, err, "A saved reply needs a title and text.")
 		return
 	}
 	who := principal(request)
-	a.createOnce(response, request, createSavedReplyOperation, []string{input.Title, input.Body}, func(ctx context.Context) (any, error) {
-		reply, err := a.store.CreateSavedReply(ctx, who.Workspace.ID, savedReplyActor(ctx, who), input.Title, input.Body)
+	actions, _ := json.Marshal(input.Actions)
+	a.createOnce(response, request, createSavedReplyOperation, []string{input.Title, input.Body, string(actions)}, func(ctx context.Context) (any, error) {
+		reply, err := a.store.CreateSavedReply(ctx, who.Workspace.ID, savedReplyActor(ctx, who), input.Title, input.Body, input.Actions)
 		if err != nil {
 			writeSavedReplyError(response, err)
 			return nil, errAnswered
@@ -73,16 +87,22 @@ func (a *API) createSavedReply(response http.ResponseWriter, request *http.Reque
 
 func (a *API) updateSavedReply(response http.ResponseWriter, request *http.Request) {
 	var input struct {
-		Title     *string    `json:"title"`
-		Body      *string    `json:"body"`
-		UpdatedAt *time.Time `json:"updated_at"`
+		Title     *string                   `json:"title"`
+		Body      *string                   `json:"body"`
+		Actions   *domain.SavedReplyActions `json:"actions"`
+		UpdatedAt *time.Time                `json:"updated_at"`
 	}
-	if err := decodeJSON(request, &input); err != nil || (input.Title == nil && input.Body == nil) || input.UpdatedAt == nil {
-		writeError(response, http.StatusBadRequest, "invalid_request", "Send the updated_at you last read, and a new title, new text, or both.")
+	const want = "Send the updated_at you last read, and a new title, new text, new actions, or any of them."
+	if err := decodeJSON(request, &input); err != nil {
+		writeSavedReplyDecodeError(response, err, want)
+		return
+	}
+	if (input.Title == nil && input.Body == nil && input.Actions == nil) || input.UpdatedAt == nil {
+		writeError(response, http.StatusBadRequest, "invalid_request", want)
 		return
 	}
 	who := principal(request)
-	reply, err := a.store.UpdateSavedReply(request.Context(), who.Workspace.ID, savedReplyActor(request.Context(), who), request.PathValue("id"), *input.UpdatedAt, input.Title, input.Body)
+	reply, err := a.store.UpdateSavedReply(request.Context(), who.Workspace.ID, savedReplyActor(request.Context(), who), request.PathValue("id"), *input.UpdatedAt, input.Title, input.Body, input.Actions)
 	if err != nil {
 		writeSavedReplyError(response, err)
 		return
