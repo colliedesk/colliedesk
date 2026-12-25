@@ -12,7 +12,7 @@ beforeAll(async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 });
 
-const row = (updated_at: string): Conversation => ({ latest_reply_number: 0,
+const row = (updated_at: string): Conversation => ({ latest_reply_number: 0, help_center: null,
   id: '11111111-1111-4111-8111-111111111111', contact_id: '22222222-2222-4222-8222-222222222222', contact_name: 'Mai Linh', subject: 'Example request',
   status: 'open', priority: 'normal', assignee_id: null, tags: [], channel: 'email', origin: null, created_at: updated_at, updated_at,
 });
@@ -20,13 +20,16 @@ const row = (updated_at: string): Conversation => ({ latest_reply_number: 0,
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-test('a row exposes its full timestamp to a screen reader and to keyboard focus, not only to a mouse hover', () => {
+test('a row exposes its full timestamp to a screen reader, and its time shows it as a tooltip; the row itself has none (I1-d)', () => {
   vi.setSystemTime(new Date('2026-10-15T12:00:00Z'));
   render(<ConversationList items={[row('2026-10-15T09:05:00Z')]} timezone="UTC" page={1} hasNextPage={false} />);
   const button = screen.getByRole('button', { name: /example request/i });
   expect(button).toHaveAccessibleName(/Oct 15, 9:05 AM/);
-  expect(button).toHaveAttribute('data-tip', 'Oct 15, 9:05 AM');
+  expect(button).not.toHaveAttribute('data-tip');
   expect(button).not.toHaveAttribute('title');
+  const time = button.querySelector('time')!;
+  expect(time).toHaveAttribute('data-tip', 'Oct 15, 9:05 AM');
+  expect(time).not.toHaveAttribute('title');
 });
 
 test('the Today group becomes Earlier when midnight passes while the page stays open', () => {
@@ -60,6 +63,31 @@ test('the first load shows a loading status, never "No conversations" or the get
   expect(screen.queryByRole('region', { name: /get started/i })).not.toBeInTheDocument();
 });
 
+test('the first load draws the list in grey rows, a day heading first, and names the wait for screen readers', () => {
+  const { container } = render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} loading />);
+  expect(screen.getByRole('status')).toHaveClass('sr-only');
+  const shape = container.querySelector('[aria-busy="true"] [aria-hidden="true"]');
+  expect(shape?.firstElementChild).toHaveClass('group-label');
+  expect(shape?.querySelectorAll('.conversation-row').length).toBeGreaterThanOrEqual(5);
+  expect(shape?.querySelector('button, input')).toBeNull();
+});
+
+test('a list in an order without day headings loads without one, so its first row does not move when the rows arrive', () => {
+  const { container } = render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} loading grouped={false} />);
+  const shape = container.querySelector('[aria-busy="true"] [aria-hidden="true"]');
+  expect(shape?.querySelector('.group-label')).toBeNull();
+  expect(shape?.firstElementChild).toHaveClass('conversation-item');
+});
+
+test('a first load still waiting after 5 seconds says the connection is slow, and Try again restarts it', () => {
+  const onRetry = vi.fn();
+  render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} loading onRetry={onRetry} />);
+  act(() => { vi.advanceTimersByTime(5_000); });
+  expect(screen.getByRole('status')).toHaveTextContent('Still loading. Your connection to Colliedesk is slow.');
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(onRetry).toHaveBeenCalledTimes(1);
+});
+
 test('a refetch keeps the previous rows, marks the list busy and shows no loading status', () => {
   vi.setSystemTime(new Date('2026-10-15T12:00:00Z'));
   render(<ConversationList items={[row('2026-10-15T09:05:00Z')]} timezone="UTC" page={1} hasNextPage={false} refreshing />);
@@ -73,11 +101,24 @@ test('a settled list is not marked busy', () => {
   expect(document.querySelector('.conversation-scroll')).toHaveAttribute('aria-busy', 'false');
 });
 
-test('a brand-new workspace explains itself and no longer lists setup steps as buttons', () => {
-  render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} />);
-  const start = screen.getByRole('region', { name: 'Get started' });
-  expect(within(start).getByRole('heading', { name: 'No conversations yet' })).toBeInTheDocument();
-  expect(within(start).queryByRole('link')).not.toBeInTheDocument();
+// The next step, its button and the test message moved to the centre pane (inbox-start.test.tsx, #267): the list of a
+// brand-new workspace says it has nothing in one line and offers nothing of its own.
+test('a brand-new workspace\'s list says it has no conversations yet, in one line, with nothing to click', () => {
+  render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} brandNew />);
+  expect(screen.getByText('No conversations yet')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Get started' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+});
+
+test('"No conversations yet" never shows on a list that is loading, failed, or not brand new', () => {
+  const { rerender } = render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} brandNew loading />);
+  expect(screen.queryByText('No conversations yet')).not.toBeInTheDocument();
+  rerender(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} brandNew failed />);
+  expect(screen.queryByText('No conversations yet')).not.toBeInTheDocument();
+  rerender(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} filtered />);
+  expect(screen.queryByText('No conversations yet')).not.toBeInTheDocument();
+  expect(screen.getByText(/no conversations/i)).toBeInTheDocument();
 });
 
 test('a row marks who else has the conversation open, and says in words who is writing a reply', () => {
@@ -185,6 +226,54 @@ test('with nothing open j opens the first row, and the ends of the list stay put
   expect(onSelect).toHaveBeenCalledTimes(3);
 });
 
+// Resolving the open conversation takes it out of the Open list while it stays on screen: J goes on down the queue
+// from where it was, not back to the top.
+test('after the open conversation leaves the list, j opens the row that was below it and k the one above', () => {
+  vi.setSystemTime(new Date('2026-10-15T12:00:00Z'));
+  const onSelect = vi.fn();
+  const [alpha, bravo, charlie] = rows;
+  const { rerender } = render(<ConversationList items={rows} selectedId={bravo.id} timezone="UTC" page={1} hasNextPage={false} onSelect={onSelect} />);
+  rerender(<ConversationList items={[alpha, charlie]} selectedId={bravo.id} timezone="UTC" page={1} hasNextPage={false} onSelect={onSelect} />);
+  fireEvent.keyDown(document.body, { key: 'j' });
+  expect(onSelect).toHaveBeenLastCalledWith(charlie.id);
+  onSelect.mockClear();
+  rerender(<ConversationList items={rows} selectedId={bravo.id} timezone="UTC" page={1} hasNextPage={false} onSelect={onSelect} />);
+  rerender(<ConversationList items={[alpha, charlie]} selectedId={bravo.id} timezone="UTC" page={1} hasNextPage={false} onSelect={onSelect} />);
+  fireEvent.keyDown(document.body, { key: 'k' });
+  expect(onSelect).toHaveBeenLastCalledWith(alpha.id);
+});
+
+const more = (subject: string, digit: number): Conversation => ({ ...row('2026-10-15T05:00:00Z'), id: `${digit}${digit}${digit}${digit}1111-1111-4111-8111-111111111111`, subject });
+
+// A different list (a saved view, a channel, the next page) without the open conversation starts again at its top:
+// the open conversation's old row number means nothing there.
+test('in another list without the open conversation, j opens its first row', () => {
+  vi.setSystemTime(new Date('2026-10-15T12:00:00Z'));
+  const onSelect = vi.fn();
+  const [, , charlie] = rows;
+  const other = [more('Delta', 4), more('Echo', 5), more('Foxtrot', 6)];
+  const { rerender } = render(<ConversationList items={rows} selectedId={charlie.id} timezone="UTC" page={1} hasNextPage={false} onSelect={onSelect} />);
+  rerender(<ConversationList items={other} selectedId={charlie.id} timezone="UTC" page={1} hasNextPage={false} onSelect={onSelect} />);
+  fireEvent.keyDown(document.body, { key: 'j' });
+  expect(onSelect).toHaveBeenLastCalledWith(other[0].id);
+});
+
+// A live refresh can drop the open conversation and add a new one on top in the same answer: J still opens the
+// row that was below it and K the one above, not whatever now sits at its old row number.
+test('when a refresh drops the open conversation and adds one on top, j and k open its old neighbours', () => {
+  vi.setSystemTime(new Date('2026-10-15T12:00:00Z'));
+  const onSelect = vi.fn();
+  const [alpha, bravo, charlie] = rows;
+  const delta = more('Delta', 4);
+  const fresh = more('November', 7);
+  const { rerender } = render(<ConversationList items={[alpha, bravo, charlie, delta]} selectedId={charlie.id} timezone="UTC" page={1} hasNextPage={false} onSelect={onSelect} />);
+  rerender(<ConversationList items={[fresh, alpha, bravo, delta]} selectedId={charlie.id} timezone="UTC" page={1} hasNextPage={false} onSelect={onSelect} />);
+  fireEvent.keyDown(document.body, { key: 'j' });
+  expect(onSelect).toHaveBeenLastCalledWith(delta.id);
+  fireEvent.keyDown(document.body, { key: 'k' });
+  expect(onSelect).toHaveBeenLastCalledWith(bravo.id);
+});
+
 test('ArrowDown and ArrowUp move while focus is in the list, and nowhere else', () => {
   vi.setSystemTime(new Date('2026-10-15T12:00:00Z'));
   const onSelect = vi.fn();
@@ -217,33 +306,6 @@ test('j and k are text while typing, and nothing with a modifier key held', () =
   expect(onSelect).not.toHaveBeenCalled();
 });
 
-test('a brand-new workspace with an email channel offers a test message it can send without leaving the app', async () => {
-  vi.useRealTimers();
-  let finish: () => void = () => undefined;
-  const send = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
-  render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} onTestMessage={send} />);
-  const button = within(screen.getByRole('region', { name: 'Get started' })).getByRole('button', { name: 'Send yourself a test message' });
-  fireEvent.click(button);
-  fireEvent.click(button);
-  expect(send).toHaveBeenCalledTimes(1);
-  expect(button).toBeDisabled();
-  await act(async () => finish());
-  expect(button).toBeEnabled();
-});
-
-test('a test message that fails says why under the button', async () => {
-  vi.useRealTimers();
-  const send = vi.fn().mockRejectedValue(new Error('A workspace can send itself 5 test messages an hour. Try again later.'));
-  render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} onTestMessage={send} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Send yourself a test message' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('5 test messages an hour');
-});
-
-test('without an email channel the get-started guide offers no test message', () => {
-  render(<ConversationList items={[]} timezone="UTC" page={1} hasNextPage={false} />);
-  expect(screen.queryByRole('button', { name: 'Send yourself a test message' })).not.toBeInTheDocument();
-});
-
 test('a conversation numbered in a series of its own shows its code first; one of the default series shows none', () => {
   vi.setSystemTime(new Date('2026-10-15T12:00:00Z'));
   const zalo = { ...row('2026-10-15T09:05:00Z'), id: '33333333-3333-4333-8333-333333333333', number: 142, number_series: 'chd', display_ref: 'CHD-2026-0142' };
@@ -255,19 +317,56 @@ test('a conversation numbered in a series of its own shows its code first; one o
   expect(screen.queryByText('#12')).toBeNull();
 });
 
-test('a row draws a target only when it is due soon or late, with the clock and business hours in its name; its tags then count', () => {
+test('a row names the customer, says what they wrote last and when the reply is due, and leaves tags to the details', () => {
   vi.setSystemTime(new Date('2026-11-02T05:30:00Z'));
   const clock = { state: 'running', due_at: null, warn_at: null, met_at: null, breached_at: null, due_soon: false, overdue: false, business_minutes_left: null };
-  const tags = [{ id: '44444444-4444-4444-8444-444444444444', name: 'printer' }, { id: '55555555-5555-4555-8555-555555555555', name: 'warehouse' }];
-  const late = { ...row('2026-11-02T05:00:00Z'), id: '33333333-3333-4333-8333-333333333333', subject: 'Late one', tags,
+  const tags = [{ id: '44444444-4444-4444-8444-444444444444', name: 'printer' }];
+  const late = { ...row('2026-11-02T05:00:00Z'), id: '33333333-3333-4333-8333-333333333333', contact_name: 'Hana Sato', subject: 'Refund still not on my card', tags,
+    latest_customer_message: { excerpt: 'The refund left us on 24 October…', created_at: '2026-11-02T03:50:00Z' },
     sla: { state: 'overdue', first_response: { ...clock, due_at: '2026-11-02T04:10:00Z', breached_at: '2026-11-02T04:10:00Z', overdue: true }, resolution: null } };
-  const calm = { ...row('2026-11-02T04:00:00Z'), subject: 'Calm one', tags, sla: { state: 'ok', first_response: { ...clock, due_at: '2026-11-02T09:00:00Z' }, resolution: null } };
+  const calm = { ...row('2026-11-02T04:00:00Z'), contact_name: 'Lena Fischer', subject: 'Export to CSV drops the last column', tags,
+    sla: { state: 'ok', first_response: { ...clock, due_at: '2026-11-02T11:30:00Z' }, resolution: null } };
   render(<ConversationList items={[late, calm] as unknown as Conversation[]} timezone="UTC" page={1} hasNextPage={false} />);
-  const mark = screen.getByText('Overdue');
-  expect(mark).toHaveClass('sla-mark', 'sla-late');
+  const lateRow = screen.getByRole('button', { name: /Refund still not on my card/ });
+  expect(within(lateRow).getByText('Hana Sato')).toBeInTheDocument();
+  expect(within(lateRow).getByText('The refund left us on 24 October…')).toBeInTheDocument();
+  const mark = within(lateRow).getByText('1 h 20 min late');
+  expect(mark).toHaveClass('row-due', 'row-due-late');
   expect(mark).toHaveAccessibleName('First reply overdue since 4:10 AM, counted in business hours');
-  expect(screen.getByText('2 tags')).toHaveAttribute('data-tip', 'printer, warehouse');
-  const calmRow = screen.getByRole('button', { name: /Calm one/ });
-  expect(within(calmRow).queryByText(/Due|Overdue/)).toBeNull();
-  expect(within(calmRow).getByText('printer')).toBeInTheDocument();
+  const calmRow = screen.getByRole('button', { name: /Export to CSV/ });
+  expect(within(calmRow).getByText('Due 11:30 AM')).not.toHaveClass('row-due-late');
+  expect(within(calmRow).getByText('Lena Fischer')).toBeInTheDocument();
+  expect(screen.queryByText('printer')).toBeNull();
+});
+
+// A list left open keeps counting: "1 h 20 min late" grows to "2 h 30 min late" without a reload.
+test('how late a row is grows while the list stays open', () => {
+  vi.setSystemTime(new Date('2026-11-02T05:30:00Z'));
+  const clock = { state: 'running', due_at: null, warn_at: null, met_at: null, breached_at: null, due_soon: false, overdue: false, business_minutes_left: null };
+  const late = { ...row('2026-11-02T05:00:00Z'), subject: 'Refund still not on my card',
+    sla: { state: 'overdue', first_response: { ...clock, due_at: '2026-11-02T04:10:00Z', breached_at: '2026-11-02T04:10:00Z', overdue: true }, resolution: null } };
+  render(<ConversationList items={[late] as unknown as Conversation[]} timezone="UTC" page={1} hasNextPage={false} />);
+  const lateRow = screen.getByRole('button', { name: /Refund still not on my card/ });
+  expect(within(lateRow).getByText('1 h 20 min late')).toBeInTheDocument();
+  act(() => { vi.advanceTimersByTime(70 * 60_000); });
+  expect(within(lateRow).getByText('2 h 30 min late')).toBeInTheDocument();
+});
+
+test('without a running target a row shows when the customer last wrote, never when the team last touched it', () => {
+  vi.setSystemTime(new Date('2026-11-02T12:00:00Z'));
+  const item = { ...row('2026-11-02T10:00:00Z'), latest_customer_message: { excerpt: 'Hello', created_at: '2026-11-02T08:00:00Z' } };
+  render(<ConversationList items={[item]} timezone="UTC" page={1} hasNextPage={false} />);
+  const button = screen.getByRole('button', { name: /example request/i });
+  expect(within(button).getByText('8:00 AM', { selector: '.time-short' })).toBeInTheDocument();
+  expect(button).toHaveAccessibleName(/Customer wrote Nov 2, 8:00 AM/);
+});
+
+test('the status dot says the status and an urgent priority in words; urgent and late rows are red', () => {
+  vi.setSystemTime(new Date('2026-11-02T12:00:00Z'));
+  const urgent = { ...row('2026-11-02T10:00:00Z'), id: '33333333-3333-4333-8333-333333333333', subject: 'Urgent one', priority: 'urgent' as const };
+  const pending = { ...row('2026-11-02T09:00:00Z'), subject: 'Pending one', status: 'pending' as const };
+  render(<ConversationList items={[urgent, pending]} timezone="UTC" page={1} hasNextPage={false} />);
+  const urgentDot = within(screen.getByRole('button', { name: /Urgent one/ })).getByText('Open, urgent');
+  expect(urgentDot).toHaveClass('row-dot', 'row-dot-urgent');
+  expect(within(screen.getByRole('button', { name: /Pending one/ })).getByText('Pending')).toHaveClass('row-dot', 'row-dot-pending');
 });

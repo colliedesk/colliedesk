@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -23,8 +24,11 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/cloudauth"
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/freshdesk"
+	"github.com/colliedesk/colliedesk/server/internal/hcanalytics"
+	"github.com/colliedesk/colliedesk/server/internal/health"
 	"github.com/colliedesk/colliedesk/server/internal/httpapi"
 	"github.com/colliedesk/colliedesk/server/internal/importjobs"
+	"github.com/colliedesk/colliedesk/server/internal/kbviews"
 	"github.com/colliedesk/colliedesk/server/internal/polar"
 	"github.com/colliedesk/colliedesk/server/internal/serverconfig"
 	"github.com/colliedesk/colliedesk/server/internal/store"
@@ -43,6 +47,14 @@ var githubBaseURL = ""
 
 // cursorBaseURL replaces Cursor's API with a local stand-in (cursortest); only end-to-end builds set it.
 var cursorBaseURL = ""
+
+// cursorReadEvery, when set, is how often the Autofix worker looks for due fixes and how soon a sent
+// Cursor run is read again; only end-to-end builds set it, so a journey does not wait 15 seconds a read.
+var cursorReadEvery time.Duration
+
+// viewFlushEvery, when set, is how often help center article views are written (30 seconds otherwise);
+// only end-to-end builds set it, so a journey sees a view without waiting.
+var viewFlushEvery time.Duration
 
 // microsoftBaseURL replaces Microsoft's sign-in and Graph addresses with a local stand-in; only
 // end-to-end builds set it.
@@ -99,7 +111,7 @@ func serve(ctx context.Context, pool *pgxpool.Pool, origin string, args []string
 	carry.Hot = hot
 	p := &process{pool: pool, requestPool: requestPool, db: db, origin: origin, storage: storage, carry: carry, configStore: configStore,
 		importKeys: importjobs.NewKeys(configStore.Keys()),
-		cursor:     &autofixworker.Cursor{Store: store.NewWithDB(db).WithSealKeys(configStore.Keys()), Base: cursorBaseURL}}
+		cursor:     &autofixworker.Cursor{Store: store.NewWithDB(db).WithSealKeys(configStore.Keys()), Base: cursorBaseURL, FirstReads: cursorReadEvery}}
 	p.operatorOrigin, err = operatorOrigin(origin)
 	if err != nil {
 		slog.Error("the operator console stays at APP_ORIGIN/operator/", "error", err)
@@ -107,7 +119,9 @@ func serve(ctx context.Context, pool *pgxpool.Pool, origin string, args []string
 	p.operators = auth.NewOperatorService(db, configStore.Keys(), consoleBase(origin), func() bool { return hot.Load().RequireTOTP })
 	processCtx, stopProcess := context.WithCancel(ctx)
 	defer stopProcess()
-	p.Go(processCtx, func(ctx context.Context) { sweepDaily(ctx, store.NewWithDB(db).WithObjects(storage)) })
+	p.Go(processCtx, func(ctx context.Context) {
+		sweepDaily(ctx, store.NewWithDB(db).WithObjects(storage), func() time.Duration { return hot.Load().KBSearchRetention })
+	})
 	p.Go(processCtx, func(ctx context.Context) {
 		sweepMailImageCache(ctx, store.NewWithDB(db).WithObjects(storage), func() int64 { return hot.Load().MailImageCacheBytes })
 	})
@@ -115,6 +129,18 @@ func serve(ctx context.Context, pool *pgxpool.Pool, origin string, args []string
 	p.Go(processCtx, func(ctx context.Context) {
 		store.NewWithDB(db).RunAIRetrieval(ctx, 2*time.Second, func(err error) { slog.Error("build AI retrieval", "error", err) })
 	})
+	// Knowledge gaps are grouped from a queue the database fills (docs/internals/knowledge-base.md).
+	p.Go(processCtx, func(ctx context.Context) {
+		store.NewWithDB(db).RunKBGaps(ctx, store.KBGapsEvery, func(err error) { slog.Error("group knowledge gaps", "error", err) })
+	})
+	// Help center article views are counted in memory and written every 30 seconds (docs/internals/knowledge-base.md).
+	p.views = kbviews.New(store.NewWithDB(db), kbviews.Options{})
+	p.Go(processCtx, func(ctx context.Context) {
+		p.views.Run(ctx, viewFlushEvery, func(err error) { slog.Error("write help center article views", "error", err) })
+	})
+	// Page views also go to a workspace's own GA4 or Plausible, from the server, never a script on the page.
+	p.analytics = hcanalytics.New(store.NewWithDB(db).WithSealKeys(configStore.Keys()), hcanalytics.Options{Origin: origin})
+	p.Go(processCtx, p.analytics.Run)
 	first := newGeneration(p, loaded, config, slog.Default())
 	first.Start(processCtx)
 	handler := &swapHandler{}
@@ -124,7 +150,8 @@ func serve(ctx context.Context, pool *pgxpool.Pool, origin string, args []string
 		return newGeneration(p, next, built, slog.Default()), nil
 	}, hot, handler, first, loaded, serverconfig.Process{InstanceID: newInstanceID(), Hostname: hostname, BinaryVersion: version, StartedAt: time.Now()}, slog.Default())
 	p.Go(processCtx, reload.Run)
-	server := &http.Server{Addr: *address, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	// The probes sit outside every generation and host: a reload or a help center host never hides them.
+	server := &http.Server{Addr: *address, Handler: health.Wrap(handler, db), ReadHeaderTimeout: 5 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- server.ListenAndServe() }()
 	select {
@@ -134,10 +161,10 @@ func serve(ctx context.Context, pool *pgxpool.Pool, origin string, args []string
 		}
 		return nil
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := server.Shutdown(shutdown); err != nil {
-			return fmt.Errorf("shutdown HTTP server: %w", err)
+		if err := stopServing(server.Shutdown, func(ctx context.Context) error {
+			return errors.Join(p.views.Flush(ctx), p.analytics.Flush(ctx))
+		}, 10*time.Second, 5*time.Second); err != nil {
+			return err
 		}
 		reload.Stop(stopWorkersWithin)
 		_ = configStore.Leave(context.WithoutCancel(ctx), reload.process.InstanceID)
@@ -242,8 +269,9 @@ func recheckHelpCenterDomainsDaily(ctx context.Context, api *httpapi.Server) {
 // sweepDaily runs the daily clean-up at start and then daily until ctx ends: it clears the call and
 // answer of agent requests decided more than 90 days ago (the rows stay as the record of who asked and
 // who decided), erases the reasons of AI intake decisions older than 90 days, and deletes for good the saved replies and knowledge base articles and collections that
-// have been in the trash for 30 days, and knowledge base images no article has linked for 30 days.
-func sweepDaily(ctx context.Context, data *store.Store) {
+// have been in the trash for 30 days, knowledge base images no article has linked for 30 days, and help
+// center searches older than kbSearchRetention (kb_searches.retention_days).
+func sweepDaily(ctx context.Context, data *store.Store, kbSearchRetention func() time.Duration) {
 	ticker := time.NewTicker(24 * time.Hour)
 	defer ticker.Stop()
 	for {
@@ -273,6 +301,12 @@ func sweepDaily(ctx context.Context, data *store.Store) {
 		} else if removed > 0 {
 			slog.Info("removed the files of reply drafts that were sent, stopped or ended more than 90 days ago", "count", removed)
 		}
+		if removed, err := data.SweepHelpCenterRequests(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("sweep help center requests", "error", err)
+		} else if removed > 0 {
+			slog.Info("deleted help center requests not confirmed within 7 days, with their files", "count", removed)
+		}
+		deleteOldKBSearches(ctx, data, kbSearchRetention())
 		backfillKBMedia(ctx, data)
 		select {
 		case <-ctx.Done():

@@ -28,7 +28,7 @@ type usage struct {
 // The claim is taken before sending: a failed send skips that day rather than retrying.
 // On Colliedesk Cloud the per-workspace snapshots are read in the same transaction.
 // Only aggregates leave the transaction.
-func claimUsage(ctx context.Context, db *database.DB, cloud bool) (usage, bool, error) {
+func claimUsage(ctx context.Context, db *database.DB, cloud bool, emailState emailStateFunc) (usage, bool, error) {
 	var u usage
 	claimed := false
 	err := db.Privileged(ctx, database.PrivilegeTelemetry, func(tx pgx.Tx) error {
@@ -52,18 +52,22 @@ func claimUsage(ctx context.Context, db *database.DB, cloud bool) (usage, bool, 
 		}
 		claimed = true
 		// Replies imported from another helpdesk keep their original time; only replies sent here count.
-		err = tx.QueryRow(ctx, `SELECT
-			(SELECT count(*) FROM workspaces),
-			(SELECT count(DISTINCT (workspace_id, agent_id)) FROM sessions WHERE last_seen_at >= now() - interval '30 days'),
-			(SELECT count(*) FROM messages WHERE kind = 'outgoing' AND origin IS NULL AND notice_kind IS NULL AND created_at >= now() - interval '30 days'),
-			EXISTS (SELECT 1 FROM email_channels),
-			EXISTS (SELECT 1 FROM web_form_channels f JOIN channels c ON c.workspace_id=f.workspace_id AND c.id=f.channel_id WHERE c.enabled),
-			EXISTS (SELECT 1 FROM import_items WHERE source LIKE 'freshdesk:%')`).
+		// A sandbox is test data: nothing in it is counted.
+		err = tx.QueryRow(ctx, `WITH sandboxes AS (SELECT id FROM workspaces WHERE sandbox_of IS NOT NULL) SELECT
+			(SELECT count(*) FROM workspaces WHERE sandbox_of IS NULL),
+			(SELECT count(DISTINCT (workspace_id, agent_id)) FROM sessions WHERE last_seen_at >= now() - interval '30 days'
+				AND workspace_id NOT IN (SELECT id FROM sandboxes)),
+			(SELECT count(*) FROM messages WHERE kind = 'outgoing' AND origin IS NULL AND notice_kind IS NULL AND created_at >= now() - interval '30 days'
+				AND workspace_id NOT IN (SELECT id FROM sandboxes)),
+			EXISTS (SELECT 1 FROM email_channels WHERE workspace_id NOT IN (SELECT id FROM sandboxes)),
+			EXISTS (SELECT 1 FROM web_form_channels f JOIN channels c ON c.workspace_id=f.workspace_id AND c.id=f.channel_id WHERE c.enabled
+				AND f.workspace_id NOT IN (SELECT id FROM sandboxes)),
+			EXISTS (SELECT 1 FROM import_items WHERE source LIKE 'freshdesk:%' AND workspace_id NOT IN (SELECT id FROM sandboxes))`).
 			Scan(&u.workspaces, &u.activeAgents, &u.replies, &u.emailChannel, &u.webForm, &u.freshdeskImport)
 		if err != nil || !cloud {
 			return err
 		}
-		u.snapshots, err = readSnapshots(ctx, tx, time.Now())
+		u.snapshots, err = readSnapshots(ctx, tx, time.Now(), emailState)
 		return err
 	})
 	return u, claimed, err

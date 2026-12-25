@@ -18,6 +18,9 @@ const theme = (logo: string) => ({
   body_font: 'humanist-sans', heading_font: 'transitional-serif', custom_css: null,
 });
 
+// The serif heading font, which the help center serves beside its sheet: a policy without font-src refuses it.
+const headingFont = /\/_\/noto-serif-600-[0-9a-f]{12}\.woff2$/;
+
 // noViolations runs axe on every public page in each color scheme, and expects none.
 async function noViolations(page: Page, base: string, label: string, colorSchemes: readonly ('light' | 'dark')[]) {
   for (const colorScheme of colorSchemes) {
@@ -122,7 +125,9 @@ test('help center branding: custom CSS shows on the public page under its own po
   expect((await page.request.put(themePath, { headers, data: { custom_css: '.masthead{border-bottom:6px solid #8b0000}' } })).status()).toBe(200);
   const blocked: string[] = [];
   page.on('console', (message) => { if (/Content Security Policy/i.test(message.text())) blocked.push(message.text()); });
+  const font = page.waitForResponse(headingFont);
   await page.goto(base);
+  expect((await font).status(), 'the heading font under the page policy').toBe(200);
   const masthead = page.getByRole('banner');
   await expect(masthead).toHaveCSS('border-bottom-width', '6px');
   await expect(masthead).toHaveCSS('border-bottom-color', 'rgb(139, 0, 0)');
@@ -210,11 +215,12 @@ function counted(page: Page) {
 
 test('help center branding: from Settings to a branded public page takes at most 6 clicks and 2 typed inputs, with a live preview that runs nothing', async ({ page, context }) => {
   const { slug } = await helpCenter(page, 'time-to-branded');
+  const previewFont = page.waitForResponse(headingFont);
   const person = counted(page);
   const started = Date.now();
 
   // The help center's settings are the knowledge base's Settings tab (#528).
-  await person.click(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Knowledge' }));
+  await person.click(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Knowledge base' }));
   await person.click(page.getByRole('navigation', { name: 'Knowledge base sections' }).getByRole('link', { name: 'Settings' }));
   const brand = page.getByRole('region', { name: 'Brand' });
   await person.upload(brand.getByRole('button', { name: 'Upload logo' }), { name: 'acme-logo.png', mimeType: 'image/png', buffer: logoPNG });
@@ -232,6 +238,7 @@ test('help center branding: from Settings to a branded public page takes at most
   // center's sheet from its hashed address and the brand from the inline block.
   await expect(inside.getByRole('banner').getByRole('img', { name: 'Acme help' })).toHaveJSProperty('naturalWidth', 4);
   await expect(inside.getByRole('button', { name: 'Search', exact: true })).toHaveCSS('background-color', 'rgb(11, 92, 173)');
+  expect((await previewFont).status(), 'the heading font under the preview policy').toBe(200);
   // Not a step to the branded page, so not counted: a link in the preview leaves the page where it is,
   // clicked or opened from the keyboard. A navigation would be a framenavigated event away from
   // about:srcdoc; the race gives it 1.5 s after both attempts and expects none.
@@ -252,7 +259,8 @@ test('help center branding: from Settings to a branded public page takes at most
   await person.click(brand.getByRole('button', { name: 'Save brand' }));
   await expect(brand.getByText('Saved. Live on the next page load.')).toBeVisible();
   const opened = context.waitForEvent('page');
-  await person.click(page.getByRole('link', { name: `${servers.main}/help/${slug}` }));
+  // The Help centers list above repeats the address; the step is the link on the help center's own card.
+  await person.click(page.getByRole('region', { name: 'Help center', exact: true }).getByRole('link', { name: `${servers.main}/help/${slug}` }));
   const site = await opened;
   const masthead = site.getByRole('banner');
   await expect(masthead.getByRole('img', { name: 'Acme help' })).toHaveJSProperty('naturalWidth', 4);

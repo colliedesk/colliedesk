@@ -75,6 +75,14 @@ func TestHelpCenterHeadingFontDrawsEveryVietnameseLetter(t *testing.T) {
 		}
 	}
 
+	// Another help center of the workspace, below its handle, serves the same fonts beside its own sheet.
+	createHelpCenter(t, api, admin, "Hardware", "hardware")
+	for _, found := range fonts {
+		if response := visit(site, base+"/hardware/_/"+found[1], "192.0.2.70"); response.Code != http.StatusOK || response.Header().Get("Content-Type") != "font/woff2" {
+			t.Errorf("%s of another help center status=%d type=%q", found[1], response.Code, response.Header().Get("Content-Type"))
+		}
+	}
+
 	// A theme that picks a serif heading keeps the served font first.
 	kbCall(t, api, http.MethodPut, themePath, map[string]any{"custom_css": "", "heading_font": "transitional-serif"}, admin, http.StatusOK, nil)
 	brand := visit(site, brandSheet(t, visit(site, base, "192.0.2.70")), "192.0.2.70").Body.String()

@@ -80,11 +80,11 @@ test('freshdesk import: reconcile OK with exact counts, tickets searchable with 
     expect(all.items).toHaveLength(1); // 300 imported + 1 pre-import = 301 = 3 full pages + 1
 
     // In the inbox: search finds the ticket, the row shows the original date with its year.
-    await page.reload();
-    await page.getByRole('searchbox', { name: 'Search conversations' }).fill(fixture.searchableWord);
+    await page.goto(`${baseURL}/?search=${encodeURIComponent(fixture.searchableWord)}&status=all`);
     const row = page.getByRole('button', { name: /Fixture ticket 42: parcel stuck in Rotterdam/ });
     await expect(row).toHaveCount(1);
-    await expect(row.locator('time')).toHaveAttribute('dateTime', '2024-01-02T18:30:00Z');
+    // The row's time is the customer's follow-up (18:10), not the agent's answer after it (18:20) or the last change.
+    await expect(row.locator('time')).toHaveAttribute('dateTime', '2024-01-02T18:10:00Z');
     await expect(row.locator('time')).toContainText('2024');
     await row.click();
     // Imported HTML is shown formatted, inside the locked frame.
@@ -269,7 +269,7 @@ test('freshdesk import: the knowledge base keeps its timestamps, drafts stay dra
 
     const undo = colliedesk(['import', 'undo', '--workspace', workspace.slug]);
     expect(undo.status, undo.stderr).toBe(0);
-    expect(undo.stdout).toContain('Knowledge base: 3 articles, 2 collections, 1 images.');
+    expect(undo.stdout).toContain('Knowledge base: 3 articles, 2 collections, 1 images, 0 files.');
     expect((await (await page.request.get(`${baseURL}/api/v1/kb/articles`)).json() as { items: unknown[] }).items).toEqual([]);
   } finally {
     await fake.stop();

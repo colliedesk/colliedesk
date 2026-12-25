@@ -2,11 +2,16 @@ name: colliedesk
 
 services:
   postgres:
-    image: postgres:17-bookworm
-    # Every test builds its own schema with all migrations; the default lock table (64 per
-    # connection) runs out once many of them run at once ("out of shared memory", 53200).
-    command: ["postgres", "-c", "max_locks_per_transaction=256"]
+    # The minor version Colliedesk Cloud runs, as in CI (.github/scripts/ci-services.sh).
+    image: postgres:19.0-bookworm
+    # Every test builds its own schema with all migrations; the default lock table runs out once
+    # many of them run at once ("out of shared memory", 53200). 512 on 19 holds what 256 held on 17.
+    command: ["postgres", "-c", "max_locks_per_transaction=512"]
     environment:
+      # Kept where PostgreSQL 17 had it (the image's default moved to /var/lib/postgresql/19/docker),
+      # so a volume from 17 stops the database with "incompatible with server" instead of a new,
+      # empty cluster starting beside it (docs/self-host/upgrade.md#from-a-clone).
+      PGDATA: /var/lib/postgresql/data
       POSTGRES_DB: colliedesk
       POSTGRES_USER: colliedesk
       POSTGRES_PASSWORD: colliedesk
@@ -73,6 +78,31 @@ services:
       migrate:
         condition: service_completed_successfully
     command: ["serve"]
+
+  # The database the Go and end-to-end tests use (make test, make e2e):
+  # docker compose --profile test up -d test-postgres mailpit
+  # Its data lives in memory and commits skip fsync: every test clones and drops a database, and
+  # those fsyncs kept a shared machine's disk busy. Restarting it empties it. `postgres` above keeps
+  # the defaults, because a server started from a clone stores its data there.
+  test-postgres:
+    image: postgres:19.0-bookworm
+    profiles: ["test"]
+    command: ["postgres", "-c", "max_locks_per_transaction=512",
+              "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    environment:
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_DB: colliedesk_test
+      POSTGRES_USER: colliedesk
+      POSTGRES_PASSWORD: colliedesk
+    tmpfs:
+      - /var/lib/postgresql/data:size=4g
+    ports:
+      - "127.0.0.1:${TEST_POSTGRES_HOST_PORT:-55442}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U colliedesk -d colliedesk_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
 
   # SMTP sink for the end-to-end tests (make e2e): docker compose --profile test up -d mailpit
   mailpit:

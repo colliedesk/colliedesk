@@ -20,13 +20,17 @@ func (a *API) listMessages(response http.ResponseWriter, request *http.Request) 
 	}
 	var items []domain.Message
 	var err error
+	body := map[string]any{}
 	if request.URL.Query().Has("idempotency_key") {
 		items, err = a.messagesSentUnderKey(response, request, conversationID)
 		if errors.Is(err, errAnswered) {
 			return
 		}
 	} else {
-		items, err = a.store.ListMessages(request.Context(), identity.Workspace.ID, conversationID)
+		var timeline store.Timeline
+		timeline, err = a.store.ListTimeline(request.Context(), identity.Workspace.ID, conversationID)
+		items = timeline.Messages
+		body["arrival_rules"], body["time_rules"] = timeline.ArrivalRules, timeline.TimeRules
 	}
 	if err != nil {
 		writeStoreError(response, err)
@@ -38,7 +42,8 @@ func (a *API) listMessages(response http.ResponseWriter, request *http.Request) 
 			items[i].BodyHTML = a.presentMessageHTML(identity.Workspace.ID, items[i].BodyHTML)
 		}
 	}
-	writeJSON(response, http.StatusOK, map[string]any{"items": items})
+	body["items"] = items
+	writeJSON(response, http.StatusOK, body)
 }
 
 // messagesSentUnderKey answers the message a send with the idempotency_key query stored in the
@@ -74,6 +79,8 @@ func (a *API) createMessage(response http.ResponseWriter, request *http.Request)
 		AIDraftID string `json:"ai_draft_id"`
 		// AIDraftFileIDs are the files of that draft the reply carries; left out, all of them.
 		AIDraftFileIDs *[]string `json:"ai_draft_file_ids"`
+		// Mentions are the teammates a note asks.
+		Mentions []string `json:"mentions"`
 	}
 	if err := decodeJSON(request, &input); err != nil || (input.Kind != "outgoing" && input.Kind != "note") || strings.TrimSpace(input.Body) == "" ||
 		(input.SeenReplyNumber != nil && *input.SeenReplyNumber < 0) {
@@ -108,6 +115,10 @@ func (a *API) createMessage(response http.ResponseWriter, request *http.Request)
 		return
 	}
 	actor.AIDraftID, actor.AIDraftFileIDs = input.AIDraftID, input.AIDraftFileIDs
+	if !checkMentions(response, input.Kind, input.Mentions) {
+		return
+	}
+	actor.Mentions = input.Mentions
 	// A conversation of another workspace is refused before anything about the Cc list is said.
 	if _, err := a.store.GetConversation(request.Context(), identity.Workspace.ID, request.PathValue("id")); err != nil {
 		writeStoreError(response, err)
@@ -119,7 +130,7 @@ func (a *API) createMessage(response http.ResponseWriter, request *http.Request)
 		return
 	}
 	item, replayed, err := a.store.CreateReplyOnce(request.Context(), identity.Workspace.ID, request.PathValue("id"), key, actor, input.Kind, input.Body, cc, input.SeenReplyNumber)
-	if a.writeReplyConflict(response, identity, err) || writeKeyReused(response, err) {
+	if a.writeReplyConflict(response, identity, err) || writeKeyReused(response, err) || writeMentionRefused(response, err) {
 		return
 	}
 	if err != nil {

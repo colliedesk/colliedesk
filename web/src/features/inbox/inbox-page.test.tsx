@@ -6,7 +6,7 @@ import { InboxPage } from './inbox-page';
 import { markdownPart } from './markdown-body';
 import { presenceViewPart } from './presence-part';
 
-const conversation = { latest_reply_number: 0,
+const conversation = { latest_reply_number: 0, help_center: null,
   id: '11111111-1111-4111-8111-111111111111',
   contact_id: '22222222-2222-4222-8222-222222222222',
   contact_name: 'Mai Linh',
@@ -36,8 +36,12 @@ beforeAll(async () => {
 test('shows the dense inbox filters and three-pane conversation workspace', async () => {
   render(<InboxPage />);
   const filters = screen.getByRole('search', { name: /inbox/i });
-  expect(screen.getByRole('searchbox', { name: /search conversations/i })).toBeInTheDocument();
-  expect(within(filters).getByRole('radiogroup', { name: 'Status' })).toBeInTheDocument();
+  // At rest the list header is the place (every channel) with Search and Filter, then the status and the order; the
+  // search field opens from Search.
+  expect(within(filters).queryByRole('searchbox')).not.toBeInTheDocument();
+  expect(within(filters).getByRole('heading', { level: 2, name: 'All channels' })).toBeInTheDocument();
+  expect(within(filters).getByRole('button', { name: 'Status: Open' })).toBeInTheDocument();
+  expect(within(filters).getByRole('combobox', { name: 'Sort' })).toBeInTheDocument();
   fireEvent.click(within(filters).getByText('Filter'));
   await screen.findByRole('checkbox', { name: 'Urgent' });
   const menu = within(filters).getByRole('group', { name: 'Filter' });
@@ -49,6 +53,12 @@ test('shows the dense inbox filters and three-pane conversation workspace', asyn
   }
   expect(within(filters).getByRole('combobox', { name: 'Sort' })).toBeInTheDocument();
   expect(screen.getByRole('region', { name: /conversation list/i })).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: /timeline/i })).toBeInTheDocument();
+});
+
+// The details and the reply box belong to the conversation that is open.
+test('an open conversation shows its details and its reply box beside the thread', () => {
+  render(<InboxPage selected={conversation} conversations={[conversation]} />);
   expect(screen.getByRole('region', { name: /timeline/i })).toBeInTheDocument();
   expect(screen.getByRole('complementary', { name: /conversation details/i })).toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: /message body/i })).toBeInTheDocument();
@@ -126,11 +136,11 @@ test('tells the agent when replies will not be emailed', () => {
   expect(screen.queryByRole('button', { name: 'Open Settings' })).not.toBeInTheDocument();
 });
 
-test('the notice keeps its words in a line of their own beside Open Settings, so a phone can show it on one line with the link', () => {
+test('the notice keeps its words in a line of their own beside Open Settings, so a phone can wrap them beside the link', () => {
   render(<InboxPage selected={conversation} conversations={[conversation]} outboundNotice="Outgoing email is not configured on this server." canManageChannels />);
   const words = screen.getByText('Outgoing email is not configured on this server.');
   expect(words).toHaveClass('composer-notice-text');
-  // Cut short on a phone, the whole sentence is still its title (and what a screen reader reads).
+  // The whole sentence is also its title (and what a screen reader reads).
   expect(words).toHaveAttribute('title', 'Outgoing email is not configured on this server.');
   expect(within(screen.getByRole('status')).getByRole('link', { name: 'Open Settings' })).toBeInTheDocument();
 });
@@ -212,17 +222,6 @@ test('shows imported HTML by default, only inside a sandboxed frame that runs no
   expect(screen.getByText('Forwarding the logs')).toBeInTheDocument();
 });
 
-test('lists time entries with the total time logged', () => {
-  render(<InboxPage selected={conversation} conversations={[conversation]} timeline={[]} timeEntries={[
-    { id: '88888888-8888-4888-8888-888888888888', conversation_id: conversation.id, agent_id: null, agent_name: 'Alice Agent', minutes: 90, note: 'Call', billable: true, executed_at: '2025-01-16T02:00:00Z' },
-    { id: '99999999-9999-4999-8999-999999999999', conversation_id: conversation.id, agent_id: null, agent_name: 'Bob Former', minutes: 15, note: '', billable: false, executed_at: '2025-01-16T07:00:00Z' },
-  ]} />);
-  const section = screen.getByRole('region', { name: /time logged/i });
-  expect(within(section).getByText('Total 1 h 45 min')).toBeInTheDocument();
-  expect(within(section).getByText(/Alice Agent/)).toBeInTheDocument();
-  expect(within(section).getByText('Billable')).toBeInTheDocument();
-});
-
 test('shows where an imported conversation came from', () => {
   const origin = { system: 'freshdesk', external_id: '41', type: 'Problem', source: 'email', due_at: '2025-01-18T23:30:00Z', first_response_due_at: null, cc: [], forwarded_to: [] };
   render(<InboxPage selected={{ ...conversation, origin }} conversations={[conversation]} />);
@@ -231,11 +230,10 @@ test('shows where an imported conversation came from', () => {
   expect(within(details).getByText('Type: Problem')).toBeInTheDocument();
 });
 
-test('an empty new workspace explains itself and shows the guide it is given', () => {
-  render(<InboxPage conversations={[]} canManage guide={<section aria-label="Finish setting up">steps</section>} />);
-  const start = screen.getByRole('region', { name: /get started/i });
-  expect(start).toHaveTextContent('No conversations yet');
-  expect(screen.getByRole('region', { name: 'Finish setting up' })).toBeInTheDocument();
+// The centre pane's next step is in inbox-page-start.test.tsx (#267), which gives the pane the session it reads.
+test('an empty new workspace explains itself: the list says it has no conversations yet', () => {
+  render(<InboxPage conversations={[]} canManage />);
+  expect(within(screen.getByRole('region', { name: 'Conversation list' })).getByText('No conversations yet')).toBeInTheDocument();
 });
 
 test('an empty filtered list says no conversation matches', () => {
@@ -248,17 +246,60 @@ test('an empty filtered list offers a way out that clears every filter back to t
   const onQuery = vi.fn();
   // The inbox follows the filters in the address; this stands in for it.
   function Routed() {
-    const [query, setQuery] = useState<InboxQuery>({});
-    return <InboxPage conversations={[]} filtered query={query} onQuery={(next) => { setQuery(next); onQuery(next); }} />;
+    const [query, setQuery] = useState<InboxQuery>({ priority: 'urgent' });
+    return <InboxPage conversations={[]} filtered query={query} searchSignal={1} onQuery={(next) => { setQuery(next); onQuery(next); }} />;
   }
   render(<Routed />);
   fireEvent.change(screen.getByRole('searchbox', { name: /search conversations/i }), { target: { value: 'refund' } });
-  fireEvent.click(screen.getByRole('radio', { name: 'Pending' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Status: Open' }));
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Pending' }));
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
   expect(onQuery).toHaveBeenLastCalledWith({});
   expect(screen.getByRole('searchbox', { name: /search conversations/i })).toHaveValue('');
-  expect(screen.getByRole('radio', { name: 'Open' })).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Status: Open' })).toBeInTheDocument();
   expect(screen.getByRole('searchbox', { name: /search conversations/i })).toHaveFocus();
+});
+
+const zaloChannel = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+test('Clear filters on an empty channel list keeps the channel: it is the place, not a filter', () => {
+  const onQuery = vi.fn();
+  render(<InboxPage conversations={[]} filtered query={{ channel_id: zaloChannel, priority: 'urgent', status: 'pending' }} onQuery={onQuery} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(onQuery).toHaveBeenLastCalledWith({ channel_id: zaloChannel });
+});
+
+// Nothing was filtered there, so the list says what is empty in its place, never that filters match nothing.
+test('an empty list narrowed only by its place and its status says so for that place and status, and offers no Clear filters', () => {
+  const said: Array<[Record<string, string>, string]> = [
+    [{ channel_id: zaloChannel }, 'No open conversations in Zalo OA.'],
+    [{ channel_id: zaloChannel, status: 'pending' }, 'No pending conversations in Zalo OA.'],
+    [{ status: 'pending' }, 'No pending conversations.'],
+    [{ status: 'all', sort: 'priority' }, 'No conversations.'],
+  ];
+  for (const [query, text] of said) {
+    const { unmount } = render(<InboxPage conversations={[]} filtered query={query} onQuery={vi.fn()} channels={[{ id: zaloChannel, name: 'Zalo OA' }]} />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText('No conversations match these filters.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+    unmount();
+  }
+});
+
+// A saved view or a channel is only part of the Open queue: open conversations may wait outside it, so an empty one
+// says it is empty there and never that every customer has an answer.
+test('an empty Open list in a saved view or a channel never says every customer has an answer', () => {
+  const mineOpen = { id: 'abababab-abab-4bab-8bab-abababababab', name: 'Mine, open', filters: { status: ['open' as const], assignee: ['me'] } };
+  const said: Array<[Record<string, string>, string]> = [
+    [{ assignee: 'me' }, 'No open conversations in Mine, open.'],
+    [{ channel_id: zaloChannel }, 'No open conversations in Zalo OA.'],
+  ];
+  for (const [query, text] of said) {
+    const { unmount } = render(<InboxPage conversations={[]} filtered query={query} onQuery={vi.fn()} channels={[{ id: zaloChannel, name: 'Zalo OA' }]} savedViews={[mineOpen]} />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/Every customer has an answer/)).not.toBeInTheDocument();
+    unmount();
+  }
 });
 
 test('a list that failed to load says so and offers a retry, never "Get started"', () => {
@@ -271,22 +312,55 @@ test('a list that failed to load says so and offers a retry, never "Get started"
   expect(onRetry).toHaveBeenCalled();
 });
 
-test('the list of a results number that was refreshed says so and leads back to Results', () => {
+// Paper I5-a: with nothing open the thread pane says so in one line; a reply box and details would belong to no one.
+function expectNothingOpen() {
+  expect(screen.queryByRole('textbox', { name: /message body/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Send reply' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('complementary', { name: /conversation details/i })).not.toBeInTheDocument();
+}
+
+test('an empty inbox shows no reply box and no details, only that there is nothing to open', () => {
+  render(<InboxPage conversations={[]} outboundNotice="Replies are not emailed yet." sendsFrom="Sends from support@acme.com" />);
+  expectNothingOpen();
+  expect(within(screen.getByRole('region', { name: /timeline/i })).getByText('Nothing to open here.')).toBeInTheDocument();
+  expect(screen.queryByText('Select a conversation to read its timeline.')).not.toBeInTheDocument();
+  // The notices about replies belong to the reply box, which is not there.
+  expect(screen.queryByText('Replies are not emailed yet.')).not.toBeInTheDocument();
+  expect(screen.queryByText('Sends from support@acme.com')).not.toBeInTheDocument();
+});
+
+test('while the list loads, after it failed, or while a linked conversation loads, nothing is open', () => {
+  const { rerender } = render(<InboxPage conversations={[]} loading />);
+  expectNothingOpen();
+  expect(screen.queryByText('Nothing to open here.')).not.toBeInTheDocument();
+  rerender(<InboxPage conversations={[]} failed />);
+  expectNothingOpen();
+  expect(screen.queryByText('Nothing to open here.')).not.toBeInTheDocument();
+  rerender(<InboxPage conversations={[conversation]} threadOpen onBack={() => {}} timelineLoading />);
+  expectNothingOpen();
+  rerender(<InboxPage conversations={[conversation]} conversationFailed onRetryConversation={() => {}} />);
+  expectNothingOpen();
+  expect(screen.getByRole('alert')).toHaveTextContent('This conversation could not be loaded.');
+});
+
+test('Mentions with no conversation open shows no reply box and no details', () => {
+  render(<InboxPage otherList={{ label: 'Mentions', content: <p>No mentions</p> }} />);
+  expectNothingOpen();
+  expect(screen.getByRole('region', { name: 'Mentions' })).toBeInTheDocument();
+  // A mention opens its conversation beside the list.
+  expect(within(screen.getByRole('region', { name: /timeline/i })).getByText('Select a conversation to read its timeline.')).toBeInTheDocument();
+});
+
+test('the list of a results number that was refreshed says so and leads back to Results', async () => {
   const onQuery = vi.fn();
   render(<InboxPage conversations={[]} failed="results_refreshed" query={{ status: 'all', result: '11111111-1111-4111-8111-111111111111:30d.first_response' }} onQuery={onQuery} filtered />);
-  expect(screen.getByRole('alert')).toHaveTextContent('These numbers were refreshed. Open Results again.');
-  expect(screen.getByRole('link', { name: 'Open Results' })).toHaveAttribute('href', '/results');
+  expect(screen.getByRole('alert')).toHaveTextContent('These numbers were refreshed. Open Reports again.');
+  // Why they were refreshed is the tip of the alert, not a paragraph under it.
+  expect(await screen.findByRole('button', { name: 'About refreshed numbers' })).toHaveAccessibleDescription(/Reports works its numbers out again every hour or so/);
+  expect(screen.getByRole('link', { name: 'Open Reports' })).toHaveAttribute('href', '/results');
   expect(screen.queryByText('Conversations could not be loaded.')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }));
   expect(onQuery).toHaveBeenCalled();
-});
-
-test('the guide floats outside the conversation list, so it never pushes the rows down', () => {
-  render(<InboxPage conversations={[conversation]} guide={<section aria-label="Finish setting up">steps</section>} />);
-  const list = screen.getByRole('region', { name: 'Conversation list' });
-  expect(screen.getByRole('region', { name: 'Finish setting up' })).toBeInTheDocument();
-  expect(within(list).queryByRole('region', { name: 'Finish setting up' })).not.toBeInTheDocument();
-  expect(within(list).getByRole('button', { name: /example/i })).toBeInTheDocument();
 });
 
 test('details drawer takes focus when opened and returns it on Escape', () => {
@@ -301,17 +375,21 @@ test('details drawer takes focus when opened and returns it on Escape', () => {
   expect(toggle).toHaveFocus();
 });
 
-test('groups the list under Today and Earlier headings, only for groups that have rows', () => {
+test('Latest activity groups the list under Today and Earlier headings, only for groups that have rows; Due first does not', () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-10-14T15:00:00Z'));
   try {
     const older = { ...conversation, id: '44444444-4444-4444-8444-444444444444', subject: 'Older request', updated_at: '2026-10-10T09:00:00Z' };
-    const { rerender } = render(<InboxPage conversations={[conversation, older]} />);
+    const latest = { sort: 'updated_desc' };
+    const { rerender } = render(<InboxPage conversations={[conversation, older]} query={latest} />);
     const list = screen.getByRole('region', { name: /conversation list/i });
-    const headings = within(list).getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    // The day groups sit under the list's title (level 2).
+    const headings = within(list).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
     expect(headings).toEqual(['Today', 'Earlier']);
-    rerender(<InboxPage conversations={[conversation]} />);
+    rerender(<InboxPage conversations={[conversation]} query={latest} />);
     expect(screen.queryByRole('heading', { name: 'Earlier' })).not.toBeInTheDocument();
+    rerender(<InboxPage conversations={[conversation, older]} />);
+    expect(within(list).queryByRole('heading', { name: 'Today' })).not.toBeInTheDocument();
   } finally {
     vi.useRealTimers();
   }
@@ -447,9 +525,9 @@ const mailbox = (change: { mail_through_mailbox?: boolean; answers_before_forwar
     domain_verified_at: null, dns_record_name: '_colliedesk.acme.com', dns_record_value: 'colliedesk-verification=abc', dns_records: [], dns_records_expired_at: null,
     created_at: '2026-10-14T08:00:00Z', updated_at: '2026-10-14T09:00:00Z',
   },
-  inbound_url: 'https://desk.example.com/api/v1/channels/email/inbound', from_policy: 'verified' as const, sending_from: null, hosted_address: change.hosted_address ?? 'support@acme.colliedesk.test',
+  inbound_url: 'https://desk.example.com/api/v1/channels/email/inbound', from_policy: 'verified' as const, sending_from: null, hosted_address: change.hosted_address ?? 'support@acme.colliedesk.test', kb_address: null, kb_address_drops: null,
   domain_verification: 'txt' as const, sending_pause: null, smtp: { configured: true, host: 'smtp.example.net', port: 587, starttls: true, authenticated: true },
-  gmail: { available: true, missing_settings: [], off_reason: null, redirect_uri: 'https://desk.example.com/gmail', connection: null },
+  gmail: { available: true, missing_settings: [], off_reason: null, redirect_uri: 'https://desk.example.com/gmail', connection: null, reads_inbox: false, inbox: null },
   microsoft: { available: true, missing_settings: [], off_reason: null, redirect_uri: 'https://desk.example.com/ms', admin_consent_redirect_uri: 'https://desk.example.com/ms-admin',
     admin_consent_url: null, large_attachment_bytes: 3145728, server_credentials_refused: false, connection: null },
   mail_through_mailbox: change.mail_through_mailbox ?? false, answers_before_forwarding: change.answers_before_forwarding ?? 'colliedesk',
@@ -541,4 +619,20 @@ test('Open Settings beside the outbound notice follows the permission to change 
   expect(screen.queryByRole('link', { name: 'Open Settings' })).not.toBeInTheDocument();
   rerender(<InboxPage canManageChannels selected={conversation} conversations={[conversation]} outboundNotice="Replies are not sent yet." />);
   expect(screen.getByRole('link', { name: 'Open Settings' })).toBeInTheDocument();
+});
+
+test('the list header leaves the page title and New conversation to the app frame, and keeps the heading for screen readers', () => {
+  render(<InboxPage conversations={[conversation]} />);
+  const heading = screen.getByRole('heading', { level: 1, name: 'Inbox' });
+  // The top bar shows the title and the sidebar starts a conversation, so the list starts with its tabs.
+  expect(heading.closest('.sr-only')).not.toBeNull();
+  expect(screen.queryByRole('button', { name: 'New conversation' })).not.toBeInTheDocument();
+});
+
+test('Search in the sidebar puts the focus in the inbox search box', () => {
+  const { rerender } = render(<InboxPage conversations={[conversation]} searchSignal={0} />);
+  // At rest there is no search box; the sidebar's Search opens it with the focus in it.
+  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+  rerender(<InboxPage conversations={[conversation]} searchSignal={1} />);
+  expect(screen.getByRole('searchbox', { name: 'Search conversations' })).toHaveFocus();
 });

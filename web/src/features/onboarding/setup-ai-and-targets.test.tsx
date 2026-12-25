@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { noAnswers, setupProgress, setupStep } from '../../test-setup-progress';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { routeTree } from '../../app';
 import { createQueryClient } from '../../query-client';
@@ -37,8 +38,9 @@ const defaultHours: Hours = { kept: false, day_minutes: 540, hours: week('09:00'
 function progress(states: Partial<Record<Key, string>> = {}, suggestion: Suggestion | null = { preset: 'same_day', basis: 'no_history', median_first_reply_minutes: null },
   hours: Hours = defaultHours, presetList: typeof presets = presets) {
   const state: Record<Key, string> = { email: 'working', import: 'done', ai_drafts: 'none', reply_targets: 'none', invite: 'alone', first_reply: 'none', ...states };
-  return { steps: keys.map((key) => ({ key, name: key, state: state[key], detail: null })), complete: false, recommended: null,
-    reply_target_presets: presetList, reply_target_hours: hours, reply_target_suggestion: suggestion };
+  return setupProgress(state, { keys: [...keys], plan: keys.filter((key) => key !== 'ai_drafts' && key !== 'reply_targets'),
+    answers: { ...noAnswers, current_tool: 'freshdesk' }, reply_target_presets: presetList as SetupProgress['reply_target_presets'],
+    reply_target_hours: hours as SetupProgress['reply_target_hours'], reply_target_suggestion: suggestion as SetupProgress['reply_target_suggestion'] });
 }
 
 const json = (status: number, body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status }));
@@ -62,7 +64,7 @@ function aiSettings(world: AIWorld) {
     slots: ['triage', 'draft', 'chat', 'intake'].map((name) => slot(name, name === 'draft' ? world.draft : {})), channels: [], source_consents: [], events: [], provider_limit: 5, can_store_keys: true,
     allow_private_base_urls: false,
     automatic: { per_day: 500, per_minute: 20, used_today: 0, paused_until: null, draft_per_day: 40, drafts_today: 0, drafts_paused_until: null, drafts_reserved_until: null,
-      intake_per_day: 100, intake_today: 0, intake_paused_until: null },
+      intake_per_day: 100, intake_today: 0, intake_paused_until: null, lookup_per_day: 200, lookups_today: 0 },
     allowance: server ? { limit_micro_usd: 10_000_000, used_micro_usd: 0, resets_at: '2026-12-01T00:00:00Z', drafts_left: null } : null,
     auto_draft_estimate: { customer_messages: 120, draft_cost_micro_usd: 50_000 }, auto_triage: { applied: 0, undone: 0 } };
 }
@@ -77,7 +79,7 @@ function serve(world: { setup: ReturnType<typeof progress>; server?: boolean; zo
     const method = init?.method ?? 'GET';
     if (method !== 'GET') sent.push({ path, body: JSON.parse(String(init?.body ?? 'null')) });
     if (path === '/api/v1/auth/me') return json(200, {
-      agent: { id: '11111111-1111-4111-8111-111111111111', email: 'ana@northwind.example', display_name: '', roles: rolesOf('admin'), timezone_override: null },
+      agent: { id: '11111111-1111-4111-8111-111111111111', email: 'ana@northwind.example', display_name: '', roles: rolesOf('admin'), timezone_override: null, public_name: null },
       workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'northwind', name: 'Northwind Help', timezone: world.zone ?? 'Europe/Berlin' },
       timezone: world.zone ?? 'Europe/Berlin', token: null, permissions: world.permissions ?? permissionsOf('admin'), plan: null,
     });
@@ -86,17 +88,17 @@ function serve(world: { setup: ReturnType<typeof progress>; server?: boolean; zo
     if (path === '/api/v1/ai') return world.aiDown ? json(503, { error: { code: 'unavailable', message: 'The AI settings are briefly unavailable.' } })
       : json(200, aiSettings({ server: world.server, ...world.ai }));
     if (path === '/api/v1/ai/slots/draft' && method === 'PUT') {
-      world.setup = { ...world.setup, steps: world.setup.steps.map((step) => (step.key === 'ai_drafts' ? { ...step, state: 'on' } : step)) };
+      world.setup = { ...world.setup, steps: world.setup.steps.map((step) => (step.key === 'ai_drafts' ? setupStep('ai_drafts', 'on') : step)) };
       return json(200, slot('draft', { source: 'server', enabled: true, default_level: 'suggest', active: true }));
     }
     if (path === '/api/v1/response-targets' && method === 'PUT') {
       const refused = world.targets?.();
       if (refused) return refused;
-      world.setup = { ...world.setup, steps: world.setup.steps.map((step) => (step.key === 'reply_targets' ? { ...step, state: 'on' } : step)) };
+      world.setup = { ...world.setup, steps: world.setup.steps.map((step) => (step.key === 'reply_targets' ? setupStep('reply_targets', 'on') : step)) };
       return json(200, { ...targetsDoc, ...(init?.body ? JSON.parse(String(init.body)) as object : {}), enabled_at: '2026-11-11T08:00:00Z', updated_at: '2026-11-11T08:00:00Z' });
     }
     if (path === '/api/v1/response-targets') return json(200, world.doc?.() ?? targetsDoc);
-    if (path === '/api/v1/auth/invites') return json(200, { items: [] });
+    if (path === '/api/v1/auth/invites') return json(200, { items: [], can_email: true, seats_left: null });
     if (path === '/api/v1/roles') return json(200, { items: [] });
     return json(404, { error: { code: 'not_found', message: 'no' } });
   });
@@ -115,7 +117,7 @@ test('the AI drafts step shows an example, how it works, what is sent and what i
   const sent = serve({ setup: progress() });
   open('/setup/ai_drafts');
   expect(await title('Let AI draft your replies')).toBeInTheDocument();
-  expect(screen.getByRole('progressbar', { name: 'Setup progress' })).toHaveTextContent('Step 3 of 6 · AI drafts');
+  expect(screen.getByRole('progressbar', { name: 'Setup progress' })).toHaveTextContent('Step 5 of 6 · AI drafts');
   // The example's buttons are not buttons: nothing on the example can be pressed.
   const example = screen.getByRole('figure', { name: 'Example: what your team sees in Today' });
   expect(example).toHaveTextContent('Example. In Today these buttons open the reply.');
@@ -123,7 +125,7 @@ test('the AI drafts step shows an example, how it works, what is sent and what i
   expect(screen.getByRole('list', { name: 'How AI drafts work' })).toHaveTextContent('You decide');
   expect(await screen.findByText(/about 100 automatic drafts this month, at most 40 a day/)).toBeInTheDocument();
   expect(screen.getByText(/go to Colliedesk AI, which runs Anthropic's Claude models/)).toBeInTheDocument();
-  expect(flow().getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/setup/import');
+  expect(flow().getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/setup/first_reply');
   expect(flow().getByRole('link', { name: "I'll do this later" })).toHaveAttribute('href', '/setup/reply_targets');
 
   fireEvent.click(flow().getByRole('button', { name: 'Turn on AI drafts' }));
@@ -181,7 +183,7 @@ test('the reply targets step suggests the preset that fits the imported history,
     hours: [open9to6('mon'), open9to6('tue'), open9to6('wed'), open9to6('thu'), open9to6('fri'), { day: 'sat', open: false }, { day: 'sun', open: false }],
     targets: { urgent: target(15, 120), high: target(30, 240), normal: target(60, 540), low: target(240, 1080) },
   } });
-  await waitFor(() => expect(router.state.location.pathname).toBe('/setup/invite'));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/setup/done'));
 });
 
 test('with no import, or while it runs, Same day is suggested and the line says why', async () => {
@@ -210,7 +212,7 @@ test('reply targets that are on already say so and lead to the next step', async
   serve({ setup: progress({ reply_targets: 'on' }) });
   open('/setup/reply_targets');
   expect(await screen.findByText(/Reply targets are on\./)).toBeInTheDocument();
-  expect(flow().getByRole('button', { name: 'Next: Invite your team' })).toBeEnabled();
+  expect(flow().getByRole('button', { name: 'Finish setup' })).toBeEnabled();
   expect(flow().queryByRole('button', { name: /^Use / })).not.toBeInTheDocument();
 });
 
@@ -241,9 +243,9 @@ test('a draft feature left on the built-in AI that this server no longer offers 
 test('a person who may change but not read the AI settings never gets the AI drafts step, and the AI settings are not asked for', async () => {
   serve({ setup: progress(), permissions: permissionsOf('admin').filter((name) => name !== 'ai_settings:read') });
   const router = open('/setup/ai_drafts');
-  await title('Choose when a reply is due');
-  expect(router.state.location.pathname).toBe('/setup/reply_targets');
-  expect(screen.getByRole('progressbar', { name: 'Setup progress' })).toHaveTextContent('Step 3 of 5');
+  await screen.findByRole('list', { name: 'Plan steps' });
+  expect(router.state.location.pathname).toBe('/setup');
+  expect(screen.queryByRole('link', { name: /Turn on AI drafts/ })).not.toBeInTheDocument();
   expect(fetchMock.mock.calls.map(([url]) => String(url).split('?')[0])).not.toContain('/api/v1/ai');
 });
 
@@ -350,14 +352,31 @@ test('when someone saved the targets in between, the step reads them again so th
   fireEvent.click(flow().getByRole('button', { name: 'Use Same day' }));
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1].body).toMatchObject({ updated_at: '2026-11-11T07:30:00Z' });
-  await waitFor(() => expect(router.state.location.pathname).toBe('/setup/invite'));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/setup/done'));
 });
 
-test('without any AI the summary says the drafts step has nothing to do, and /setup does not stop at it', async () => {
+test('without any AI the summary says the drafts step has nothing to do, and the plan leaves it out', async () => {
   serve({ setup: progress({ ai_drafts: 'unavailable', reply_targets: 'on', invite: 'invited', first_reply: 'sent' }), server: false });
-  const router = open('/setup');
+  const router = open('/setup/done');
   expect(await title("You're ready to answer customers")).toBeInTheDocument();
   expect(router.state.location.pathname).toBe('/setup/done');
-  const row = screen.getByRole('list', { name: 'Setup steps' }).querySelectorAll('li')[2];
+  const row = screen.getByRole('list', { name: 'Setup steps' }).querySelectorAll('li')[4];
   expect(row).toHaveTextContent('Turn on AI draftsNothing to do: no built-in AI on this server');
+});
+
+test('the hours line says what the preset will set and names the hours the server gives, so Settings and setup never disagree', async () => {
+  const sent = serve({ setup: progress({}, undefined, { kept: false, day_minutes: 540, hours: week('10:00', '19:00') }) });
+  open('/setup/reply_targets');
+  expect(await title('Choose when a reply is due')).toBeInTheDocument();
+  expect(await screen.findByText('Will set these business hours: Monday to Friday, 10:00 to 19:00, Europe/Berlin')).toBeInTheDocument();
+  fireEvent.click(flow().getByRole('button', { name: 'Use Same day' }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0].body).toMatchObject({ hours: week('10:00', '19:00') });
+});
+
+test('hours already saved are named as the saved hours the preset uses, not as hours in effect while measuring is off', async () => {
+  serve({ setup: progress({}, undefined, { kept: true, day_minutes: 540, hours: week('08:00', '17:00') }), doc: () => ({ ...targetsDoc, hours: week('08:00', '17:00') }) });
+  open('/setup/reply_targets');
+  expect(await title('Choose when a reply is due')).toBeInTheDocument();
+  expect(await screen.findByText('Uses your saved business hours: Monday to Friday, 08:00 to 17:00, Europe/Berlin')).toBeInTheDocument();
 });

@@ -123,17 +123,38 @@ func fixCancel(c *call, arguments map[string]any) (any, error) {
 }
 
 func fixMarkDeployed(c *call, arguments map[string]any) (any, error) {
+	if err := urlOnlyForLinking(arguments); err != nil {
+		return nil, err
+	}
 	return fixChange(c, arguments, http.MethodPut, "/deployed", false)
 }
 
 func fixUnmarkDeployed(c *call, arguments map[string]any) (any, error) {
+	if err := urlOnlyForLinking(arguments); err != nil {
+		return nil, err
+	}
 	return fixChange(c, arguments, http.MethodDelete, "/deployed", false)
 }
 
 func fixPRLink(c *call, arguments map[string]any) (any, error) {
+	if address, _ := arguments["url"].(string); address == "" {
+		return nil, &toolError{"link_pr needs url: the pull request's address, https://github.com/<owner>/<repo>/pull/<number>."}
+	}
 	return fixChange(c, arguments, http.MethodPut, "/pull-request", true)
 }
 
 func fixPRUnlink(c *call, arguments map[string]any) (any, error) {
+	if err := urlOnlyForLinking(arguments); err != nil {
+		return nil, err
+	}
 	return fixChange(c, arguments, http.MethodDelete, "/pull-request", false)
+}
+
+// urlOnlyForLinking refuses a url given with an action that does not take one, so a model that meant
+// link_pr learns it chose another action.
+func urlOnlyForLinking(arguments map[string]any) error {
+	if _, given := arguments["url"]; given {
+		return &toolError{"url goes only with action link_pr."}
+	}
+	return nil
 }

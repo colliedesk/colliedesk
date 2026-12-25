@@ -112,6 +112,29 @@ test('a plain notice is neutral, not note amber', () => {
   expect(rule(read('features/results/results.css'), '.results-notice')).not.toMatch(amber);
 });
 
+// The trial strip is the one notice filled at rest (owner 14/11/2026: the neutral card was lost among the
+// others): ink in light, paper in dark, never the brand orange or a warning fill. Its warning mark mixes
+// the warning colour into the strip's text, so tokens.css (shared with the operator console) does not grow.
+test('the trial strip is ink, and its warning mark reads on it', () => {
+  const css = read('styles/components.css');
+  expect(rule(css, '.plan-banner')).toMatch(/background:\s*var\(--surface-inverse\)/);
+  expect(rule(css, '.plan-banner p')).toMatch(/color:\s*var\(--text-inverse\)/);
+  expect(rule(css, '.plan-banner .icon-warn')).toMatch(/color:\s*color-mix\(in srgb, var\(--warn\) 60%, var\(--text-inverse\)\)/);
+  expect(read('styles/tokens.css')).not.toMatch(/--warn-on-inverse/);
+  expect(rule(css, '.plan-banner')).not.toMatch(amber);
+});
+
+// The strip is one control-high line, 28 px (owner 15/11/2026: the 44 px card with a white button was too big): the plan
+// choice is a text link with an arrow, and the close mark is a 24 px icon (44 px by touch).
+test('the trial strip is one slim line with a text action', () => {
+  const css = read('styles/components.css');
+  expect(rule(css, '.plan-banner')).toMatch(/min-height:\s*var\(--control\)/);
+  const action = rule(css, '.plan-banner .plan-banner-action');
+  expect(action).toMatch(/background:\s*none/);
+  expect(action).toMatch(/text-decoration:\s*underline/);
+  expect(rule(css, '.plan-banner .plan-banner-close')).toMatch(/--control:\s*24px/);
+});
+
 // Rule 4: a box sits on a ring or a surface step, never a border and a ring at once.
 test('a panel sits on its ring, without a border', () => {
   expect(rule(read('styles/layout.css'), '.panel')).not.toMatch(/border:\s*1px/);
@@ -146,26 +169,76 @@ test('the help center palette is ink and paper', () => {
   expect(tinted).toEqual([]);
 });
 
-test('an open menu sits above the setup guide in the corner', () => {
+test('the search palette sits above every popover of the frame, and Quick start above the open menus', () => {
   const layer = (file, selector) => Number(rule(read(file), selector).match(/z-index:\s*(\d+)/)?.[1]);
-  const dock = layer('features/onboarding/setup-checklist.css', '.setup-dock');
-  for (const menu of ['.filter-popover', '.action-popover']) expect(layer('styles/components.css', menu), menu).toBeGreaterThan(dock);
+  const palette = layer('features/shell/command-palette.css', '.palette-backdrop');
+  const quickStart = layer('styles/layout.css', '.quick-start-popover');
+  expect(palette).toBeGreaterThan(quickStart);
+  for (const menu of ['.filter-popover', '.action-popover']) expect(quickStart, menu).toBeGreaterThan(layer('styles/components.css', menu));
 });
 
-test('the setup guide marks a finished step with a stroke check, not a filled disc', () => {
+test('Quick start marks a finished step with the success disc and strikes its title through', () => {
   const css = read('features/onboarding/setup-checklist.css');
-  const done = rule(css, '.setup-step[data-state="done"] .setup-mark');
+  const done = rule(css, '.checklist-step[data-state="done"] .setup-mark');
+  // The disc is drawn in the success colour (currentColor), never a status colour of its own.
   expect(done).not.toMatch(/background|box-shadow/);
   expect(done).toMatch(/(?<![-\w])color:\s*var\(--ok\)/);
+  expect(rule(css, '.checklist-step[data-state="done"] .setup-title')).toMatch(/text-decoration:\s*line-through/);
   // The next step's row is a link styled as a primary action: the link drops the button weight, and its lines
   // keep their own (the title bold, "Needs attention" bold, the rest regular), so no rule reweights a line under it.
-  expect(rule(css, '.setup-step > a.primary-action, .setup-step > a.primary-action:hover')).toMatch(/font-weight:\s*400/);
+  expect(rule(css, '.checklist-step > a.primary-action, .checklist-step > a.primary-action:hover')).toMatch(/font-weight:\s*400/);
   expect(css).not.toMatch(/\.primary-action \.setup-state/);
   expect(rule(css, '.setup-state[data-attention]')).toMatch(/font-weight:\s*600/);
+});
+
+test('the setup guide never styles .setup-step, the class of the email setup steps', () => {
+  // Shared once: after the inbox had shown the guide, its grid squeezed each email step head into a 20 px column.
+  const shared = read('features/onboarding/setup-checklist.css').split('\n').filter((line) => /\.setup-step(?![-\w])/.test(line));
+  expect(shared).toEqual([]);
 });
 
 test('the email setup wizard styles only its own steps, never the setup guide rows that share the class name', () => {
   // Once Settings → Email has loaded, its stylesheet stays on the page; a bare .setup-step rule boxed the guide's rows.
   const bare = read('channels/email/email-setup.css').split('\n').filter((line) => /(^|[\s,])\.setup-step(?![-\w])/.test(line) && !/:where\(\.setup-steps\) > \.setup-step/.test(line));
   expect(bare).toEqual([]);
+});
+
+// One control height (design.md, Rules): every button, field and tab is --control, 28 px with a mouse and 44 px by
+// touch (owner 15/11/2026: "chỗ to chỗ nhỏ"). These rules once set 28, 36, 40 px or no height at all.
+test('frame controls and tabs take the one control height', () => {
+  const layout = read('styles/layout.css');
+  const components = read('styles/components.css');
+  for (const [css, selector] of [[layout, '.sidebar-toggle'], [layout, '.topbar-search']]) expect(rule(css, selector)).not.toMatch(/--control:/);
+  expect(rule(layout, '.sidebar-toggle')).toMatch(/width:\s*var\(--control\)/);
+  expect(rule(layout, '.rail-avatar')).toMatch(/height:\s*var\(--control\)/);
+  expect(rule(components, '.status-tabs label')).toMatch(/min-height:\s*var\(--control\)/);
+  expect(rule(read('ui/controls.css'), '.seg-tabs-underline button')).toMatch(/min-height:\s*var\(--control\)/);
+  expect(rule(read('features/inbox/mentions.css'), '.mentions-tab')).toMatch(/min-height:\s*var\(--control\)/);
+  // --control is 32 px on :root and 44 px by touch, so a bare var(--control) is a real height everywhere.
+  expect(read('styles/base-plain.css')).toMatch(/:root\s*\{\s*--control:\s*28px;\s*\}/);
+  // Dense like the input it sits beside (owner 15/11/2026: "so với ô input mọi thứ đang to quá"): no control
+  // outside the touch rules is taller than 28 px with a mouse.
+  const files = readdirSync(new URL('../src/', import.meta.url), { recursive: true }).filter((f) => f.endsWith('.css') && !f.startsWith('operator'));
+  const tall = files.flatMap((f) => read(f).split('\n').filter((line) => /(min-height|--control):\s*32px/.test(line)).map((line) => `${f}: ${line.trim().slice(0, 60)}`));
+  expect(tall).toEqual([]);
+});
+
+// One page title size: every app page title is --fs-heading (26 px). The setup flow and the sign-in panel are
+// full-screen moments with their own display size.
+test('app page titles take the one heading size', () => {
+  for (const [file, selector] of [['styles/layout.css', '.settings-page > header h1'], ['styles/layout.css', '.list-title h1'],
+    ['features/results/results.css', '.results-title h1'], ['features/review/review.css', '.review-page > header h1'],
+    ['features/contacts/contacts.css', '.contact-page .contact-name-row h1'], ['features/shell/locked.css', 'main.locked-screen > header h1'],
+    ['features/autofix/autofix.css', '.af-page-head h1']]) {
+    expect(rule(read(file), selector), `${file} ${selector}`).toMatch(/font:\s*500 var\(--fs-heading\)/);
+  }
+});
+
+// The active place carries the brand: the current rail item and settings item have an orange icon, the open
+// conversation an orange edge, the chosen status tab orange words.
+test('the active place is marked in the brand colour', () => {
+  const layout = read('styles/layout.css');
+  expect(rule(layout, '.rail-link[aria-current="page"] svg')).toMatch(/color:\s*var\(--accent\)/);
+  expect(rule(read('styles/components.css'), '.conversation-row[aria-current="true"]')).toMatch(/box-shadow:\s*inset 2px 0 var\(--accent\)/);
+  expect(rule(read('styles/components.css'), '.status-tabs label:has(input:checked)')).toMatch(/color:\s*var\(--accent-text\)/);
 });

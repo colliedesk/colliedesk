@@ -11,6 +11,15 @@ import (
 
 const markdownListLimit = 50
 
+// NextStep is where a full run that did not fail offers drafts for its most frequent questions
+// (#349), for the report and the command line; "" for any other run.
+func (r *Report) NextStep() string {
+	if !r.DryRun && !r.Interim && r.Since == nil && (r.Status == StatusOK || r.Status == StatusUnverified) {
+		return domain.KBImportDraftsNextStep
+	}
+	return ""
+}
+
 func (r *Report) Markdown() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Freshdesk import: %s\n\n", r.Status)
@@ -38,13 +47,17 @@ func (r *Report) Markdown() string {
 	if r.TrialExtensionError != "" {
 		fmt.Fprintf(&b, "- trial: extension failed (%s); run the same import again to retry\n", r.TrialExtensionError)
 	}
+	if next := r.NextStep(); next != "" {
+		fmt.Fprintf(&b, "- next: %s\n", next)
+	}
 	b.WriteString("\n## Counts\n\n| Entity | In Freshdesk | In Colliedesk | Failed |\n|---|---:|---:|---:|\n")
 	for _, row := range []struct {
 		name  string
 		count EntityCount
 	}{{"Contacts", r.Contacts}, {"Tickets", r.Tickets.EntityCount}, {"Messages", r.Messages}, {"Attachments", r.Attachments.EntityCount}, {"Inline images", r.InlineImages.EntityCount}, {"Time entries", r.TimeEntries}, {"Saved replies", r.SavedReplies.EntityCount},
 		{"Knowledge base collections", r.KnowledgeBase.Collections}, {"Knowledge base articles", r.KnowledgeBase.Articles},
-		{"Knowledge base translations", r.KnowledgeBase.Translations}, {"Knowledge base collection names", r.KnowledgeBase.CollectionNames}, {"Knowledge base images", r.KnowledgeBase.Images.EntityCount}} {
+		{"Knowledge base translations", r.KnowledgeBase.Translations}, {"Knowledge base collection names", r.KnowledgeBase.CollectionNames}, {"Knowledge base images", r.KnowledgeBase.Images.EntityCount},
+		{"Knowledge base files", r.KnowledgeBase.Files}} {
 		fmt.Fprintf(&b, "| %s | %d | %d | %d |\n", row.name, row.count.Source, row.count.Imported, row.count.Failed)
 	}
 	fmt.Fprintf(&b, "\nAttachment bytes: %d in Freshdesk, %d stored. SHA-256 re-verified from storage: %d.\n",
@@ -67,7 +80,7 @@ func (r *Report) Markdown() string {
 	}
 	fmt.Fprintf(&b, "Saved replies: %d canned response folders; %d canned responses had no text and were skipped; %d files on canned responses were not imported.\n",
 		r.SavedReplies.Folders, len(r.SavedReplies.EmptySkipped), r.SavedReplies.AttachmentsNotImported)
-	writeKnowledgeBase(&b, r.KnowledgeBase)
+	writeKnowledgeBase(&b, r.KnowledgeBase, r.DryRun)
 	fmt.Fprintf(&b, "Rate limiting: %d pause(s) after X-Ratelimit-Remaining 0, %d HTTP 429 response(s), %s waited in total.\n",
 		r.RateLimit.Pauses, r.RateLimit.Throttled, (time.Duration(r.RateLimit.WaitSeconds * float64(time.Second))).Round(time.Second))
 	b.WriteString("\n## How the totals were verified\n\n")
@@ -81,8 +94,11 @@ func (r *Report) Markdown() string {
 		}
 		fmt.Fprintf(&b, "- **%s: %s.** %s %s\n", row.name, verdict, row.v.Method, row.v.Detail)
 	}
+	writeTicketFields(&b, r.TicketFields, r.DryRun)
+	writeTicketGroups(&b, r.TicketGroups, r.DryRun)
 	writeLinks(&b, r.Links)
 	writeSearchConsole(&b, r.SearchConsole)
+	writePortalHome(&b, r.PortalHome)
 	writeList(&b, "Missing", r.Missing)
 	if len(r.Failures) > 0 {
 		b.WriteString("\n## Failures\n\n| Entity | Freshdesk id | Ticket | Error |\n|---|---|---|---|\n")
@@ -100,6 +116,7 @@ func (r *Report) Markdown() string {
 	writeList(&b, "Canned responses whose files were not imported (Freshdesk ids)", r.SavedReplies.ResponsesWithAttachments)
 	writeList(&b, "Freshdesk placeholders left as written in saved replies (canned response ids)", placeholderLines(r.SavedReplies.UnmappedPlaceholders))
 	writeList(&b, "Knowledge base limits this import would pass (nothing is imported until they fit)", r.KnowledgeBase.Refused)
+	writeList(&b, "Help centers made from Freshdesk portals", helpCenterLines(r.KnowledgeBase.HelpCenters))
 	writeList(&b, "Knowledge base articles imported as drafts, by reason (Freshdesk ids)", draftLines(r.KnowledgeBase.Drafts))
 	writeList(&b, "Knowledge base articles changed in Freshdesk and in Colliedesk; the Colliedesk version was kept (Freshdesk ids)", r.KnowledgeBase.ChangedInBoth)
 	writeList(&b, "Knowledge base translations changed in Freshdesk and in Colliedesk; the Colliedesk version was kept (Freshdesk article id:language)", r.KnowledgeBase.TranslationsChangedInBoth)
@@ -169,13 +186,12 @@ func goneLines(images []GoneImage) []string {
 // draftReasons explains each reason an article published in Freshdesk became a draft.
 var draftReasons = map[string]string{
 	draftInFreshdesk:    "a draft in Freshdesk",
-	draftFolderVisible:  "in a folder not visible to all users (logged-in users, agents, companies, segments or bots only)",
 	draftNotInPortal:    "its category is in no portal",
 	draftPortalUnknown:  "its category names no portal while others do, so its portal is unknown",
-	draftSeveralPortals: "its category is not in the help center's portal (choose one with --help-center-portal)",
+	draftSeveralPortals: "its category was in another Freshdesk portal (an earlier import)",
 }
 
-func writeKnowledgeBase(b *strings.Builder, kb KnowledgeBaseCount) {
+func writeKnowledgeBase(b *strings.Builder, kb KnowledgeBaseCount, dryRun bool) {
 	if kb.NotAvailable {
 		b.WriteString("Knowledge base: this Freshdesk account has none, so nothing was imported. This does not affect the ticket import.\n")
 		return
@@ -193,6 +209,51 @@ func writeKnowledgeBase(b *strings.Builder, kb KnowledgeBaseCount) {
 	for _, note := range kb.Notes {
 		fmt.Fprintf(b, "Knowledge base: %s\n", note)
 	}
+	for _, line := range primaryPlacementLines(kb) {
+		if dryRun {
+			line = "an import (not this dry run) would do this: " + line
+		}
+		fmt.Fprintf(b, "Knowledge base: %s\n", line)
+	}
+}
+
+// primaryPlacementLines says, collection by collection, what the run did with the primary help center
+// for categories Freshdesk shows on other portals only, or on the primary portal again.
+func primaryPlacementLines(kb KnowledgeBaseCount) []string {
+	var lines []string
+	for _, p := range kb.TakenOffPrimary {
+		lines = append(lines, fmt.Sprintf("%s (Freshdesk category %d) is no longer on the primary help center: Freshdesk shows it only on another portal, and it stays on %s. "+
+			"On the primary, its articles' old Freshdesk addresses (/support/...) now lead to the search and their addresses there (/a/...) are not found; to show it there again, add the primary to the collection's \"Shown on\" setting.",
+			p.Name, p.FreshdeskID, placementNames(p.HelpCenters)))
+	}
+	for _, p := range kb.KeptOnPrimary {
+		switch p.Reason {
+		case keptHelpCenterOff:
+			lines = append(lines, fmt.Sprintf("%s (Freshdesk category %d) stays on the primary help center though Freshdesk shows it only on another portal: %s does not serve its address yet. "+
+				"Turn it on (a help center without a custom domain also needs the primary on), then run the import again to take the collection off the primary.",
+				p.Name, p.FreshdeskID, placementNames(p.HelpCenters)))
+		default:
+			lines = append(lines, fmt.Sprintf("%s (Freshdesk category %d) stays on the primary help center though Freshdesk shows it only on another portal: "+
+				"it was not placed by an import (a person chose where it is shown, or changed the collection before this version, or it was imported from the command line before this version), so the import leaves it. "+
+				"To take it off the primary, change the collection's \"Shown on\" setting.", p.Name, p.FreshdeskID))
+		}
+	}
+	for _, p := range kb.BackOnPrimary {
+		lines = append(lines, fmt.Sprintf("%s (Freshdesk category %d) is on the primary help center again: Freshdesk shows it on the primary portal again.", p.Name, p.FreshdeskID))
+	}
+	for _, p := range kb.KeptOffPrimary {
+		lines = append(lines, fmt.Sprintf("%s (Freshdesk category %d) stays off the primary help center though Freshdesk shows it on the primary portal again: a person chose where it is shown since. "+
+			"To show it there, add the primary to the collection's \"Shown on\" setting.", p.Name, p.FreshdeskID))
+	}
+	return lines
+}
+
+func placementNames(centers []KBHelpCenterNamed) string {
+	names := make([]string, 0, len(centers))
+	for _, center := range centers {
+		names = append(names, center.Name)
+	}
+	return strings.Join(names, ", ")
 }
 
 func draftLines(drafts map[string][]string) []string {

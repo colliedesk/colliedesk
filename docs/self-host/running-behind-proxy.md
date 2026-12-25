@@ -21,6 +21,26 @@ sign-in page, even if its DNS still points at the proxy.
   `Host: colliedesk:8080`, and every request gets `404`.
 - **Another proxy or load balancer:** forward the original `Host`, not the address of the upstream.
 
+## Health checks
+
+Two paths answer on every host name the server serves (the app, each help center, the operator
+console), whatever the `Host` header says. Both answer JSON, are never cached, and accept `GET` and
+`HEAD` only.
+
+| Path | Answers `200` when | Use it for |
+|---|---|---|
+| `/livez` | the process answers HTTP; it checks nothing else | restarting a stuck process |
+| `/readyz` | the database answers and holds every migration this binary needs | a load balancer, an uptime monitor, a deploy that waits for the new server |
+
+`/readyz` answers `503` when a check fails, with a body such as
+`{"ready":false,"checks":{"postgres":false,"migrations":true}}`. The server log says why the check
+failed; the body never does. Each request runs every check at once and takes at most 2 seconds.
+
+Point an uptime monitor at `/readyz` and expect `200`, or look for `"ready":true` in the body. Do not
+point it at a page: the web app answers any path with `200`, so a page check stays green while the
+database is down. Do not point `/livez` at a restart policy that also restarts on a database outage:
+a restart does not bring the database back.
+
 ## Trusted proxies
 
 Behind a reverse proxy, Colliedesk must know the proxy to read the visitor's address from
@@ -87,6 +107,11 @@ location ~ /chat/turns {
 Caddy streams it as it is. Do not compress `application/x-ndjson` (a compressing proxy holds the lines
 back). An answer takes up to 90 seconds; keep the proxy's read timeout above that. Set `TRUSTED_PROXIES`
 so the chat's limit of 10 questions a minute per address counts readers, not the proxy.
+
+[Live chat](../user/help-chat.md#answer-live) holds requests open instead: `GET <help center>/chat/live?wait=1`
+and `GET /api/v1/live-chats?wait=` answer within 25 seconds, as plain JSON, so they need no buffering
+setting; keep the proxy's read timeout above 30 seconds. Over plain HTTP/1.1 each inbox tab with live
+chat on holds one of the browser's six connections to the server; HTTPS with HTTP/2 multiplexes it.
 
 ## Workspace host names
 

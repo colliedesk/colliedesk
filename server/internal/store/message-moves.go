@@ -308,9 +308,11 @@ func splitConversation(ctx context.Context, tx pgx.Tx, workspaceID string, sourc
 	}
 	created := moveConversation{contactID: contactID, status: "open", channel: source.channel, channelID: source.channelID, scope: source.scope,
 		replyChannelID: source.replyChannelID}
-	if err := tx.QueryRow(ctx, `INSERT INTO conversations(workspace_id,contact_id,subject,created_at,updated_at,channel,channel_id,channel_scope,reply_channel_id)
-		VALUES($1,$2,$3,$4,$4,$5,$6,$7,$8) RETURNING id::text`, workspaceID, contactID, subject, now, source.channel, source.channelID, source.scope,
-		source.replyChannelID).Scan(&created.id); err != nil {
+	// It starts in the group of the one it came from: the same queue of work.
+	if err := tx.QueryRow(ctx, `INSERT INTO conversations(workspace_id,contact_id,subject,created_at,updated_at,channel,channel_id,channel_scope,reply_channel_id,help_center_id,group_id,group_source)
+		SELECT $1,$2,$3,$4,$4,$5,$6,$7,$8,c.help_center_id,c.group_id,CASE WHEN c.group_id IS NOT NULL THEN '`+domain.GroupSourceSplit+`' END
+		FROM conversations c WHERE c.workspace_id=$1 AND c.id=$9::uuid RETURNING id::text`,
+		workspaceID, contactID, subject, now, source.channel, source.channelID, source.scope, source.replyChannelID, source.id).Scan(&created.id); err != nil {
 		return created, fmt.Errorf("open the split conversation: %w", err)
 	}
 	return created, nil

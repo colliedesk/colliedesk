@@ -3,11 +3,12 @@ export const signupMessages = {
   cloudSigningIn: 'Signing in…',
   retryCloudSignIn: 'Try cloud sign-in again',
   signingOut: 'Signing out…',
+  // The page's one title once the code is entered and the email has no workspace yet (RedeemPage).
   signupHeading: 'Create your workspace',
-  signupExplanation: 'No workspace uses this email yet. Name your team\'s workspace to start a 14-day free trial. No card needed.',
+  signupExplanation: 'No workspace uses this email. 14-day free trial, no card.',
   startTrial: 'Start free trial',
   // A visitor who came from a website "buy" link pays right after naming the workspace, so no trial wording.
-  signupBuyingExplanation: 'No workspace uses this email yet. Name your team\'s workspace, then pay on the next screen.',
+  signupBuyingExplanation: 'No workspace uses this email. Name the workspace, then pay.',
   createWorkspaceAndPay: 'Create workspace and continue to payment',
   creatingWorkspace: 'Creating workspace…',
   signInToWorkspace: 'Sign in to your workspace',
@@ -40,7 +41,7 @@ export const signupMessages = {
   },
   // The questions of a visitor who came with a plan in mind sit under this heading, closed.
   signupOptional: 'Tell us about your team (optional)',
-  signupAnswerEach: 'Answer each question to continue.',
+  // The questions still to answer when the form was sent, named in the words of the sentence.
   signupChooseOne: 'Choose one',
   signupErrors: {
     trial_already_used: 'This email already started a Colliedesk trial. Sign in to that workspace instead, or contact us if you need help.',

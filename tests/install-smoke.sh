@@ -98,4 +98,7 @@ printf '%s' "$again" | grep -F 'Operator console' >/dev/null && fail "re-run pri
 [ "$(sha256sum "$TMP/.env")" = "$before" ] || fail 're-run changed .env'
 curl -fsS "http://localhost:$PORT/api/v1/auth/me" -H "Authorization: Bearer $bearer" >/dev/null || fail 'session lost after re-run'
 
+# What a coding agent is given to investigate this install (collie triage).
+sh "$ROOT/tests/triage-smoke.sh" "$TMP" || fail 'triage smoke failed'
+
 printf '%s\n' 'install smoke passed'

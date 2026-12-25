@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { markSignInFormReady } from '../../lib/sign-in-ready';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -11,10 +11,11 @@ import { leaveTo } from '../../lib/leave-to';
 import { readCheckoutIntent } from '../settings/checkout-intent';
 import { readPlanIntent } from '../settings/plan-intent';
 import { preconnectClerk } from './clerk-appearance';
+import { InvitePage, LinkPageLoading } from './invite-page';
+import { clerkNeededNow } from './clerk-session-hint';
+import { CloudSignInStart, loadCloudSignIn } from './cloud-sign-in-start';
 import { RedeemPage } from './redeem-page';
-
-const loadCloudSignIn = () => import('./cloud-sign-in');
-const CloudSignIn = lazy(() => loadCloudSignIn().then((module) => ({ default: module.CloudSignIn })));
+import { useInviteOpened } from './use-invite-opened';
 
 // buy is the plan named in the sign-in address when a visitor came from the website to buy it.
 // signedOut marks the arrival right after the browser's session ended. trial marks the website's
@@ -27,7 +28,8 @@ export function returnToConsent(next: string | undefined): string | undefined {
   return next?.startsWith('/oauth/authorize?') || next?.startsWith('/trial-offer?') ? next : undefined;
 }
 
-export function RedeemRoute({ token, buy, trial = false, signedOut = false, next: asked }: { token: string; buy?: string; trial?: boolean; signedOut?: boolean; next?: string }) {
+// workspace is the workspace chosen ahead, by the account menu's switch: the sign-in opens it without the chooser.
+export function RedeemRoute({ token, buy, trial = false, signedOut = false, next: asked, workspace }: { token: string; buy?: string; trial?: boolean; signedOut?: boolean; next?: string; workspace?: string }) {
   const consent = returnToConsent(asked);
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -38,39 +40,63 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
   // On APP_ORIGIN of a server with workspace hosts the server answers where the browser continues
   // (continue_url): the workspace's own host, signed in there. landing is where a sign-in without a plan
   // opens: the inbox, or the setup flow for a team that just signed up.
-  const goAfterSignIn = useCallback(async (result?: { continue_url?: string }, landing: '/' | '/setup' = '/') => {
+  const goAfterSignIn = useCallback(async (result?: { continue_url?: string }, landing: '/' | '/setup/about/agents' = '/') => {
     if (result?.continue_url) {
       leaveTo(result.continue_url);
       return undefined;
     }
     await client.resetQueries({ queryKey: ['me'] });
     if (consent) return navigate({ href: consent });
-    return readCheckoutIntent() ? navigate({ to: '/settings/billing', search: { checkout: '' } }) : navigate({ to: landing });
+    return readCheckoutIntent() ? navigate({ to: '/settings/billing', search: { checkout: '' } }) : navigate({ href: landing });
   }, [client, consent, navigate]);
   // The page a sign-in here opens on the workspace host. A plan to buy rides in it: that host's storage
   // is not this page's. So does the plan a trial visitor came for, which opens the inbox, not a checkout.
   const plan = readCheckoutIntent();
   const planIntent = readPlanIntent();
-  const nextFor = (landing: '/' | '/setup') => consent ?? (plan ? `/settings/billing?buy=${encodeURIComponent(plan)}` : planIntent ? `${landing}?plan=${planIntent}` : undefined);
+  const nextFor = (landing: '/' | '/setup/about/agents') => consent ?? (plan ? `/settings/billing?buy=${encodeURIComponent(plan)}` : planIntent ? `${landing}?plan=${planIntent}` : undefined);
   const next = nextFor('/');
-  // A new team opens the setup flow; the plan it came for rides along to that page.
-  const signUpNext = nextFor('/setup') ?? '/setup';
-  // The website's trial and buy links only lead to cloud sign-in: its chunk downloads beside the config
-  // instead of after it. A page without a sign-in form lets what waited for one go.
-  useEffect(() => { if (!token && (trial || buy)) void loadCloudSignIn().catch(() => undefined); }, [token, trial, buy]);
-  const [workspaceSlug, setWorkspaceSlug] = useState<string>();
+  // A new team opens About your team, then its setup plan (#242); the plan it came for rides along to that page.
+  const signUpNext = nextFor('/setup/about/agents') ?? '/setup/about/agents';
+  const [workspaceSlug, setWorkspaceSlug] = useState<string | undefined>(workspace);
   const [workspaces, setWorkspaces] = useState<WorkspaceChoice[]>([]);
+  // The chooser's email, the workspace being opened from it, and a sign-in begun again for another email
+  // (round remounts the form, which ends the identity provider session first).
+  const [chooserEmail, setChooserEmail] = useState<string | undefined>(undefined);
+  const [opening, setOpening] = useState<string | undefined>(undefined);
+  const [round, setRound] = useState(0);
+  const [anotherEmail, setAnotherEmail] = useState(false);
   const [cloudPending, setCloudPending] = useState(false);
   const [cloudFailed, setCloudFailed] = useState(false);
+  // True while the cloud sign-in shows the form that names a new workspace (its code is already entered).
+  const [signingUp, setSigningUp] = useState(false);
+  // The website's trial and buy links only lead to cloud sign-in. Where Clerk is needed at once, its chunk
+  // downloads beside the config instead of after it; otherwise it waits for a touch of the page's own form.
+  useEffect(() => {
+    if (!token && (trial || buy) && clerkNeededNow({ hash: window.location.hash, cookie: document.cookie, workspace: workspaceSlug, anotherEmail })) void loadCloudSignIn().catch(() => undefined);
+  }, [anotherEmail, token, trial, buy, workspaceSlug]);
   const redeem = useMutation({ mutationFn: () => api.redeem(token, navigator.userAgent, next), onSuccess: (result) => goAfterSignIn(result) });
+  // An invite link shows its workspace, inviter and roles before it is used; any other token (pairing,
+  // unknown) answers 401 and keeps the link page. The preview never uses the link up.
+  // The route's loader asked already (app.tsx): a refused preview (a pairing link) is not asked again on mount.
+  const preview = useQuery({ queryKey: ['invite-preview', token], queryFn: () => api.previewInvite(token), enabled: token !== '', retry: false, retryOnMount: false, staleTime: Infinity });
+  useInviteOpened(token, preview.data?.state === 'pending');
   const exchange = useCallback(async (sessionToken: string) => {
+    // A token means the sign-in for another email is done: a later remount (a workspace chosen) keeps it.
+    setAnotherEmail(false);
     setCloudPending(true);
     setCloudFailed(false);
     try {
       await goAfterSignIn(await api.exchangeCloudSession(sessionToken, workspaceSlug, next));
     } catch (error) {
-      if (error instanceof CloudWorkspaceChoiceError) setWorkspaces(error.workspaces);
-      else if (!(error instanceof NotAnAgentError)) setCloudFailed(true);
+      if (error instanceof CloudWorkspaceChoiceError) {
+        setWorkspaces(error.workspaces);
+        setChooserEmail(error.email);
+      } else {
+        // A workspace that could not be opened from the chooser leaves it for the sign-in's own failure.
+        setOpening(undefined);
+        setWorkspaces([]);
+        if (!(error instanceof NotAnAgentError)) setCloudFailed(true);
+      }
       throw error;
     } finally {
       setCloudPending(false);
@@ -78,7 +104,7 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
   }, [goAfterSignIn, next, workspaceSlug]);
   // A new team opens the setup flow, also when the sign-up continues on the workspace's own host.
   const signUp = useCallback(async (sessionToken: string, workspaceName: string, answers: Partial<SignupAnswers>) => {
-    await goAfterSignIn(await api.signUpCloud(sessionToken, workspaceName, answers, signUpNext), '/setup');
+    await goAfterSignIn(await api.signUpCloud(sessionToken, workspaceName, answers, signUpNext), '/setup/about/agents');
   }, [goAfterSignIn, signUpNext]);
   const cloudConfig = config.data?.cloud_sign_in;
   const cloudEnabled = !token && cloudConfig?.enabled === true && cloudConfig.publishable_key !== null;
@@ -90,11 +116,17 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
   const findWorkspaceAt = config.data?.workspace_hosts && appOrigin !== '' && appOrigin !== window.location.origin ? `${appOrigin}/sign-in` : undefined;
   const hostedCloud = cloudConfig?.enabled === true && config.data?.billing.enabled === true;
 
+  if (token && preview.isPending) return <LinkPageLoading />;
+  if (token && preview.data) {
+    return <InvitePage preview={preview.data} cloud={cloudConfig?.enabled === true} pending={redeem.isPending} failed={redeem.isError}
+      planLimited={redeem.error instanceof PlanLimitError} onJoin={() => redeem.mutate()} />;
+  }
   return <RedeemPage token={token} cloudEnabled={cloudEnabled} hostedCloud={hostedCloud} signupEnabled={cloudEnabled && config.data?.signup.enabled === true} workspaces={workspaces}
-    buying={buying} trial={trial} signedOut={signedOut && cloudEnabled} pending={redeem.isPending || cloudPending} failed={redeem.isError || cloudFailed} planLimited={redeem.error instanceof PlanLimitError}
-    onRedeem={() => redeem.mutate()} onSelectWorkspace={(slug) => { setWorkspaces([]); setWorkspaceSlug(slug); }}
-    cloudSignIn={cloudEnabled && <Suspense fallback={<p>{messages.loadingCloudSignIn}</p>}>
-      <CloudSignIn key={workspaceSlug ?? 'default'} publishableKey={cloudConfig.publishable_key ?? ''} onSessionToken={exchange}
-        onSignUp={config.data?.signup.enabled && !findWorkspaceAt ? signUp : undefined} findWorkspaceAt={findWorkspaceAt} buying={buying !== undefined} optionalQuestions={buying !== undefined || planIntent !== undefined} endSession={signedOut} />
-    </Suspense>} />;
+    buying={buying} trial={trial} signingUp={signingUp} signedOut={signedOut && cloudEnabled} pending={redeem.isPending || cloudPending} failed={redeem.isError || cloudFailed} planLimited={redeem.error instanceof PlanLimitError}
+    onRedeem={() => redeem.mutate()} onSelectWorkspace={(slug) => { setOpening(slug); setWorkspaceSlug(slug); }}
+    signedInEmail={chooserEmail} openingWorkspace={opening}
+    onUseAnotherEmail={() => { setWorkspaces([]); setChooserEmail(undefined); setWorkspaceSlug(undefined); setAnotherEmail(true); setRound((count) => count + 1); }}
+    cloudSignIn={cloudEnabled && <CloudSignInStart key={`${workspaceSlug ?? 'default'}-${round}`} quick={hostedCloud} workspace={workspaceSlug} anotherEmail={anotherEmail}
+      publishableKey={cloudConfig.publishable_key ?? ''} onSessionToken={exchange}
+      onSignUp={config.data?.signup.enabled && !findWorkspaceAt ? signUp : undefined} findWorkspaceAt={findWorkspaceAt} buying={buying !== undefined} optionalQuestions={buying !== undefined || planIntent !== undefined} endSession={signedOut || anotherEmail} onSignupShown={setSigningUp} />} />;
 }

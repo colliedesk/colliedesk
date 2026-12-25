@@ -98,3 +98,12 @@ The sign-in page also keeps the host of the page that first opened it in the tab
 no `utm_*` keys, and the browser's referrer is the only trace of it. Trap: the identity provider's return
 is a new page load whose `document.referrer` is the provider, so only the tab's first landing counts, and a
 first landing with no outside referrer is remembered as none (`signup-attribution.ts`).
+
+colliedesk.com also carries `landing_path` (stored as `workspace_onboarding.landing_path`, sent on
+`trial_started` and `subscription_activated`): the path of the first site page of the visit, kept in the
+same `sessionStorage` record as the ad keys, so a page with new ad keys starts a new landing and both
+expire together. Traps: a tab opened from a link on the site has an empty `sessionStorage` but a
+colliedesk.com referrer, so it records no landing page rather than the wrong one; a path that is not
+lowercase `^/[a-z0-9/._-]{0,200}$` (a query, `%`-escapes) is dropped by the site, the app and the server,
+never replaced by another. Counting trials by kind of landing page: the HogQL query in the site repo's
+`docs/seo/research-and-audit.md`.

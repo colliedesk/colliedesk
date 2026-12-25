@@ -4,7 +4,7 @@ import { databaseURL, goEnv, servers } from './support/cli';
 
 const baseURL = servers.main;
 
-test('redeems a CLI pairing link and completes the inbox workflow', async ({ page }) => {
+test('redeems a CLI pairing link and completes the inbox workflow', { tag: '@journey' }, async ({ page }) => {
   const suffix = `${Date.now()}-${process.pid}`;
   const pairingURL = execFileSync('go', [
     'run', './cmd/collie', 'create-workspace',
@@ -77,8 +77,12 @@ test('redeems a CLI pairing link and completes the inbox workflow', async ({ pag
   await expect.poll(async () => (await currentConversation()).status).toBe('open');
   await page.getByRole('button', { name: 'Resolve', exact: true }).click();
   await expect.poll(async () => (await currentConversation()).status).toBe('resolved');
-  await page.getByRole('button', { name: 'Reopen' }).click();
+  // Resolving says so, and Undo in the same note puts it back as it was.
+  const resolved = page.getByRole('group', { name: /resolved/i });
+  await expect(resolved).toContainText('Conversation resolved.');
+  await resolved.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(async () => (await currentConversation()).status).toBe('open');
+  await expect(resolved).toBeHidden();
 
   const meResponse = await page.request.get(`${baseURL}/api/v1/auth/me`);
   const me = await meResponse.json() as { agent: { id: string } };
@@ -88,6 +92,8 @@ test('redeems a CLI pairing link and completes the inbox workflow', async ({ pag
   await assignee.selectOption('');
   await expect.poll(async () => (await currentConversation()).assignee_id).toBeNull();
 
+  // Tags is one row; its menu holds the tags and the new tag box, and stays open while tags change.
+  await details.locator('.tags-pick summary').click();
   await details.getByLabel('New tag name').fill('E2E tag');
   await details.getByRole('button', { name: 'Create tag' }).click();
   const tag = details.getByRole('checkbox', { name: 'E2E tag' });

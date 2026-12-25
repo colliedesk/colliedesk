@@ -1,5 +1,5 @@
 // Package helpcenter serves the public help center of every workspace: plain HTML rendered on the
-// server from the published knowledge base articles, with no script. A self-hosted server answers on
+// server from the published knowledge base articles, with no script but the search box's own. A self-hosted server answers on
 // <origin>/help/<slug>; a server with a help center domain answers on <slug>.<domain>/help, whose root
 // leads to the workspace's desk, and redirects the path there. docs/internals/help-center.md records the decisions.
 package helpcenter
@@ -24,6 +24,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/email"
 	"github.com/colliedesk/colliedesk/server/internal/kbhtml"
+	"github.com/colliedesk/colliedesk/server/internal/pageview"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 )
 
@@ -32,12 +33,18 @@ const (
 	pathPrefix = "/help/"
 	// stylePath holds the style sheet below every help center and below /help/. "_" is never a slug.
 	stylePath = "/_/"
+	// blankIconName, below stylePath, is the tab icon of a help center with no favicon of its own
+	// (blankIcon). A browser that is named no icon takes /favicon.ico of the address, which on the app's own
+	// address is the product's logo; img-src 'self' refuses a data: address, so it is the server's own.
+	blankIconName = "blank-icon.png"
 	// collectionPageSize is how many articles a collection page lists.
 	collectionPageSize = 50
 	// homeArticles is how many articles of each collection the home page lists.
 	homeArticles = 6
 	// articleNeighbours is how many articles of its collection an article page lists beside it.
 	articleNeighbours = 40
+	// relatedArticles is how many articles close to it an article page lists below its text.
+	relatedArticles = 5
 	// searchResults is how many matches a search shows; maxSearchChars bounds the query.
 	searchResults  = 25
 	maxSearchChars = 200
@@ -66,6 +73,22 @@ func ScriptPolicy(script, frameAncestors string) string {
 		frameAncestors + "; base-uri 'none'"
 }
 
+// SearchPolicy is contentSecurityPolicy for a page with a search box, which runs the help center's
+// own search script (and the chat's on an article that has it): exactly those scripts by their full
+// address, hash-pinned in the search script's name, calls to the help center's own origin, Trusted
+// Types so the script cannot write HTML, and nothing else of the page's policy changes.
+func SearchPolicy(scripts ...string) string {
+	return ScriptPolicy(strings.Join(scripts, " "), "")
+}
+
+// BlankIconPath is blankIcon below /help/, for the pages the app renders: a page that names no home screen
+// icon gets /apple-touch-icon.png of the address, the product's logo, when saved to an iPhone's home screen.
+const BlankIconPath = pathPrefix + "_/" + blankIconName
+
+// blankIcon is a transparent 1x1 PNG.
+var blankIcon = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89" +
+	"\x00\x00\x00\x0bIDATx\xdac`\x00\x02\x00\x00\x05\x00\x01\xe9\xfa\xdc\xd8\x00\x00\x00\x00IEND\xaeB`\x82")
+
 // slugShape is the shape the workspaces table enforces; anything else cannot be a workspace.
 var slugShape = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
@@ -83,6 +106,19 @@ type Config struct {
 	// Allow reports whether the client of request may load one more page (or run one more search),
 	// and how long to wait when not. Nil allows everything.
 	Allow func(request *http.Request, search bool) (bool, time.Duration)
+	// Now is the clock the search box's links expire by; nil is the system clock.
+	Now func() time.Time
+	// AllowSuggest reports whether the client of request may ask for one more list of suggestions, and
+	// how long to wait when not: a limit of its own (a key typed is a request), charged besides the pages'.
+	// Nil allows everything.
+	AllowSuggest func(request *http.Request) (bool, time.Duration)
+	// AllowVote reports whether the client of request may post one more vote, and how long to wait
+	// when not. Nil allows everything.
+	AllowVote func(request *http.Request) (bool, time.Duration)
+	// VoteKey keys the hash of the address a vote keeps (votes.go).
+	VoteKey []byte
+	// SearchKey signs the search a result link carries (search-log.go); without it no search is kept.
+	SearchKey []byte
 	// AllowLookup reports whether the client of request may make the server look up one more host
 	// name it does not know (a privileged query), and how long to wait when not. Nil allows everything.
 	AllowLookup func(request *http.Request) (bool, time.Duration)
@@ -94,6 +130,20 @@ type Config struct {
 	// Additions says what the channel types add to the help center's pages now (an Ask AI link, an
 	// article's chat box); nil adds nothing.
 	Additions func(ctx context.Context, at channels.HelpCenter) (channels.HelpCenterAdditions, error)
+	// PageViews receives an event for each page a reader is served (pageview.IsReader); nil sends none.
+	PageViews pageview.Consumer
+	// Team reports whether request comes from a team member previewing the help center, whose views
+	// are not counted; nil means nobody does.
+	Team func(request *http.Request) bool
+	// AllowRequest reports whether the client of request may post one more time to the request pages (a
+	// request, a sign-in link, a confirmation), and how long to wait when not. Nil allows everything.
+	AllowRequest func(request *http.Request) (bool, time.Duration)
+	// AllowAvoided reports whether the client of request may press "This answered my question" once more,
+	// and how long to wait when not. Nil allows everything.
+	AllowAvoided func(request *http.Request) (bool, time.Duration)
+	// ReceiveRequest runs a request its visitor confirmed through its channel's pipeline and returns the
+	// conversation it opened ("" when the channel's rules held or dropped it); nil confirms nothing.
+	ReceiveRequest func(ctx context.Context, channel channels.Channel, request store.HelpCenterRequestConfirmation) (string, error)
 }
 
 // ChannelRoute is a channel type's help center route with the handler the API built for it.
@@ -109,6 +159,8 @@ type Site struct {
 	pages      pages
 	// renders renders article pages, at most once per text (render.go).
 	renders *renders
+	// related keeps the related articles of article pages per knowledge base version (related-lists.go).
+	related *relatedLists
 	// notFound and notFoundOnHost are the 404 page of an address that is no open help center.
 	notFound, notFoundOnHost []byte
 	// videos bounds the videos being sent at once (streams.go).
@@ -124,7 +176,7 @@ type Site struct {
 func New(config Config) *Site {
 	config.Origin = strings.TrimRight(config.Origin, "/")
 	config.Domain = strings.ToLower(strings.TrimSpace(config.Domain))
-	site := &Site{config: config, pages: parsePages(), renders: defaultRenders(), videos: newStreams(), hosts: newCustomHosts(time.Now), routes: http.NewServeMux()}
+	site := &Site{config: config, pages: parsePages(), renders: defaultRenders(), related: newRelatedLists(relatedListsKept), videos: newStreams(), hosts: newCustomHosts(time.Now), routes: http.NewServeMux()}
 	for _, route := range config.ChannelRoutes {
 		handler := route.Handler
 		// Two types claiming one route is a programming error: the mux panics.
@@ -135,8 +187,9 @@ func New(config Config) *Site {
 	if parsed, err := url.Parse(config.Origin); err == nil {
 		site.originHost = strings.ToLower(parsed.Hostname())
 	}
-	site.notFound = site.pages.render("missing", page{Lang: "en", T: uiTexts["en"], Title: "Page not found", Style: pathPrefix + strings.TrimPrefix(stylePath, "/") + site.pages.styleName})
-	site.notFoundOnHost = site.pages.render("missing", page{Lang: "en", T: uiTexts["en"], Title: "Page not found", Style: stylePath + site.pages.styleName})
+	site.notFound = site.pages.render("missing", page{Lang: "en", T: uiTexts["en"], Title: "Page not found", Style: pathPrefix + strings.TrimPrefix(stylePath, "/") + site.pages.styleName,
+		Favicon: pathPrefix + strings.TrimPrefix(stylePath, "/") + blankIconName})
+	site.notFoundOnHost = site.pages.render("missing", page{Lang: "en", T: uiTexts["en"], Title: "Page not found", Style: stylePath + site.pages.styleName, Favicon: stylePath + blankIconName})
 	return site
 }
 
@@ -192,7 +245,7 @@ func (s *Site) appHost(host string) bool {
 // lookup (custom-host.go): an active custom domain, or a claim's CNAME target (claim), which moves to
 // the help center's address. A name that belongs to none is the help center's 404.
 func (s *Site) serveHost(response http.ResponseWriter, request *http.Request, host string, claim bool) {
-	workspaceID, found, wait, err := s.workspaceOfHost(request, host)
+	workspaceID, helpCenterID, found, wait, err := s.helpCenterOfHost(request, host)
 	switch {
 	case err != nil:
 		s.writeError(response, err)
@@ -201,7 +254,7 @@ func (s *Site) serveHost(response http.ResponseWriter, request *http.Request, ho
 	case !found:
 		s.writeNotFound(response, true)
 	default:
-		s.serve(response, request, address{workspaceID: workspaceID, host: host, claim: claim, sub: request.URL.Path})
+		s.serve(response, request, address{workspaceID: workspaceID, helpCenterID: helpCenterID, host: host, claim: claim, sub: request.URL.Path})
 	}
 }
 
@@ -215,16 +268,16 @@ func requestHost(host string) string {
 }
 
 // address is where a request reached a help center: a slug (on the workspace's host name, workspaceHost,
-// or below /help/), or the workspace and host name of an active custom domain or of a claim's CNAME
-// target (claim). base is the path prefix the help center's own links start with ("" on a custom
+// or below /help/), or the workspace, help center and host name of an active custom domain or of a
+// claim's CNAME target (claim). base is the path prefix the help center's own links start with ("" on a custom
 // domain, /help on a workspace's host name) and sub the path below it; atRoot marks a file of the
 // workspace's host name served outside base (robots.txt).
 type address struct {
-	slug                  string
-	workspaceID, host     string
-	claim                 bool
-	workspaceHost, atRoot bool
-	base, sub             string
+	slug                            string
+	workspaceID, helpCenterID, host string
+	claim                           bool
+	workspaceHost, atRoot           bool
+	base, sub                       string
 }
 
 // movedTo is where an old address of a help center with an active custom domain moves: the same path
@@ -239,7 +292,7 @@ func (s *Site) movedTo(request *http.Request, at address, site domain.HelpCenter
 		}
 		sub = rest
 	}
-	target := SiteURL(s.config.Origin, s.config.Domain, site.Slug, site.CustomHost)
+	target := s.siteAddress(site)
 	switch {
 	// An address with a path (/help on a workspace's host name) is its home page without a slash.
 	case (sub == "/" || sub == "") && strings.Count(target, "/") > 2:
@@ -258,19 +311,26 @@ func (s *Site) movedTo(request *http.Request, at address, site domain.HelpCenter
 func (s *Site) serve(response http.ResponseWriter, request *http.Request, at address) {
 	slug, base, sub := at.slug, at.base, at.sub
 	route := s.channelRoute(request, sub)
-	if route == nil && request.Method != http.MethodGet && request.Method != http.MethodHead {
-		response.Header().Set("Allow", "GET, HEAD")
-		securityHeaders(response.Header())
-		response.Header().Set("Cache-Control", "no-store")
-		http.Error(response, "Method not allowed", http.StatusMethodNotAllowed)
+	// inner is the path below the root of the help center the request is for: another one of the
+	// workspace is below /<handle>.
+	inner := sub
+	if _, rest, ok := handlePath(sub); ok {
+		inner = rest
+	}
+	// The forms the help center's own pages post: a vote on an article, and the request pages'.
+	vote := request.Method == http.MethodPost && votePath.MatchString(inner)
+	requestPost := request.Method == http.MethodPost && requestPostPath.MatchString(inner)
+	routed := route != nil || inner != sub && s.channelRoute(request, inner) != nil
+	if !routed && !vote && !requestPost && request.Method != http.MethodGet && request.Method != http.MethodHead {
+		notAllowed(response)
 		return
 	}
-	if sub == stylePath+s.pages.styleName || base == pathPrefix+"_" && sub == "/"+s.pages.styleName {
+	if inner == stylePath+s.pages.styleName || base == pathPrefix+"_" && sub == "/"+s.pages.styleName {
 		s.writeStyle(response, request, s.pages.style)
 		return
 	}
 	// The fonts sit next to site.css, which names them relative to itself.
-	fontName, belowStyle := strings.CutPrefix(sub, stylePath)
+	fontName, belowStyle := strings.CutPrefix(inner, stylePath)
 	if !belowStyle && base == pathPrefix+"_" {
 		fontName, belowStyle = strings.TrimPrefix(sub, "/"), true
 	}
@@ -278,12 +338,27 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 		s.writeAsset(response, request, "font/woff2", font)
 		return
 	}
+	if inner == stylePath+s.pages.scriptName || base == pathPrefix+"_" && sub == "/"+s.pages.scriptName {
+		s.writeScript(response, request, s.pages.script)
+		return
+	}
+	if inner == stylePath+blankIconName || base == pathPrefix+"_" && sub == "/"+blankIconName {
+		s.writeBlankIcon(response, request)
+		return
+	}
 	if at.host == "" && !slugShape.MatchString(slug) {
 		s.writeNotFound(response, base == "")
 		return
 	}
 	if s.config.Allow != nil {
+		// A vote is charged to its own limiter once its origin passes (votes.go).
 		if allowed, wait := s.config.Allow(request, sub == "/search"); !allowed {
+			s.writeBusy(response, wait, base)
+			return
+		}
+	}
+	if s.config.AllowSuggest != nil && isSuggestPath(sub) {
+		if allowed, wait := s.config.AllowSuggest(request); !allowed {
 			s.writeBusy(response, wait, base)
 			return
 		}
@@ -293,7 +368,7 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 	var open bool
 	var err error
 	if at.host != "" {
-		site, open, err = s.config.Store.OpenHelpCenterWorkspace(ctx, at.workspaceID)
+		site, open, err = s.config.Store.OpenHelpCenterAt(ctx, at.workspaceID, at.helpCenterID)
 	} else {
 		site, open, err = s.config.Store.OpenHelpCenter(ctx, slug)
 	}
@@ -326,12 +401,37 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 		s.writeNotFound(response, base == "")
 		return
 	}
+	// Another help center of the workspace is served below /<handle> of the primary's addresses until
+	// its own custom domain is active; then it moves there. A first segment that names no open help
+	// center is the primary's path, so it gets the primary's own answer (its 404 page).
+	if handle, rest, ok := handlePath(sub); ok && site.Primary {
+		other, otherOpen, err := s.config.Store.OpenHelpCenterHandle(ctx, site.WorkspaceID, handle)
+		if err != nil {
+			s.writeError(response, err)
+			return
+		}
+		if otherOpen {
+			onHost := base == ""
+			site, base, sub = other, base+"/"+handle, rest
+			at.base, at.sub = base, sub
+			if site.CustomHost != "" {
+				s.redirect(response, request, s.movedTo(request, at, site), onHost)
+				return
+			}
+		}
+	}
 	// On its custom domain the help center says whose it is, for the custom domain check (CheckAddress).
 	if at.host != "" {
 		response.Header().Set(MarkerHeader, Marker(at.workspaceID, at.host))
 	}
 	view := s.newView(site, base, channels.HelpCenterAdditions{})
 	reached := s.helpCenterAt(view, base)
+	// Another help center's channel routes are below its /<handle>.
+	route = s.channelRoute(request, sub)
+	if route == nil && !vote && !requestPost && request.Method != http.MethodGet && request.Method != http.MethodHead {
+		s.writeNotFound(response, base == "")
+		return
+	}
 	if route != nil {
 		route.ServeHTTP(response, request.WithContext(context.WithValue(request.Context(), helpCenterKey{}, reached)))
 		return
@@ -340,7 +440,10 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 	if _, rest, _, ok := view.splitLanguage(sub); ok && languagePage(rest) {
 		pageSub = rest
 	}
-	if s.config.Additions != nil && (pageSub == "/" || pageSub == "" || pageSub == "/search" || strings.HasPrefix(pageSub, "/c/") || strings.HasPrefix(pageSub, "/a/")) {
+	if !vote && s.markTeam(response, request, at, view, pageSub) {
+		return
+	}
+	if s.config.Additions != nil && !vote && (pageSub == "/" || pageSub == "" || pageSub == "/search" || strings.HasPrefix(pageSub, "/c/") || strings.HasPrefix(pageSub, "/a/")) {
 		additions, err := s.config.Additions(ctx, reached)
 		if err != nil {
 			s.writeError(response, err)
@@ -369,6 +472,35 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 		moveTo(response, request, view.home+query(request))
 		return
 	}
+	if sub == requestsPath || strings.HasPrefix(sub, requestsPath+"/") {
+		s.requests(response, request, at, view, strings.TrimPrefix(sub, requestsPath))
+		return
+	}
+	if requestPost {
+		// requestPostPath lets in /<segment>/requests...; only a language customers see takes the post.
+		notAllowed(response)
+		return
+	}
+	if signedInPage(sub) && request.Header.Get("Cookie") != "" {
+		signedIn, err := s.signedInVisitor(request, view)
+		if err != nil {
+			s.writeError(response, err)
+			return
+		}
+		if signedIn {
+			view.signedIn = true
+			response, request = asSignedIn(response, request)
+		}
+	}
+	if vote {
+		// votePath lets in /<segment>/a/...; only an article of a language customers see takes the vote.
+		if article, ok := strings.CutPrefix(sub, "/a/"); ok {
+			s.vote(response, request, view, strings.TrimSuffix(article, votePathSuffix))
+			return
+		}
+		notAllowed(response)
+		return
+	}
 	switch {
 	case sub == "/" || sub == "":
 		keep := false
@@ -392,6 +524,10 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 		s.home(response, request, view)
 	case sub == "/search":
 		s.search(response, request, view)
+	case sub == suggestPath:
+		s.suggest(response, request, view)
+	case sub == searchContactPath:
+		s.searchContactClick(response, request, view)
 	case strings.HasPrefix(sub, "/c/"):
 		s.collection(response, request, view, strings.TrimPrefix(sub, "/c/"))
 	case strings.HasPrefix(sub, "/a/"):
@@ -400,6 +536,8 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 		s.image(response, request, view, strings.TrimPrefix(sub, "/images/"))
 	case strings.HasPrefix(sub, "/media/"):
 		s.video(response, request, view, strings.TrimPrefix(sub, "/media/"))
+	case strings.HasPrefix(sub, filesPath):
+		s.file(response, request, view, strings.TrimPrefix(sub, filesPath))
 	case strings.HasPrefix(sub, stylePath):
 		s.brandAsset(response, request, view, strings.TrimPrefix(sub, stylePath))
 	case sub == "/robots.txt" && (base == "" || at.atRoot):
@@ -417,6 +555,14 @@ func (s *Site) serve(response http.ResponseWriter, request *http.Request, at add
 	}
 }
 
+// notAllowed answers a write the help center does not take.
+func notAllowed(response http.ResponseWriter) {
+	response.Header().Set("Allow", "GET, HEAD")
+	securityHeaders(response.Header())
+	response.Header().Set("Cache-Control", "no-store")
+	http.Error(response, "Method not allowed", http.StatusMethodNotAllowed)
+}
+
 // query is the request's query with its "?", or "".
 func query(request *http.Request) string {
 	if request.URL.RawQuery == "" {
@@ -431,10 +577,11 @@ type helpCenterKey struct{}
 // channelRoute is the channel types' route that answers a request at sub, the path below the help
 // center's root, or nil. The built-in pages never move: a type cannot claim one of their paths.
 func (s *Site) channelRoute(request *http.Request, sub string) http.Handler {
-	if sub == "" || sub == "/" || sub == "/search" || sub == "/robots.txt" {
+	if sub == "" || sub == "/" || sub == "/search" || sub == suggestPath || sub == searchContactPath || sub == "/robots.txt" || sub == requestsPath ||
+		strings.HasPrefix(sub, requestsPath+"/") {
 		return nil
 	}
-	for _, prefix := range []string{"/c/", "/a/", "/images/", "/media/", stylePath} {
+	for _, prefix := range []string{"/c/", "/a/", "/images/", "/media/", filesPath, stylePath} {
 		if strings.HasPrefix(sub, prefix) {
 			return nil
 		}
@@ -482,8 +629,13 @@ type view struct {
 	lang              string
 	root, rootAddress string
 	text              uiText
+	// tabsRow: the pages show a tab label the admin wrote (page.TabsRow).
+	tabsRow bool
 	// tag is the part of the ETag every language shares.
 	tag string
+	// signedIn: the visitor signed in to My requests and reads the articles kept for signed-in customers
+	// (signed-in.go); the request's context says so to the store.
+	signedIn bool
 }
 
 // locale is the language tag of the view's pages.
@@ -505,6 +657,21 @@ func (v view) in(lang string) view {
 		v.home = "/"
 	}
 	v.text = textFor(v.locale())
+	// The header's labels are written in the primary language, so its pages alone show them; every
+	// other language keeps its translation.
+	v.tabsRow = false
+	if lang == "" {
+		v.tabsRow = v.site.Theme.HomeLabel != nil || v.site.Theme.SolutionsLabel != nil
+		if label := v.site.Theme.HomeLabel; label != nil {
+			v.text.Home = *label
+		}
+		if label := v.site.Theme.SolutionsLabel; label != nil {
+			v.text.Solutions = *label
+		}
+	}
+	// The admin's header links show in every language and share the tab row; so do the request pages'
+	// two tabs, which do not fit beside the search on a phone.
+	v.tabsRow = v.tabsRow || len(v.site.Theme.HeaderLinks) > 0 || v.site.RequestForm
 	sum := sha256.Sum256([]byte(v.tag + "\x00" + lang))
 	v.etag = `"` + hex.EncodeToString(sum[:12]) + `"`
 	return v
@@ -534,7 +701,7 @@ func (s *Site) helpCenterAt(v view, base string) channels.HelpCenter {
 		look.Accent, look.AccentInk = palette.Accent.Hex(), palette.AccentInk.Hex()
 	}
 	site := v.site
-	return channels.HelpCenter{WorkspaceID: site.WorkspaceID, Slug: site.Slug, Name: site.Name, Trial: site.Trial, Address: v.address, Base: base,
+	return channels.HelpCenter{WorkspaceID: site.WorkspaceID, Slug: site.Slug, Name: site.Name, HelpCenterID: site.HelpCenterID, Primary: site.Primary, Trial: site.Trial, Address: v.address, Base: base,
 		NotFound: func(response http.ResponseWriter) { s.writeNotFound(response, base == "") }, Look: look, Languages: site.Languages}
 }
 
@@ -543,14 +710,16 @@ func (s *Site) newView(site domain.HelpCenterSite, base string, additions channe
 	if home == "" {
 		home = "/"
 	}
-	// Everything a page shows besides the knowledge base itself: the build (its templates and the chat's
-	// words count too, for a build whose version stays "dev"), the trial (noindex), the title, language
-	// and name the header uses, the address and the brand. The brand counts what is shown, not only the
+	// Everything a page shows besides the knowledge base itself: which help center of the workspace it
+	// is, the build (its templates and the chat's words count too, for a build whose version stays
+	// "dev"), the trial (noindex), the title, language and name the header uses, the address and the
+	// brand. The brand counts what is shown, not only the
 	// saved theme: a logo moved to the trash changes no content version.
 	brand := newBrand(site)
-	address := SiteURL(s.config.Origin, s.config.Domain, site.Slug, site.CustomHost)
-	sum := sha256.Sum256([]byte(strings.Join([]string{site.Slug, strconv.FormatInt(site.ContentVersion, 10), strconv.FormatBool(site.Trial),
-		site.Title, site.Locale, site.Name, base, address, s.config.Version, s.pages.fingerprint, chatVersion, brand.key, additions.Version, strings.Join(site.Languages, ",")}, "\x00")))
+	address := s.siteAddress(site)
+	sum := sha256.Sum256([]byte(strings.Join([]string{site.Slug, site.HelpCenterID, strconv.FormatInt(site.ContentVersion, 10), strconv.FormatBool(site.Trial),
+		site.Title, site.Locale, site.Name, base, address, s.config.Version, s.pages.fingerprint, chatVersion, brand.key, additions.Version, strings.Join(site.Languages, ","),
+		strconv.FormatBool(site.ShowAuthor)}, "\x00")))
 	v := view{site: site, base: base, home: home, address: address, brand: brand, additions: additions, tag: hex.EncodeToString(sum[:12])}
 	return v.in("")
 }
@@ -588,9 +757,18 @@ func securityHeaders(header http.Header) {
 func (s *Site) writePage(response http.ResponseWriter, request *http.Request, v view, status int, body []byte) {
 	header := response.Header()
 	securityHeaders(header)
-	if v.additions.ArticleScript != "" && v.additions.ArticleBox && bytes.Contains(body, []byte(`<script src="`)) {
+	// A page runs the scripts its own markup names and no other: the chat's on an article that has its
+	// box, the search box's on a page that has one. Each is allowed by its full address.
+	var scripts []string
+	if v.additions.ArticleScript != "" && v.additions.ArticleBox && bytes.Contains(body, []byte(`<script src="`+v.base+v.additions.ArticleScript)) {
 		script, _, _ := strings.Cut(v.additions.ArticleScript, "?")
-		header.Set("Content-Security-Policy", ScriptPolicy(v.address+script, ""))
+		scripts = append(scripts, v.address+script)
+	}
+	if bytes.Contains(body, []byte(`<script src="`+v.base+stylePath+s.pages.scriptName+`"`)) {
+		scripts = append(scripts, v.address+stylePath+s.pages.scriptName)
+	}
+	if len(scripts) > 0 {
+		header.Set("Content-Security-Policy", SearchPolicy(scripts...))
 	}
 	header.Set("Content-Type", "text/html; charset=utf-8")
 	header.Set("Content-Length", strconv.Itoa(len(body)))
@@ -626,19 +804,29 @@ func (s *Site) writeNotFound(response http.ResponseWriter, onHost bool) {
 }
 
 func (s *Site) writeSiteNotFound(response http.ResponseWriter, v view) {
-	body := s.pages.render("missing", s.page(v, "Page not found", nil))
+	s.writeNotFoundPage(response, v, nil, http.StatusNotFound)
+}
+
+// writeNotFoundPage is the help center's 404 page, with signIn, the sign-in box of a page kept for
+// signed-in customers, when it has one.
+func (s *Site) writeNotFoundPage(response http.ResponseWriter, v view, signIn *signInBox, status int) {
+	missing := s.page(v, "Page not found", nil)
+	missing.SuggestScript, missing.SuggestURL = "", ""
+	missing.SignIn = signIn
+	body := s.pages.render("missing", missing)
 	header := response.Header()
 	header.Del("ETag")
 	securityHeaders(header)
 	header.Set("Content-Type", "text/html; charset=utf-8")
 	header.Set("Cache-Control", "no-store")
 	header.Set("X-Robots-Tag", "noindex")
-	response.WriteHeader(http.StatusNotFound)
+	response.WriteHeader(status)
 	_, _ = response.Write(body)
 }
 
 func (s *Site) writeBusy(response http.ResponseWriter, wait time.Duration, base string) {
-	body := s.pages.render("busy", page{Lang: "en", T: uiTexts["en"], Title: "Too many requests", Style: base + stylePath + s.pages.styleName})
+	body := s.pages.render("busy", page{Lang: "en", T: uiTexts["en"], Title: "Too many requests", Style: base + stylePath + s.pages.styleName,
+		Favicon: base + stylePath + blankIconName})
 	header := response.Header()
 	securityHeaders(header)
 	header.Set("Content-Type", "text/html; charset=utf-8")
@@ -678,6 +866,33 @@ func (s *Site) writeAsset(response http.ResponseWriter, request *http.Request, c
 	}
 }
 
+// writeBlankIcon sends blankIcon. A day in caches, as its address does not name its content.
+func (s *Site) writeBlankIcon(response http.ResponseWriter, request *http.Request) {
+	header := response.Header()
+	header.Set("Content-Type", "image/png")
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Cache-Control", "public, max-age=86400")
+	header.Set("Content-Length", strconv.Itoa(len(blankIcon)))
+	response.WriteHeader(http.StatusOK)
+	if request.Method != http.MethodHead {
+		_, _ = response.Write(blankIcon)
+	}
+}
+
+// writeScript sends the search box's script. Its name holds the content's hash, so it never changes
+// under the same address.
+func (s *Site) writeScript(response http.ResponseWriter, request *http.Request, script []byte) {
+	header := response.Header()
+	header.Set("Content-Type", "text/javascript; charset=utf-8")
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Cache-Control", "public, max-age=31536000, immutable")
+	header.Set("Content-Length", strconv.Itoa(len(script)))
+	response.WriteHeader(http.StatusOK)
+	if request.Method != http.MethodHead {
+		_, _ = response.Write(script)
+	}
+}
+
 // video plays a library video that a published article shows (<id>), with ranges, or its poster
 // (<id>/poster/<version>), by the rule of image. A poster's address holds the end of its content
 // address, so an older version is a 404, never another picture a cache would keep.
@@ -688,7 +903,7 @@ func (s *Site) video(response http.ResponseWriter, request *http.Request, v view
 		s.writeSiteNotFound(response, v)
 		return
 	}
-	video, err := s.config.Store.HelpCenterVideo(request.Context(), site.WorkspaceID, id)
+	video, err := s.config.Store.HelpCenterVideo(request.Context(), site.WorkspaceID, site.HelpCenterID, id)
 	if errors.Is(err, domain.ErrKBMediaNotFound) || err == nil && !strings.HasPrefix(video.StorageKey, site.WorkspaceID+"/") {
 		s.writeSiteNotFound(response, v)
 		return
@@ -742,7 +957,7 @@ func (s *Site) image(response http.ResponseWriter, request *http.Request, v view
 		s.writeSiteNotFound(response, v)
 		return
 	}
-	image, err := s.config.Store.HelpCenterImage(request.Context(), site.WorkspaceID, id)
+	image, err := s.config.Store.HelpCenterImage(request.Context(), site.WorkspaceID, site.HelpCenterID, id)
 	// Storage keys start with the owning workspace id; a row pointing at another workspace's bytes is never served.
 	if errors.Is(err, domain.ErrKBImageNotFound) || err == nil && !strings.HasPrefix(image.StorageKey, site.WorkspaceID+"/") {
 		s.writeSiteNotFound(response, v)

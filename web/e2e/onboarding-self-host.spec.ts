@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import { colliedesk, databaseURL, mustColliedesk, psql, startServer, stopServer, uniqueSuffix, withDatabase } from './support/cli';
 import { ports } from './support/checkout';
-import { appNavigationWith, expectReadablePage, redeemLink } from './support/browser';
+import { appNavigationWith, expectReadablePage, openQuickStart, redeemLink } from './support/browser';
 
 // Journey 1: a self-hoster follows docs/self-host/README.md "From a clone" on an empty database.
 const port = ports.fresh;
@@ -42,11 +42,24 @@ test('self-host first run: fresh database, create-workspace, pairing link, empty
   expect(me.status()).toBe(200);
   expect((await me.json()).workspace.timezone, "the workspace starts on the creator's browser timezone").toBe('Europe/London');
 
+  // The list says it has nothing yet; the centre pane leads to the first step, email, with the import beside it and the
+  // way off Freshdesk at the team's own pace in one line (#267).
   const empty = page.getByRole('region', { name: 'Get started' });
-  await expect(empty).toContainText('No conversations yet');
-  const guide = page.getByRole('region', { name: 'Finish setting up' });
+  await expect(page.getByRole('region', { name: 'Conversation list' })).toContainText('No conversations yet');
+  await expect(empty.getByRole('heading', { level: 2, name: 'Receive customer email' })).toBeVisible();
+  await expect(empty.locator('.primary-action')).toHaveCount(1);
+  await expect(empty.getByRole('link', { name: 'Connect your support email' })).toHaveAttribute('href', '/setup/email');
+  await expect(empty.getByRole('link', { name: 'Coming from Freshdesk? Import your history' })).toHaveAttribute('href', '/setup/import');
+  await expect(empty).toContainText('Keep Freshdesk, import again, forward email last.');
+  // A self-hosted server has no plan: no trial line, no Founding.
+  await expect(empty.locator('.plan-line')).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Message body' })).toHaveCount(0);
+  // Quick start, beside the workspace name, carries the amber dot while a Set up step is left, and opens the steps.
+  await expect(page.locator('.quick-start-dot')).toBeVisible();
+  const guide = await openQuickStart(page);
   await expect(guide.getByRole('link', { name: /Receive customer email/ })).toHaveAttribute('href', '/setup/email');
-  await expect(guide.getByRole('link', { name: /Import from Freshdesk/ })).toHaveAttribute('href', '/setup/import');
+  // No help desk was named yet (About your team, #242): the import is not named after one.
+  await expect(guide.getByRole('link', { name: /Import your history/ })).toHaveAttribute('href', '/setup/import');
   await expect(guide.getByRole('link', { name: /Invite your team/ })).toHaveAttribute('href', '/setup/invite');
   await expectReadablePage(page);
 
@@ -57,11 +70,11 @@ test('self-host first run: fresh database, create-workspace, pairing link, empty
   await expect(page.getByRole('region', { name: 'Get started' })).toHaveCount(0);
   await page.unroute('**/api/v1/conversations?*');
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(empty).toContainText('No conversations yet');
+  await expect(empty.getByRole('heading', { level: 2, name: 'Receive customer email' })).toBeVisible();
 
   // Next steps open inside the app (no full page load).
   await page.evaluate(() => { (window as unknown as { stillHere: boolean }).stillHere = true; });
-  await guide.getByRole('link', { name: /Receive customer email/ }).click();
+  await (await openQuickStart(page)).getByRole('link', { name: /Receive customer email/ }).click();
   // The email step of the setup flow.
   await expect(page.getByRole('heading', { level: 1, name: 'Receive customer email', exact: true })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { stillHere?: boolean }).stillHere)).toBe(true);

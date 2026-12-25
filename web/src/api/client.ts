@@ -1,5 +1,5 @@
 import { routePermissions } from './route-permissions';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { AttachmentsTooLargeError, AttachmentStorageError } from './attachments-error';
 import { NotAnAgentError, signUpCloud } from './cloud-signup';
 import { OutboundRefusedError } from './outbound-error';
@@ -10,10 +10,12 @@ import { browserTimeZone } from '../lib/format-date';
 import type { operations } from './generated';
 import {
   agentListSchema, agentSchema, contactListSchema, contactSchema, conversationPageSchema, conversationSchema, inboxActivitySchema,
-  cloudWorkspaceChoicesSchema, consentLinkSchema, channelCountsSchema, emailChannelSettingsSchema, inboundSecretSchema, testMessageResultSchema, webFormSettingsSchema,
-  inviteCreatedSchema, inviteListSchema, meSchema, oauthAllowedSchema, oauthClientSchema, setupGuideHiddenSchema, setupProgressSchema, messageListSchema, messageSchema, timeEntryListSchema,
-  agentTokenSchema, roleListSchema, roleSchema, billingLinkSchema, bulkUpdateResultSchema, spamResultSchema, billingSchema, foundingSlotsSchema, migrationRequestSchema, trialOfferSchema, trialOfferAcceptedSchema, publicConfigSchema, redeemedSchema, renamedWorkspaceSchema, savedReplyListSchema, savedReplySchema, savedReplyVersionListSchema, trashedSavedReplyListSchema, sessionListSchema, tagListSchema, tagSchema, teamMemberSchema, workspaceSchema,
+  cloudWorkspaceChoicesSchema, cloudWorkspacesSchema, consentLinkSchema, channelCountsSchema, emailChannelSettingsSchema, inboundSecretSchema, testMessageResultSchema, webFormSettingsSchema,
+  invitePreviewSchema, markMentionsResultSchema, mentionEmailSchema, mentionListSchema, meSchema, oauthAllowedSchema, oauthClientSchema, setupGuideHiddenSchema, kbEditorChoiceSchema, setupProgressSchema, messageListSchema, messageSchema,
+  agentTokenSchema, roleListSchema, roleSchema, billingLinkSchema, bulkUpdateResultSchema, spamResultSchema, billingSchema, foundingSlotsSchema, migrationRequestSchema, trialOfferSchema, trialOfferAcceptedSchema, publicConfigSchema, redeemedSchema, renamedWorkspaceSchema, savedReplyListSchema, savedReplySchema, savedReplyVersionListSchema, noContentSchema, trashedSavedReplyListSchema, sessionListSchema, tagListSchema, tagSchema, teamMemberSchema, workspaceSchema,
 } from './schemas';
+import { forgetSignOut, rememberSignOut } from '../lib/sign-out-intent';
+import { knowWorkspace, sessionFetch } from './session-fetch';
 import type { Message, WorkspaceChoice } from './schemas';
 
 // UnauthorizedError means the browser has no valid session: never signed in, expired, or revoked.
@@ -114,8 +116,17 @@ export class ReplyConflictError extends Error {
   }
 }
 
+// NotFoundError is a 404: what was asked for is not there, or not in this workspace (the API answers the two
+// alike). Its message stays "API 404", as every failure's, so a page tells "gone" from a failed connection by its class.
+export class NotFoundError extends Error {
+  constructor() {
+    super('API 404');
+    this.name = 'NotFoundError';
+  }
+}
+
 function failure(status: number): Error {
-  return status === 401 ? new UnauthorizedError() : new Error(`API ${status}`);
+  return status === 401 ? new UnauthorizedError() : status === 404 ? new NotFoundError() : new Error(`API ${status}`);
 }
 
 async function planLimitFailure(response: Response): Promise<PlanLimitError> {
@@ -141,12 +152,12 @@ async function outboundRefusal(response: Response): Promise<Error> {
     const { code, message, retry_after_seconds: retry, refused_cc: refused, reply_to: replyTo, reason } = body.error ?? {};
     // A permission the caller lacks, a role beyond theirs, a member who outranks them: the message says
     // what is missing and how to get it, and detail keeps missing_permissions and ask.
-    if (['permission_missing', 'role_exceeds_yours', 'member_outranks_you', 'person_only'].includes(String(code)) && typeof message === 'string' && message)
+    if (['permission_missing', 'role_exceeds_yours', 'member_outranks_you', 'person_only', 'not_your_time_entry'].includes(String(code)) && typeof message === 'string' && message)
       return new PermissionError(message, body.error as { code?: unknown; [field: string]: unknown });
     if (code === 'storage_limit_reached' && typeof message === 'string' && message) return new AttachmentStorageError(message);
     // The knowledge base's video uploads: the answer says which upload holds the place, or whose it is.
-    if (['too_many_uploads', 'not_your_upload', 'server_busy', 'ai_checks_rate_limited', 'ai_drafts_rate_limited', 'rate_limited'].includes(String(code)) && typeof message === 'string' && message)
-      return new ConflictError(message, { code });
+    if (['too_many_uploads', 'not_your_upload', 'server_busy', 'ai_checks_rate_limited', 'ai_drafts_rate_limited', 'rate_limited', 'resend_too_soon', 'email_limit'].includes(String(code)) && typeof message === 'string' && message)
+      return new ConflictError(message, { code, retry_after: response.headers.get('Retry-After') });
     if (code === 'trial_outbound_restricted' || code === 'trial_outbound_limit') {
       const refusedCc = Array.isArray(refused) ? refused.filter((item): item is string => typeof item === 'string') : [];
       return new OutboundRefusedError(code, typeof message === 'string' ? message : '', typeof retry === 'number' ? retry : undefined, refusedCc,
@@ -201,11 +212,15 @@ function remember(list: readonly string[] | null) {
     else globalThis.localStorage?.removeItem(rememberedKey);
   } catch { /* storage refused (private mode, quota): the reads wait for the session instead */ }
 }
-const routeMatchers = routePermissions.map(([route, permission]) => [new RegExp(`^${route.replace(/\{[^}]+\}/g, '[^/]+')}$`), permission] as const);
+const routeMatchers = routePermissions.split('\n').flatMap((line) => {
+  const [permission, ...routes] = line.split(' ');
+  return routes.map((route) => [new RegExp(`^/api/v1/${route.replaceAll('*', '[^/]+')}$`), permission] as const);
+});
 
 // knowPermissions records the session's permissions; null means there is no session to go by.
 export function knowPermissions(list: readonly string[] | null) {
   held = list ? new Set(list) : null;
+  if (!list) knowWorkspace(undefined);
   remember(list);
   for (const go of waiting.splice(0)) go();
 }
@@ -220,6 +235,7 @@ export function forgetPermissionsKeepingMemory() {
 // forgetPermissions drops what is known of the session, as when it signs out (and between tests).
 export function forgetPermissions() {
   held = undefined;
+  knowWorkspace(undefined);
   remember(null);
   for (const go of waiting.splice(0)) go();
 }
@@ -246,19 +262,29 @@ export async function request<T>(path: string, schema: z.ZodType<T>, init?: Requ
   // Only a read is skipped: a change goes to the server, which decides it and says why. A known session is
   // checked at once, so a read goes out in the same tick as before.
   const permission = (init?.method ?? 'GET').toUpperCase() === 'GET' ? permissionOf(path) : undefined;
-  if (permission && !(held === undefined && remembered?.has(permission))) refuseUnheld(held === undefined ? await sessionPermissions() : held, permission);
+  if (permission && !(held === undefined && remembered?.has(permission))) {
+    const mine = held === undefined ? await sessionPermissions() : held;
+    // The page that asked may have gone while the read waited for the session: a cancelled read is never sent.
+    init?.signal?.throwIfAborted();
+    refuseUnheld(mine, permission);
+  }
   const parsed = await send(path, schema, init);
-  if (path === '/api/v1/auth/me') knowPermissions((parsed as { permissions?: string[] }).permissions ?? null);
+  if (path === '/api/v1/auth/me') {
+    const me = parsed as { permissions?: string[]; workspace?: { id: string } };
+    knowPermissions(me.permissions ?? null);
+    knowWorkspace(me.workspace?.id);
+  }
   return parsed;
 }
 
 async function send<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
   // A FormData body sets its own multipart Content-Type, with the boundary.
   const headers = init?.body instanceof FormData ? init.headers : { 'Content-Type': 'application/json', ...init?.headers };
-  const response = await fetch(path, { credentials: 'same-origin', ...init, headers });
+  const response = await sessionFetch(path, { ...init, headers });
   if (!response.ok) noteFailure(path, init, response);
   // Signed out: there is no session to go by, so nothing waits for one.
   if (response.status === 401 && path === '/api/v1/auth/me') knowPermissions(null);
+  await noteRevoked(response);
   if (response.status === 402) throw await planLimitFailure(response);
   if (response.status === 413) throw await tooLarge(response);
   if (response.status === 507) throw await diskFull(response);
@@ -273,7 +299,8 @@ async function send<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): 
 // trialOfferCall is request for the trial offer page, which explains every refusal itself: a 403 or 404
 // keeps its code and message instead of becoming a bare failure.
 async function trialOfferCall<T>(path: string, schema: z.ZodType<T>, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, { credentials: 'same-origin', ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } });
+  const response = await sessionFetch(path, { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } });
+  await noteRevoked(response);
   if (response.status === 401) throw new UnauthorizedError();
   if (!response.ok) {
     const refused = await invalidRequest(response);
@@ -284,8 +311,9 @@ async function trialOfferCall<T>(path: string, schema: z.ZodType<T>, init?: Requ
 }
 
 export async function requestNoContent(path: string, init: RequestInit): Promise<void> {
-  const response = await fetch(path, { credentials: 'same-origin', ...init });
+  const response = await sessionFetch(path, init);
   if (!response.ok) noteFailure(path, init, response);
+  await noteRevoked(response);
   if (!response.ok) throw failure(response.status);
 }
 
@@ -297,14 +325,16 @@ export type BulkConversationChanges = RequestBody<'bulkUpdateConversations'>['ch
 export const json = <Operation extends keyof operations>(value: RequestBody<Operation>): string => JSON.stringify(value);
 
 // The JSON body of an operation whose body is optional.
-type OptionalBody<Operation extends keyof operations> =
+export type OptionalBody<Operation extends keyof operations> =
   NonNullable<operations[Operation]['requestBody']> extends { content: { 'application/json': infer Body } } ? Body : never;
-const optionalJson = <Operation extends keyof operations>(value: OptionalBody<Operation>): string => JSON.stringify(value);
+export const optionalJson = <Operation extends keyof operations>(value: OptionalBody<Operation>): string => JSON.stringify(value);
 
-function messageForm(kind: string, body: string, files: File[], cc: string[], seen?: number, aiDraft?: string, draftFiles?: string[]): FormData {
+function messageForm(kind: string, body: string, files: File[], cc: string[], seen?: number, aiDraft?: string, draftFiles?: string[], mentions: string[] = []): FormData {
   const form = new FormData();
   form.append('kind', kind);
   form.append('body', body);
+  // The teammates a note asks, before the files: a mention refused stores none of them.
+  for (const mention of mentions) form.append('mentions', mention);
   if (aiDraft) form.append('ai_draft_id', aiDraft);
   // The draft's files the reply keeps; one empty field keeps none, no field keeps them all.
   if (draftFiles) for (const id of draftFiles.length > 0 ? draftFiles : ['']) form.append('ai_draft_file_ids', id);
@@ -316,12 +346,15 @@ function messageForm(kind: string, body: string, files: File[], cc: string[], se
   return form;
 }
 
+// CloudWorkspaceChoiceError carries the verified email's workspaces when it has more than one and none was named.
 export class CloudWorkspaceChoiceError extends Error {
+  readonly email: string;
   readonly workspaces: WorkspaceChoice[];
 
-  constructor(workspaces: WorkspaceChoice[]) {
+  constructor(email: string, workspaces: WorkspaceChoice[]) {
     super('Choose a workspace');
     this.name = 'CloudWorkspaceChoiceError';
+    this.email = email;
     this.workspaces = workspaces;
   }
 }
@@ -336,11 +369,27 @@ async function exchangeCloudSession(token: string, workspaceSlug?: string, next?
     body: JSON.stringify(body),
   });
   if (response.status === 409) {
-    throw new CloudWorkspaceChoiceError(cloudWorkspaceChoicesSchema.parse(await response.json()).workspaces);
+    const choices = cloudWorkspaceChoicesSchema.parse(await response.json());
+    throw new CloudWorkspaceChoiceError(choices.email, choices.workspaces);
   }
   if (response.status === 403 && (await errorCode(response)) === 'forbidden') throw new NotAnAgentError();
   if (!response.ok) throw new Error(`API ${response.status}`);
   return redeemedSchema.parse(await response.json());
+}
+
+// The workspaces of the identity provider's verified email, for the account menu's switch. The token is the
+// only proof sent: the workspace's cookie stays home, since its agent's address is not proven.
+async function listCloudWorkspaces(token: string) {
+  const response = await fetch('/api/v1/auth/cloud/workspaces', { credentials: 'omit', headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok) throw new Error(`API ${response.status}`);
+  return cloudWorkspacesSchema.parse(await response.json()).workspaces;
+}
+
+// noteRevoked remembers a 401 session_revoked as the person's Sign out: someone revoked this browser's session,
+// so the sign-in page ends the identity provider's session too. Whichever call learns it first counts, since the
+// server clears the cookie with that answer and later calls are plain 401s.
+async function noteRevoked(response: Response) {
+  if (response.status === 401 && (await errorCode(response.clone())) === 'session_revoked') rememberSignOut();
 }
 
 async function errorCode(response: Response): Promise<unknown> {
@@ -388,12 +437,19 @@ export const api = {
   exchangeCloudSession,
   signUpCloud,
   requestExportLink,
-  logout: () => requestNoContent('/api/v1/auth/logout', { method: 'POST' }),
+  listCloudWorkspaces,
+  // Signing out or in changes the session: the workspace of the old one is not named.
+  logout: () => { knowWorkspace(undefined); return requestNoContent('/api/v1/auth/logout', { method: 'POST' }).then(rememberSignOut); },
   // next is the page a sign-in on APP_ORIGIN opens on the workspace's own host (continue_url).
-  redeem: (token: string, label: string, next?: string) => request('/api/v1/auth/redeem', redeemedSchema, {
-    method: 'POST', body: json<'redeemLink'>({ token, label, session_type: 'cookie', timezone: browserTimeZone(), ...(next ? { next } : {}) }),
-  }),
-  me: () => request('/api/v1/auth/me', meSchema),
+  redeem: (token: string, label: string, next?: string) => {
+    knowWorkspace(undefined);
+    return request('/api/v1/auth/redeem', redeemedSchema, {
+      method: 'POST', body: json<'redeemLink'>({ token, label, session_type: 'cookie', timezone: browserTimeZone(), ...(next ? { next } : {}) }),
+    });
+  },
+  // What an invite link is, without using it; any other token answers 401 like an invalid link.
+  previewInvite: (token: string) => request(`/api/v1/auth/invite-preview?${new URLSearchParams({ token }).toString()}`, invitePreviewSchema),
+  me: () => request('/api/v1/auth/me', meSchema).then((me) => { forgetSignOut(); return me; }),
   // The AI app a consent page shows, and whether redirect_uri is its own (only then may the page go there).
   describeOAuthClient: (client_id: string, redirect_uri: string) =>
     request(`/api/v1/oauth/client?${new URLSearchParams({ client_id, redirect_uri }).toString()}`, oauthClientSchema),
@@ -403,6 +459,7 @@ export const api = {
     { method: 'POST', headers: { 'Idempotency-Key': key }, body: json<'allowOAuthClient'>(input) }),
   setupProgress: () => request('/api/v1/workspace/setup', setupProgressSchema),
   setSetupGuideHidden: (hidden: RequestBody<'setSetupGuideHidden'>['hidden']) => request('/api/v1/agents/me/setup-guide', setupGuideHiddenSchema, { method: 'PUT', body: json<'setSetupGuideHidden'>({ hidden }) }),
+  setKBEditor: (editor: RequestBody<'setKBEditor'>['editor']) => request('/api/v1/agents/me/kb-editor', kbEditorChoiceSchema, { method: 'PUT', body: json<'setKBEditor'>({ editor }) }),
   updateWorkspaceTimezone: (timezone: RequestBody<'updateWorkspaceTimezone'>['timezone']) => request('/api/v1/workspace/timezone', workspaceSchema, { method: 'PATCH', body: json<'updateWorkspaceTimezone'>({ timezone }) }),
   updateWorkspaceName: (name: RequestBody<'updateWorkspaceName'>['name']) => request('/api/v1/workspace/name', workspaceSchema, { method: 'PATCH', body: json<'updateWorkspaceName'>({ name }) }),
   // On the workspace's own host the answer carries continue_url: the desk moved to the new host.
@@ -424,9 +481,6 @@ export const api = {
   // A token follows a role whose permissions the person all holds (role_id) or holds a fixed list of permissions, never both.
   createAgentToken: (label: string, choice: Omit<RequestBody<'createAgentToken'>, 'label'>, key: string) => request('/api/v1/auth/tokens', agentTokenSchema, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json<'createAgentToken'>({ label, ...choice }) }),
   revokeSession: (id: string) => requestNoContent(`/api/v1/auth/sessions/${id}`, { method: 'DELETE' }),
-  invites: () => request('/api/v1/auth/invites', inviteListSchema),
-  createInvite: (email: string, roleIds: string[], key: string) => request('/api/v1/auth/invites', inviteCreatedSchema, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json<'createInvite'>({ email, ...(roleIds.length > 0 ? { role_ids: roleIds } : {}) }) }),
-  revokeInvite: (id: string) => requestNoContent(`/api/v1/auth/invites/${id}`, { method: 'DELETE' }),
   // signal lets a newer search cancel the request of the one it replaced.
   conversations: (query: string, signal?: AbortSignal) => request(`/api/v1/conversations?${query}`, conversationPageSchema, { signal }),
   inboxActivity: (since?: string) => request(`/api/v1/inbox/activity${since ? `?since=${encodeURIComponent(since)}` : ''}`, inboxActivitySchema),
@@ -444,25 +498,34 @@ export const api = {
   // offering the text again. The server waits for a send under the key that is still running.
   sentUnderKey: (id: string, key: string) => request(`/api/v1/conversations/${id}/messages?${new URLSearchParams({ idempotency_key: key })}`, messageListSchema)
     .then((page) => page.items.length > 0),
-  timeEntries: (id: string) => request(`/api/v1/conversations/${id}/time-entries`, timeEntryListSchema),
+  // Checked where it is drawn (features/inbox/time/time-api.ts), outside the first bundle.
+  timeEntries: (id: string) => request(`/api/v1/conversations/${id}/time-entries`, z.custom<unknown>()),
   // seen is the newest reply number the sender had seen when they started writing (409 ReplyConflictError when older).
   // aiDraft names the AI draft a reply was written from.
   // key names this submit (Idempotency-Key): a retry with the same key returns the message the first stored.
   // draftFiles names the files of the draft (aiDraft) the reply keeps; left out, it keeps them all.
   createMessage: (id: string, kind: RequestBody<'createMessage'>['kind'], body: string, files: File[] = [], cc: string[] = [], seen?: number, aiDraft?: string, key?: string,
-    draftFiles?: string[]) =>
+    draftFiles?: string[], mentions: string[] = []) =>
     request(`/api/v1/conversations/${id}/messages`, messageSchema, { method: 'POST', headers: key ? { 'Idempotency-Key': key } : undefined,
-      body: files.length > 0 ? messageForm(kind, body, files, cc, seen, aiDraft, draftFiles)
+      body: files.length > 0 ? messageForm(kind, body, files, cc, seen, aiDraft, draftFiles, mentions)
         : json<'createMessage'>({ kind, body, ...(cc.length > 0 ? { cc } : {}), ...(seen === undefined ? {} : { seen_reply_number: seen }), ...(aiDraft ? { ai_draft_id: aiDraft } : {}),
-          ...(aiDraft && draftFiles ? { ai_draft_file_ids: draftFiles } : {}) }) }),
+          ...(aiDraft && draftFiles ? { ai_draft_file_ids: draftFiles } : {}), ...(mentions.length > 0 ? { mentions } : {}) }) }),
+  // The notes that ask the person signed in: unread or all, newest first, a page after before.
+  mentions: (status: 'unread' | 'all', before?: string) => request(`/api/v1/mentions?${new URLSearchParams({ status, ...(before ? { before } : {}) })}`, mentionListSchema),
+  markMentionsRead: (value: RequestBody<'markMentionsRead'>) => request('/api/v1/mentions/read', markMentionsResultSchema, { method: 'PUT', body: json<'markMentionsRead'>(value) }),
+  setMentionEmail: (email: boolean) => request('/api/v1/agents/me/mention-email', mentionEmailSchema, { method: 'PATCH', body: json<'setMentionEmail'>({ email }) }),
   contacts: (search = '') => request(`/api/v1/contacts?search=${encodeURIComponent(search)}`, contactListSchema),
   createContact: (name: string, email: string, key: string) => request('/api/v1/contacts', contactSchema, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json<'createContact'>({ name, email }) }),
   agents: () => request('/api/v1/agents', agentListSchema),
   tags: () => request('/api/v1/tags', tagListSchema),
   createTag: (name: string, key: string) => request('/api/v1/tags', tagSchema, { method: 'POST', headers: { 'Idempotency-Key': key }, body: json<'createTag'>({ name }) }),
+  // Settings → Tags: every tag with how many conversations carry it.
+  tagsWithCounts: () => request('/api/v1/tags?counts=true', tagListSchema),
+  renameTag: (id: string, name: string) => request(`/api/v1/tags/${encodeURIComponent(id)}`, tagSchema, { method: 'PATCH', body: json<'updateTag'>({ name }) }),
+  deleteTag: (id: string) => request(`/api/v1/tags/${encodeURIComponent(id)}`, noContentSchema, { method: 'DELETE' }),
   savedReplies: () => request('/api/v1/saved-replies', savedReplyListSchema),
-  createSavedReply: (title: string, body: string, key: string) => request('/api/v1/saved-replies', savedReplySchema,
-    { method: 'POST', headers: { 'Idempotency-Key': key }, body: json<'createSavedReply'>({ title, body }) }),
+  createSavedReply: (title: string, body: string, key: string, actions?: RequestBody<'createSavedReply'>['actions']) => request('/api/v1/saved-replies', savedReplySchema,
+    { method: 'POST', headers: { 'Idempotency-Key': key }, body: json<'createSavedReply'>({ title, body, actions }) }),
   updateSavedReply: (id: string, value: RequestBody<'updateSavedReply'>) => request(`/api/v1/saved-replies/${id}`, savedReplySchema, { method: 'PATCH', body: json<'updateSavedReply'>(value) }),
   // updatedAt is the version the person saw; the server refuses the delete if the reply was saved since.
   deleteSavedReply: (id: string, updatedAt: string) => requestNoContent(`/api/v1/saved-replies/${id}?${new URLSearchParams({ updated_at: updatedAt })}`, { method: 'DELETE' }),

@@ -31,6 +31,63 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## chroma
+
+`github.com/alecthomas/chroma/v2` (https://github.com/alecthomas/chroma), used by the server to
+colour fenced code in help center articles. Only its lexers are included; its SVG formatter, which
+bundles a font under its own license, is not.
+
+```text
+Copyright (C) 2017 Alec Thomas
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## regexp2
+
+`github.com/dlclark/regexp2/v2` (https://github.com/dlclark/regexp2), the regular expression engine
+chroma's lexers run on.
+
+```text
+The MIT License (MIT)
+
+Copyright (c) Doug Clark
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## html-to-markdown v2
 
 `github.com/JohannesKaufmann/html-to-markdown/v2` (https://github.com/JohannesKaufmann/html-to-markdown),
@@ -100,6 +157,16 @@ these packages (read from the build's source map):
 | `@codemirror/commands`, `@codemirror/language`, `@codemirror/search`, `@codemirror/state`, `@codemirror/view` | 6.10.1, 6.13.1, 6.7.2, 6.7.6, 6.43.15 | MIT | Copyright (C) 2018-2021 by Marijn Haverbeke and others |
 | `@lezer/common`, `@lezer/highlight`, `@lezer/markdown` | 1.5.3, 1.2.5, 1.8.0 | MIT | Copyright (C) 2018, 2020 by Marijn Haverbeke and others |
 | `style-mod`, `w3c-keyname`, `crelt`, `@marijn/find-cluster-break` | 4.1.4, 2.2.8, 1.0.7, 1.0.4 | MIT | Copyright (C) 2016-2024 by Marijn Haverbeke and others |
+
+The visual editor (`web/src/features/kb/editor/visual/`) is a chunk of its own, built on Tiptap and
+ProseMirror. It holds exactly these packages (read from the build's source map):
+
+| Package | Version | License | Copyright |
+| --- | --- | --- | --- |
+| `@tiptap/core`, `@tiptap/extensions` and the `@tiptap/extension-*` packages it uses (blockquote, bold, code, code-block, document, hard-break, heading, horizontal-rule, image, italic, list, paragraph, strike, table, text, underline) | 3.33.0 | MIT | Copyright (c) 2025, Tiptap GmbH |
+| `prosemirror-model`, `prosemirror-state`, `prosemirror-transform`, `prosemirror-view`, `prosemirror-commands`, `prosemirror-keymap`, `prosemirror-history`, `prosemirror-schema-list`, `prosemirror-tables`, `prosemirror-gapcursor`, `prosemirror-dropcursor` | 1.25.13, 1.4.4, 1.12.7, 1.43.0, 1.7.2, 1.2.3, 1.5.2, 1.6.1, 1.8.5, 1.4.1, 1.8.4 | MIT | Copyright (C) 2015-2017 by Marijn Haverbeke and others |
+| `orderedmap`, `rope-sequence` | 2.1.1, 1.3.4 | MIT | Copyright (C) 2016 by Marijn Haverbeke and others |
+| `mdast-util-to-markdown`, `zwitch` | 2.2.0, 2.0.4 | MIT | Copyright (c) Titus Wormer |
 
 The preview beside it uses `react-markdown` and `remark-gfm` with the unified, mdast and micromark
 packages they depend on (MIT, Copyright (c) Titus Wormer and the unified collective;
@@ -389,3 +456,49 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
+
+## PDF reader
+
+`github.com/ledongthuc/pdf` (https://github.com/ledongthuc/pdf), a fork of `rsc.io/pdf`, used by the
+server to read the text of PDF files attached to knowledge base articles, for search
+(`server/internal/media`).
+
+```text
+Copyright (c) 2009 The Go Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## Simple Icons
+
+The Claude and OpenAI marks on the AI app consent page (`web/src/features/auth/app-marks.tsx`) are path data
+from [Simple Icons](https://github.com/simple-icons/simple-icons) 15.0.0, released under CC0 1.0 Universal.
+The marks themselves are trademarks of their owners; Colliedesk shows them only to name the app that asks to
+connect, and only when the server trusts that the app's metadata comes from that vendor.
+
+The social icons of the help center footer (`server/internal/helpcenter/theme-links.go`) are path data from
+Simple Icons 15.0.0 as well, except LinkedIn's, which is drawn for Colliedesk (Simple Icons has no LinkedIn mark).

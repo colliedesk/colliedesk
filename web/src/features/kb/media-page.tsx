@@ -11,6 +11,7 @@ import { Icon } from './editor/icons';
 import { kbApi } from './kb-api';
 import { reason } from './kb-tree';
 import { KBDialog, KBHead, KBToast, usePhone } from './kb-ui';
+import { HelpTip } from '../../ui/help-tip';
 import { mediaApi } from './media-api';
 import type { KBMedia, KBMediaUpload, MediaKind, MediaSort, MediaUsage } from './media-api';
 import { MediaDetail } from './media-detail';
@@ -20,6 +21,7 @@ import { baseName, useUploadQueue } from './media-uploads';
 import { can } from '../../lib/can';
 import type { UploadQueue, UploadRow } from './media-uploads';
 import { useHolds } from '../../lib/permissions-context';
+import { fileAccept } from './kb-file-types';
 
 export interface MediaSearch {
   q?: string;
@@ -31,7 +33,7 @@ export interface MediaSearch {
 export type MediaView = 'library' | 'unused' | 'trash';
 
 const viewPath = { library: '/knowledge/media', unused: '/knowledge/media/unused', trash: '/knowledge/media/trash' } as const;
-const accept = 'image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime,.mov';
+const accept = `image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime,.mov,${fileAccept}`;
 
 // Every change to the library can move items between the pages, so all of them are read again.
 function useRefreshMedia() {
@@ -191,7 +193,7 @@ function InProgress({ queue, items, onChanged }: { queue: UploadQueue; items: KB
   return (
     <section className="media-in-progress" aria-labelledby="media-in-progress-heading">
       <h3 id="media-in-progress-heading">{mediaMessages.inProgress}</h3>
-      <p className="kb-hint">{mediaMessages.inProgressHelp}</p>
+      <p className="kb-hint">{mediaMessages.inProgressHelp} <HelpTip label={mediaMessages.inProgress} text={mediaMessages.inProgressTip} /></p>
       {problem && <p role="alert" className="error-copy">{problem}</p>}
       <ul>
         {items.map((upload) => (
@@ -304,7 +306,7 @@ function Library({ search, go, onChanged, onUpload, tray }: { search: MediaSearc
           <span id="media-search-hint" className="sr-only">{mediaMessages.searchHint}</span>
           <fieldset className="segmented">
             <legend className="sr-only">{mediaMessages.kind}</legend>
-            {([[undefined, mediaMessages.anyKind], ['image', mediaMessages.images], ['video', mediaMessages.videos]] as const).map(([value, label]) => (
+            {([[undefined, mediaMessages.anyKind], ['image', mediaMessages.images], ['video', mediaMessages.videos], ['file', mediaMessages.files]] as const).map(([value, label]) => (
               <label key={label}><input type="radio" name="media-kind" checked={search.kind === value} onChange={() => go('library', { kind: value })} />{label}</label>
             ))}
           </fieldset>
@@ -628,7 +630,7 @@ function Trash({ onChanged }: { onChanged: () => void }) {
         <a href={viewPath.library}>{mediaMessages.heading}</a><span aria-hidden="true">/</span>
         <span aria-current="page" className="media-crumb-title">{mediaMessages.trashHeading}</span>
       </nav>
-      <p className="muted-copy media-trash-help">{mediaMessages.trashDescription}</p>
+      <p className="muted-copy media-trash-help">{mediaMessages.trashDescription} <HelpTip label={mediaMessages.trashHeading} text={mediaMessages.trashTip} /></p>
       {problem && <p role="alert" className="error-copy">{problem}</p>}
       {items.length > 0 && <div className="media-unused-tools">
         <SelectBar chosen={selection.chosen} total={items.length} onAll={selection.all} onClear={selection.clear}>

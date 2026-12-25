@@ -1,12 +1,14 @@
 import { useId, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { aiApi } from '../../api/ai';
-import type { AIChatPreview, AIChatSession, AIChatStatus, AIChatSummary, AIChatTurn, AIChatUsage, AISlot } from '../../api/ai';
-import { ConflictError } from '../../api/client';
+import type { AIChatSession, AIChatStatus, AIChatSummary, AIChatTurn, AIChatUsage, AISlot } from '../../api/ai';
+import { MarkdownBody } from '../inbox/markdown-body';
 import { formatDate, formatDay } from '../../lib/format-date';
 import { Dialog } from '../../ui/dialog';
+import { HelpTip } from '../../ui/help-tip';
 import { panelID, tabID, Tabs } from '../../ui/tabs';
 import { aiChatMessages as m } from './ai-chat-messages';
+import { Refused, useSaveChanges, useSettingsDraft } from './settings-edits';
 import './ai-settings.css';
 
 // The team's side of the help center's AI chat: the month's use (admins), the chats and a chat's
@@ -52,22 +54,24 @@ function Notices({ usage }: { usage: AIChatUsage }) {
 
 // CapForm sets the AI chat feature's own monthly spend limit, on a provider the workspace pays for.
 function CapForm({ slot, onSave }: { slot: AISlot; onSave: (cap: number | null) => Promise<unknown> }) {
-  const [value, setValue] = useState(slot.monthly_cap_micro_usd === null ? '' : dollars(slot.monthly_cap_micro_usd));
+  const initial = slot.monthly_cap_micro_usd === null ? '' : dollars(slot.monthly_cap_micro_usd);
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'invalid' | 'failed'>('idle');
-  const id = useId();
-  const save = () => {
-    const text = value.trim();
+  // The typed limit lives in the page, so opening another tab does not lose it, and the bar keeps naming it.
+  const [value, setValue] = useSettingsDraft('ai-chat-cap', initial, { label: m.capLabel, save: (typed) => {
+    const text = typed.trim();
     const amount = Number(text);
-    if (text !== '' && !(Number.isFinite(amount) && amount > 0)) { setState('invalid'); return; }
+    if (text !== '' && !(Number.isFinite(amount) && amount > 0)) { setState('invalid'); return Promise.reject(new Refused(m.capInvalid)); }
     setState('saving');
-    onSave(text === '' ? null : Math.round(amount * 1e6)).then(() => setState('saved'), () => setState('failed'));
-  };
-  return <form className="aic-cap" onSubmit={(event) => { event.preventDefault(); if (state !== 'saving') save(); }}>
-    <label className="field" htmlFor={id}><span>{m.capLabel}</span>
-      <input id={id} inputMode="decimal" value={value} aria-invalid={state === 'invalid' ? true : undefined} aria-describedby={`${id}-hint`}
-        onChange={(event) => { setValue(event.target.value); setState('idle'); }} /></label>
+    return onSave(text === '' ? null : Math.round(amount * 1e6)).then(() => setState('saved'), (error: unknown) => { setState('failed'); throw error; });
+  } });
+  const id = useId();
+  const saveChanges = useSaveChanges();
+  return <form className="aic-cap" onSubmit={(event) => { event.preventDefault(); if (state !== 'saving') void saveChanges(); }}>
+    <div className="field"><span className="heading-with-tip"><label className="field-label" htmlFor={id}>{m.capLabel}</label><HelpTip label={m.capLabel} text={m.capWhy} id={`${id}-tip`} /></span>
+      <input id={id} inputMode="decimal" value={value} aria-invalid={state === 'invalid' ? true : undefined} aria-describedby={`${id}-hint ${id}-tip`}
+        onChange={(event) => { setValue(event.target.value); setState('idle'); }} /></div>
     <small id={`${id}-hint`} className="muted-copy">{state === 'invalid' ? m.capInvalid : m.capHint}</small>
-    <span className="button-row"><button type="submit" disabled={state === 'saving'}>{state === 'saving' ? m.capSaving : m.capSave}</button>
+    <span className="button-row">
       {state === 'saved' && <span role="status" className="muted-copy">{m.capSaved}</span>}
       {state === 'failed' && <span role="alert" className="error-copy">{m.capFailed}</span>}</span>
   </form>;
@@ -97,34 +101,6 @@ function Month({ usage, slot, onSetCap, serverPrices }: { usage: AIChatUsage; sl
       <span className="aic-figure">{usage.chats.toLocaleString()}</span>
       <span className="ai-meter-left">{m.chatsLine(usage.handed_off, usage.rated_helpful, usage.rated)}</span>
     </div>
-  </section>;
-}
-
-// TryIt asks the chat as a customer would, from Settings: the whole answer, nothing stored.
-function TryIt({ on }: { on: boolean }) {
-  const [question, setQuestion] = useState('');
-  const id = useId();
-  const ask = useMutation({ mutationFn: (text: string) => aiApi.chatPreview(text, crypto.randomUUID()) });
-  const answer: AIChatPreview | undefined = ask.data;
-  const off = !on || (ask.error instanceof ConflictError && ask.error.detail?.code === 'ai_feature_off');
-  return <section className="panel aic-try" aria-labelledby={`${id}-heading`}>
-    <div className="aic-chats-head"><h2 id={`${id}-heading`}>{m.try}</h2>
-      {(answer || ask.isError) && <button type="button" onClick={() => { ask.reset(); setQuestion(''); }}>{m.tryClear}</button>}</div>
-    <p className="muted-copy">{m.tryHelp}</p>
-    {off ? <p className="notice notice-plain" role="status"><span>{m.tryOff}</span></p>
-      : <form className="aic-try-form" onSubmit={(event) => { event.preventDefault(); if (!ask.isPending && question.trim()) ask.mutate(question.trim()); }}>
-          <label className="field" htmlFor={id}><span>{m.tryLabel}</span>
-            <textarea id={id} rows={2} maxLength={1000} value={question} onChange={(event) => setQuestion(event.target.value)} /></label>
-          <span className="button-row"><button type="submit" className="primary-action" disabled={ask.isPending || !question.trim()}>{ask.isPending ? m.tryAsking : m.tryAsk}</button></span>
-        </form>}
-    {ask.isError && !off && <p role="alert" className="error-copy">{m.tryFailed}</p>}
-    {answer && <div className="aic-turn" aria-live="polite">
-      {answer.answer && <div className="aic-said"><b>{m.ai}</b><p>{cited(answer.answer, answer.sources)}</p></div>}
-      {answer.sources.length > 0 && <ul className="aic-sources" aria-label={m.sources}>{answer.sources.map((source, at) =>
-        <li key={source.number}>{source.folder && <small>{source.folder}</small>}{`${at + 1}. ${source.title}`}</li>)}</ul>}
-      <p className="aic-turn-foot">{answer.status === 'no_source' ? m.tryNoSource : answer.status === 'over_limit' ? m.tryOver
-        : m.tryMeta((answer.took_ms / 1000).toFixed(1), answer.whole, answer.articles)}</p>
-    </div>}
   </section>;
 }
 
@@ -178,14 +154,14 @@ function ChatRow({ chat, timezone, onOpen }: { chat: AIChatSummary; timezone: st
   </tr>;
 }
 
-// AIChatPanel is the AI chat tab of Settings → Built-in AI. slot is the AI chat feature, whose own monthly
+// AIChatPanel is the AI chat tab of Settings → AI & agents. slot is the AI chat feature, whose own monthly
 // limit onSetCap changes where the plan sets none.
 // serverPrices: the server has an AI provider of its own, whose ai.server.prices setting can price the chat's model.
 export function AIChatPanel({ timezone, onOpen, slot, onSetCap, isAdmin = true, serverPrices = true }: {
   timezone: string; onOpen: (id: string) => void; slot?: AISlot; onSetCap?: (cap: number | null) => Promise<unknown>; isAdmin?: boolean; serverPrices?: boolean;
 }) {
   const client = useQueryClient();
-  // The month's use and Try it are an admin's (spend); every member reads the chats.
+  // The month's use is an admin's (spend); every member reads the chats.
   const usage = useQuery({ queryKey: ['ai-chat-usage'], queryFn: aiApi.chatUsage, enabled: isAdmin });
   if (!isAdmin) return <ChatList timezone={timezone} onOpen={onOpen} />;
   const setCap = onSetCap && ((cap: number | null) => onSetCap(cap).then(() => client.invalidateQueries({ queryKey: ['ai-chat-usage'] })));
@@ -193,7 +169,8 @@ export function AIChatPanel({ timezone, onOpen, slot, onSetCap, isAdmin = true, 
     {usage.data && <Notices usage={usage.data} />}
     {usage.isError && <p role="alert" className="error-copy">{m.usageFailed}</p>}
     {usage.data ? <Month usage={usage.data} slot={slot} onSetCap={setCap} serverPrices={serverPrices} /> : !usage.isError && <section className="panel aic-month" aria-busy="true" aria-label={m.month} />}
-    <TryIt on={slot?.active ?? false} />
+    <p className="notice notice-plain aic-test-link" role="status"><span>{m.testElsewhere}</span>
+      <span className="notice-actions"><a href="/settings/help-chat">{m.openHelpChat}</a></span></p>
     <ChatList timezone={timezone} onOpen={onOpen} />
   </>;
 }
@@ -201,7 +178,8 @@ export function AIChatPanel({ timezone, onOpen, slot, onSetCap, isAdmin = true, 
 function Turn({ turn, timezone }: { turn: AIChatTurn; timezone: string }) {
   return <li className="aic-turn">
     <div className="aic-said"><b>{m.customer}</b><p>{turn.question ?? m.textGone}</p></div>
-    {turn.answer !== null && <div className="aic-said"><b>{m.ai}</b><p>{cited(turn.answer, [...turn.sources].sort((a, b) => a.ordinal - b.ordinal))}</p></div>}
+    {/* The AI writes Markdown (bold, lists): it reads as the customer saw it, never with its asterisks. */}
+    {turn.answer !== null && <div className="aic-said"><b>{m.ai}</b><div className="aic-answer"><MarkdownBody text={cited(turn.answer, [...turn.sources].sort((a, b) => a.ordinal - b.ordinal))} /></div></div>}
     {turn.sources.length > 0 && <ul className="aic-sources" aria-label={m.sources}>{turn.sources.map((source) =>
       <li key={source.ordinal}>{source.folder && <small>{source.folder}</small>}{source.title ?? `#${source.number}`}</li>)}</ul>}
     <div className="aic-turn-foot"><span className={`status ${turnClass(turn.status)}`}>{m.turnStatus[turn.status]}</span>
@@ -235,15 +213,16 @@ export function ChatTranscript({ id, timezone, canDelete, back, backHref, onBack
           {canDelete && <button type="button" className="danger-action" onClick={() => setConfirm(true)}>{m.delete}</button>}
         </span>
       </header>
-      {data.history_cut_at && <p className="muted-copy">{m.historyCut(formatDate(data.history_cut_at, timezone))}</p>}
+      {data.history_cut_at && <p className="muted-copy">{m.historyCut} <HelpTip label={m.historyCutLabel} text={m.historyCutWhy(formatDate(data.history_cut_at, timezone))} /></p>}
       <ol className="aic-turns">{data.transcript.map((turn) => <Turn key={turn.id} turn={turn} timezone={timezone} />)}</ol>
       {data.status === 'handed_off' && <p className="muted-copy">{m.handedOff}</p>}
     </section>
-    {confirm && <Dialog title={m.deleteTitle} help={m.deleteBody(data.conversation_id !== null)} closeLabel={m.cancel} alert onClose={() => setConfirm(false)}
+    {confirm && <Dialog title={m.deleteTitle} closeLabel={m.cancel} alert onClose={() => setConfirm(false)}
       onSubmit={() => { if (!remove.isPending) remove.mutate(); }}
       footer={<><button type="button" onClick={() => setConfirm(false)} autoFocus>{m.cancel}</button>
         <button type="submit" className="danger-action" disabled={remove.isPending}>{remove.isPending ? m.deleting : m.delete}</button></>}>
       {remove.isError && <p role="alert" className="error-copy">{m.deleteFailed}</p>}
+      <p data-quiet="consequence">{m.deleteBody(data.conversation_id !== null)}</p>
     </Dialog>}
   </div>;
 }

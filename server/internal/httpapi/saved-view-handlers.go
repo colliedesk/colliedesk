@@ -30,6 +30,7 @@ type conversationFilters struct {
 	Awaiting        string   `json:"awaiting,omitempty"`
 	HasPendingDraft *bool    `json:"has_pending_draft,omitempty"`
 	DeliveryFailed  *bool    `json:"delivery_failed,omitempty"`
+	AIToCheck       *bool    `json:"ai_to_check,omitempty"`
 	Source          string   `json:"source,omitempty"`
 	Channel         []string `json:"channel,omitempty"`
 	ChannelID       []string `json:"channel_id,omitempty"`
@@ -40,12 +41,18 @@ type conversationFilters struct {
 	Sort            string   `json:"sort,omitempty"`
 	Search          string   `json:"search,omitempty"`
 	SLA             []string `json:"sla,omitempty"`
+	Satisfaction    []string `json:"satisfaction,omitempty"`
+	RatedAfter      string   `json:"rated_after,omitempty"`
+	RatedBefore     string   `json:"rated_before,omitempty"`
+	Field           []string `json:"field,omitempty"`
+	Group           []string `json:"group,omitempty"`
 }
 
 // query is the same filters as GET /conversations takes them.
 func (f conversationFilters) query() url.Values {
 	query := url.Values{}
-	lists := map[string][]string{"status": f.Status, "priority": f.Priority, "assignee": f.Assignee, "tag": f.Tag, "channel": f.Channel, "channel_id": f.ChannelID, "sla": f.SLA}
+	lists := map[string][]string{"status": f.Status, "priority": f.Priority, "assignee": f.Assignee, "tag": f.Tag, "channel": f.Channel, "channel_id": f.ChannelID, "sla": f.SLA,
+		"satisfaction": f.Satisfaction, "field": f.Field, "group": f.Group}
 	for key, values := range lists {
 		if len(values) > 0 {
 			query.Set(key, strings.Join(values, ","))
@@ -53,13 +60,13 @@ func (f conversationFilters) query() url.Values {
 	}
 	texts := map[string]string{"tag_match": f.TagMatch, "contact": f.Contact, "organization": f.Organization, "awaiting": f.Awaiting,
 		"source": f.Source, "created_after": f.CreatedAfter, "created_before": f.CreatedBefore, "updated_after": f.UpdatedAfter,
-		"updated_before": f.UpdatedBefore, "sort": f.Sort, "search": f.Search}
+		"updated_before": f.UpdatedBefore, "sort": f.Sort, "search": f.Search, "rated_after": f.RatedAfter, "rated_before": f.RatedBefore}
 	for key, value := range texts {
 		if value != "" {
 			query.Set(key, value)
 		}
 	}
-	for key, value := range map[string]*bool{"has_pending_draft": f.HasPendingDraft, "delivery_failed": f.DeliveryFailed} {
+	for key, value := range map[string]*bool{"has_pending_draft": f.HasPendingDraft, "delivery_failed": f.DeliveryFailed, "ai_to_check": f.AIToCheck} {
 		if value != nil {
 			query.Set(key, strconv.FormatBool(*value))
 		}
@@ -89,6 +96,31 @@ func checkedFilters(raw json.RawMessage, channels []string) (json.RawMessage, er
 	return canonical, nil
 }
 
+// checkViewFields refuses a view filtering by a field, option or group the workspace does not have. It
+// runs before the view is written, outside its transaction.
+func (a *API) checkViewFields(ctx context.Context, workspaceID string, raw json.RawMessage) error {
+	var filters struct {
+		Field []string `json:"field"`
+		Group []string `json:"group"`
+	}
+	if json.Unmarshal(raw, &filters) != nil {
+		return nil // filters the area's own check refuses
+	}
+	if len(filters.Group) > 0 {
+		if err := a.store.CheckGroupFilter(ctx, workspaceID, filters.Group); err != nil {
+			return err
+		}
+	}
+	if len(filters.Field) == 0 {
+		return nil
+	}
+	conditions, err := fieldFilterFromQuery(strings.Join(filters.Field, ","))
+	if err != nil {
+		return err
+	}
+	return a.store.CheckFieldConditions(ctx, workspaceID, conditions)
+}
+
 func checkedViewName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > domain.MaxSavedViewName {
@@ -109,7 +141,10 @@ func writeSavedViewError(response http.ResponseWriter, err error) {
 		writeError(response, http.StatusBadRequest, "invalid_request", message)
 		return
 	}
+	var invalidKB *domain.InvalidKBError
 	switch {
+	case errors.As(err, &invalidKB):
+		writeError(response, http.StatusBadRequest, "invalid_request", invalidKB.Message)
 	case errors.Is(err, domain.ErrSavedViewNameTaken):
 		writeError(response, http.StatusConflict, "duplicate_name", "A view with this name already exists. Names are compared ignoring case, among your personal views and among the shared ones; pick another name.")
 	case errors.Is(err, domain.ErrSavedViewLimit):
@@ -134,8 +169,13 @@ func savedViewID(response http.ResponseWriter, request *http.Request) (string, b
 }
 
 func (a *API) listSavedViews(response http.ResponseWriter, request *http.Request) {
+	area, err := checkedViewArea(request.URL.Query().Get("area"))
+	if err != nil {
+		writeSavedViewError(response, err)
+		return
+	}
 	who := principal(request)
-	items, err := a.store.ListSavedViews(request.Context(), who.Workspace.ID, who.Agent.ID)
+	items, err := a.store.ListSavedViews(request.Context(), who.Workspace.ID, who.Agent.ID, area)
 	if err != nil {
 		writeStoreError(response, err)
 		return
@@ -144,8 +184,13 @@ func (a *API) listSavedViews(response http.ResponseWriter, request *http.Request
 }
 
 func (a *API) listDeletedSavedViews(response http.ResponseWriter, request *http.Request) {
+	area, err := checkedViewArea(request.URL.Query().Get("area"))
+	if err != nil {
+		writeSavedViewError(response, err)
+		return
+	}
 	who := principal(request)
-	items, err := a.store.ListDeletedSavedViews(request.Context(), who.Workspace.ID, who.Agent.ID)
+	items, err := a.store.ListDeletedSavedViews(request.Context(), who.Workspace.ID, who.Agent.ID, area)
 	if err != nil {
 		writeStoreError(response, err)
 		return
@@ -156,6 +201,7 @@ func (a *API) listDeletedSavedViews(response http.ResponseWriter, request *http.
 func (a *API) createSavedView(response http.ResponseWriter, request *http.Request) {
 	var input struct {
 		Name    string          `json:"name"`
+		Area    string          `json:"area"`
 		Scope   string          `json:"scope"`
 		Filters json.RawMessage `json:"filters"`
 	}
@@ -167,17 +213,24 @@ func (a *API) createSavedView(response http.ResponseWriter, request *http.Reques
 	if err == nil {
 		err = checkedViewScope(input.Scope)
 	}
+	var area string
+	if err == nil {
+		area, err = checkedViewArea(input.Area)
+	}
 	var filters json.RawMessage
 	if err == nil {
-		filters, err = checkedFilters(input.Filters, a.conversationChannels())
+		filters, err = a.checkedViewFilters(request.Context(), principal(request).Workspace.ID, area, input.Filters)
+	}
+	if err == nil {
+		err = a.checkViewFields(request.Context(), principal(request).Workspace.ID, filters)
 	}
 	if err != nil {
 		writeSavedViewError(response, err)
 		return
 	}
 	who := principal(request)
-	a.createOnce(response, request, createSavedViewOperation, []string{name, input.Scope, string(filters)}, func(ctx context.Context) (any, error) {
-		view, err := a.store.CreateSavedView(ctx, who.Workspace.ID, who.Agent.ID, name, input.Scope, filters)
+	a.createOnce(response, request, createSavedViewOperation, []string{name, area, input.Scope, string(filters)}, func(ctx context.Context) (any, error) {
+		view, err := a.store.CreateSavedView(ctx, who.Workspace.ID, who.Agent.ID, area, name, input.Scope, filters)
 		if err != nil {
 			writeSavedViewError(response, err)
 			return nil, errAnswered
@@ -201,7 +254,10 @@ func (a *API) updateSavedView(response http.ResponseWriter, request *http.Reques
 		writeError(response, http.StatusBadRequest, "invalid_request", "Send the updated_at you last read, and a new name, scope or filters.")
 		return
 	}
-	change := store.SavedViewChange{Seen: *input.UpdatedAt}
+	workspaceID := principal(request).Workspace.ID
+	change := store.SavedViewChange{Seen: *input.UpdatedAt, Filters: input.Filters, CheckFilters: func(area string, raw json.RawMessage) (json.RawMessage, error) {
+		return a.checkedViewFilters(request.Context(), workspaceID, area, raw)
+	}}
 	var err error
 	if input.Name != nil {
 		var name string
@@ -215,7 +271,7 @@ func (a *API) updateSavedView(response http.ResponseWriter, request *http.Reques
 		}
 	}
 	if err == nil && input.Filters != nil {
-		change.Filters, err = checkedFilters(input.Filters, a.conversationChannels())
+		err = a.checkViewFields(request.Context(), workspaceID, input.Filters)
 	}
 	if err != nil {
 		writeSavedViewError(response, err)

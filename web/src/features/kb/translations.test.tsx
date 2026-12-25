@@ -12,6 +12,16 @@ import { article, change, ids, json, me, refusal, serve } from './kb.test.fixtur
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
 afterEach(() => { navigate.mockReset(); vi.unstubAllGlobals(); });
+// A file's parts go through XMLHttpRequest (for the progress); here they land at once.
+vi.mock('./media-api', async (original) => ({
+  ...(await original<typeof import('./media-api')>()),
+  sendPart: async (_id: string, part: Blob, first: number, size: number, onSent: (bytes: number) => void) => {
+    onSent(part.size);
+    return { status: 200, body: { ...upload, size, offset: first + part.size }, offset: String(first + part.size) };
+  },
+}));
+const upload = { id: '77777777-0000-4000-8000-000000000031', kind: 'file', name: 'Garantie.pdf', size: 12, offset: 0, part_size: 8,
+  expires_at: '2026-10-22T00:00:00Z', media_id: null, created_by: null, created_at: '2026-10-21T00:00:00Z' };
 
 function show(node: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -25,8 +35,8 @@ const languages = (visible = false) => ({
 
 const translation = (fields: Record<string, unknown> = {}) => ({
   article_id: ids.article, locale: 'fr', title: 'Réinitialiser', slug: 'réinitialiser', status: 'draft', published_at: null, outdated: true, outdated_at: '2026-10-03T00:00:00Z',
-  created_at: '2026-10-02T00:00:00Z', updated_at: '2026-10-02T00:00:00Z', in_trash: false, last_change: change, url: 'https://desk.example.com/help/acme/fr/a/7-r',
-  body_md: 'Ouvrez **Réglages**.', seo_title: '', seo_description: '', has_source_html: false, deleted_at: null, language_visible: true,
+  created_at: '2026-10-02T00:00:00Z', updated_at: '2026-10-02T00:00:00Z', in_trash: false, has_draft: false, draft: null, last_change: change, url: 'https://desk.example.com/help/acme/fr/a/7-r',
+  body_md: 'Ouvrez **Réglages**.', seo_title: '', seo_description: '', has_source_html: false, deleted_at: null, language_visible: true, attachments: [],
   original: { id: ids.article, number: 7, locale: 'en', title: 'Reset your password', body_md: 'Open **Settings**, then Security.', seo_title: '', seo_description: '',
     status: 'published', collection_id: ids.setup, collection_name: 'Setup', version: 3, updated_at: '2026-10-03T00:00:00Z' },
   ...fields,
@@ -105,10 +115,36 @@ test('a translation saved elsewhere while one is typing keeps the typed text and
   await client.refetchQueries();
   await waitFor(() => expect(client.getQueryData(['kb-translation', ids.article, 'fr'])).toMatchObject({ updated_at: '2026-10-05T00:00:00Z' }));
   expect(screen.getByRole('textbox', { name: 'Text' })).toHaveValue('Mon texte pas encore enregistré.');
-  expect(await screen.findByRole('alert')).toHaveTextContent('Someone saved this translation after you opened it.');
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Someone saved this translation after you opened it.');
+  // Both versions are shown, line by line, before the person picks one.
+  expect(alert).toHaveTextContent('Only in theirs: Leur version.');
+  expect(alert).toHaveTextContent('Only in yours: Mon texte pas encore enregistré.');
   // Save mine over theirs: over the version they saved, so nothing of theirs is lost (it is in the history).
   fireEvent.click(screen.getByRole('button', { name: 'Save mine over theirs' }));
   await waitFor(() => expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ updated_at: '2026-10-05T00:00:00Z', body_md: 'Mon texte pas encore enregistré.' }));
+});
+
+test('a translation save refused as saved elsewhere shows both versions to choose from', async () => {
+  let saved = translation();
+  serve({
+    'GET /api/v1/auth/me': () => json(200, me),
+    'GET /api/v1/help-center/languages': () => json(200, languages(true)),
+    [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ translations: [saved] })),
+    [`GET /api/v1/kb/articles/${ids.article}/translations/fr`]: () => json(200, saved),
+    [`PATCH /api/v1/kb/articles/${ids.article}/translations/fr`]: () => {
+      saved = translation({ body_md: 'Leur version.', updated_at: '2026-10-05T00:00:00Z' });
+      return refusal(409, 'changed_elsewhere', 'The translation changed since you opened it.');
+    },
+  });
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><PermissionsContext.Provider value={permissionsOf('admin')}><TranslationRoute articleId={ids.article} locale="fr" /></PermissionsContext.Provider></QueryClientProvider>);
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Text' }), { target: { value: 'Mon texte.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Someone saved this translation after you opened it.');
+  await waitFor(() => expect(alert).toHaveTextContent('Only in theirs: Leur version.'));
+  expect(alert).toHaveTextContent('Only in yours: Mon texte.');
+  expect(screen.getByRole('textbox', { name: 'Text' })).toHaveValue('Mon texte.');
 });
 
 test('a translation saved elsewhere while nothing is typed is shown as saved', async () => {
@@ -180,6 +216,22 @@ test('a save shows what was saved even before the page reads the translation aga
   expect(screen.queryByText(/Someone saved this translation/)).not.toBeInTheDocument();
 });
 
+test('a saved text whose formatting tags the server respells shows the stored spelling and leaves nothing to save', async () => {
+  serve({
+    'GET /api/v1/auth/me': () => json(200, me),
+    'GET /api/v1/help-center/languages': () => json(200, languages(true)),
+    [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ translations: [translation()] })),
+    [`GET /api/v1/kb/articles/${ids.article}/translations/fr`]: () => json(200, translation()),
+    [`PATCH /api/v1/kb/articles/${ids.article}/translations/fr`]: () => json(200, translation({ body_md: 'Ouvrez <u>Réglages</u>.', updated_at: '2026-10-06T00:00:00Z' })),
+  });
+  show(<TranslationRoute articleId={ids.article} locale="fr" />);
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Text' }), { target: { value: 'Ouvrez <U>Réglages</U>.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByText('Saved');
+  expect(screen.getByRole('textbox', { name: 'Text' })).toHaveValue('Ouvrez <u>Réglages</u>.');
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
 test('a published translation keeps Save in reach: history, unpublish and delete are in its menu, as on an article', async () => {
   serve({
     'GET /api/v1/auth/me': () => json(200, me),
@@ -232,4 +284,82 @@ test('languages count one draft as one, and move up and down in the order the he
   fireEvent.click(screen.getByRole('button', { name: 'Move Spanish (es) up' }));
   await waitFor(() => expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ languages: [{ locale: 'es', visible: false }, { locale: 'fr', visible: true }] }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Move Spanish (es) up' })).toBeDisabled());
+});
+
+// Each row keeps one short line; the how and why sit in the tip next to it.
+test('the languages page says what a translation is in one line, and who sees a language in a tip', async () => {
+  serve({ 'GET /api/v1/help-center/languages': () => json(200, languages()) });
+  show(<LanguagesRoute search={{}} />);
+  const section = (await screen.findByRole('heading', { name: 'Languages' })).closest('section') as HTMLElement;
+  expect(section).toHaveTextContent('Translations are other languages of the same article.');
+  expect(within(section).getByRole('button', { name: 'About Languages' })).toHaveAccessibleDescription('Customers see a language only while you show it, and only its published translations.');
+});
+
+test('the primary language says what is written in it in one line, and where to change it in a tip', async () => {
+  serve({ 'GET /api/v1/help-center/languages': () => json(200, languages()) });
+  show(<LanguagesRoute search={{}} />);
+  const primary = (await screen.findByText('Primary language')).closest('div') as HTMLElement;
+  expect(primary).toHaveTextContent('The articles are written in it.');
+  expect(within(primary).getByRole('button', { name: 'About Primary language' })).toHaveAccessibleDescription('Change it in Settings, Help center.');
+});
+
+test('translations in an unlisted language say who sees them in one line, and that they are kept in a tip', async () => {
+  serve({ 'GET /api/v1/help-center/languages': () => json(200, { ...languages(), unlisted: ['de'] }) });
+  show(<LanguagesRoute search={{}} />);
+  const note = (await screen.findByText('Translations in languages the help center does not list')).closest('div') as HTMLElement;
+  expect(note).toHaveTextContent('Customers never see them. Add the language to show them.');
+  expect(within(note).getByRole('button', { name: 'About Translations in languages the help center does not list' })).toHaveAccessibleDescription('They are kept and can be edited or deleted.');
+});
+
+test('a translation of a draft article says it is not public yet in one line', async () => {
+  serve({
+    'GET /api/v1/auth/me': () => json(200, me),
+    'GET /api/v1/help-center/languages': () => json(200, languages(true)),
+    [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ translations: [translation()] })),
+    [`GET /api/v1/kb/articles/${ids.article}/translations/fr`]: () => json(200, translation({ original: { ...translation().original, status: 'draft' } })),
+  });
+  show(<TranslationRoute articleId={ids.article} locale="fr" />);
+  expect(await screen.findByText('This translation goes public once the article is published.')).toBeInTheDocument();
+});
+
+test('deleting a translation says it can be restored for 30 days and the article stays in one line, and that it leaves the help center in a tip', async () => {
+  serve({
+    'GET /api/v1/auth/me': () => json(200, me),
+    'GET /api/v1/help-center/languages': () => json(200, languages(true)),
+    [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ translations: [translation()] })),
+    [`GET /api/v1/kb/articles/${ids.article}/translations/fr`]: () => json(200, translation()),
+  });
+  show(<TranslationRoute articleId={ids.article} locale="fr" />);
+  await screen.findByRole('textbox', { name: 'Text' });
+  fireEvent.click(screen.getByRole('button', { name: 'More translation actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete translation' }));
+  const dialog = screen.getByRole('alertdialog');
+  expect(dialog).toHaveTextContent('Goes to the trash for 30 days; the article stays.');
+  expect(within(dialog).getByRole('button', { name: 'About the trash' })).toHaveAccessibleDescription('It leaves the help center at once.');
+});
+
+test('a translation lists files of its own: one chosen goes on its list at once, and the next save sends the new version', async () => {
+  const fileId = '77777777-0000-4000-8000-000000000032';
+  const garantie = { id: fileId, name: 'Garantie.pdf', content_type: 'application/pdf', size: 12, url: `/api/v1/kb/media/${fileId}` };
+  const calls = serve({
+    'GET /api/v1/auth/me': () => json(200, me),
+    'GET /api/v1/help-center/languages': () => json(200, languages(true)),
+    [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ translations: [translation()] })),
+    [`GET /api/v1/kb/articles/${ids.article}/translations/fr`]: () => json(200, translation()),
+    'POST /api/v1/kb/media-uploads': () => json(201, upload), [`GET /api/v1/kb/media-uploads/${upload.id}`]: () => json(200, upload),
+    [`POST /api/v1/kb/media-uploads/${upload.id}/complete`]: () => json(201, { id: fileId, kind: 'file', content_type: 'application/pdf', size: 12, sha256: 'b'.repeat(64),
+      url: `/api/v1/kb/media/${fileId}`, name: 'Garantie.pdf', alt: '', width: null, height: null, duration_ms: null, codecs: [], thumbnail_url: null, poster_url: null,
+      kept: true, deleted_at: null, created_at: '2026-10-21T00:00:00Z', updated_at: '2026-10-21T00:00:00Z' }),
+    [`PUT /api/v1/kb/articles/${ids.article}/translations/fr/attachments`]: () => json(200, translation({ attachments: [garantie], updated_at: '2026-10-05T00:00:00Z' })),
+    [`PATCH /api/v1/kb/articles/${ids.article}/translations/fr`]: () => json(200, translation({ attachments: [garantie], body_md: 'Ouvrez.', updated_at: '2026-10-06T00:00:00Z' })),
+  });
+  show(<TranslationRoute articleId={ids.article} locale="fr" />);
+  const strip = await screen.findByRole('region', { name: 'Attachments' });
+  expect(within(strip).getByText('Lists the article\'s files until it has its own.')).toBeInTheDocument();
+  fireEvent.change(within(strip).getByLabelText('Choose files'), { target: { files: [new File([new Uint8Array(12)], 'Garantie.pdf', { type: 'application/pdf' })] } });
+  expect(await within(strip).findByRole('link', { name: 'Garantie.pdf' })).toHaveAttribute('href', `/api/v1/kb/media/${fileId}`);
+  expect(calls.filter((call) => call.method === 'PUT').map((call) => call.body)).toEqual([{ media_ids: [fileId], updated_at: '2026-10-02T00:00:00Z' }]);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Text' }), { target: { value: 'Ouvrez.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ updated_at: '2026-10-05T00:00:00Z', body_md: 'Ouvrez.' }));
 });

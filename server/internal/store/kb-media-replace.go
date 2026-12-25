@@ -12,11 +12,13 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// replacedTranslation is a translation a replacement rewrote, with its text before and after, so an
-// undo puts back the text before only while the translation still holds the text after.
+// replacedTranslation is a translation, or with Draft an article's unpublished changes, that a
+// replacement rewrote, with its text before and after, so an undo puts back the text before only while
+// it still holds the text after.
 type replacedTranslation struct {
 	ArticleID string `json:"article_id"`
 	Locale    string `json:"locale"`
+	Draft     bool   `json:"draft,omitempty"`
 	Before    string `json:"before"`
 	After     string `json:"after"`
 }
@@ -45,29 +47,33 @@ func lockKBArticlesForMedia(ctx context.Context, tx pgx.Tx, workspaceID string, 
 }
 
 // ReplaceKBMedia puts the item with in the place of the item id in every live article whose current
-// text (or a translation) shows it, as a new version of kind media_replace, and records the
+// text (or a translation) shows it, as a new version of kind media_replace, and in their unpublished
+// changes (replaceInKBDraft), and records the
 // replacement so it can be undone. An image is replaced by an image, a video by a video; with is
-// taken out of the library's trash if it is there.
-func (s *Store) ReplaceKBMedia(ctx context.Context, workspaceID string, actor Actor, id, with string) (domain.KBMediaReplacement, error) {
+// taken out of the library's trash if it is there. A file is replaced by a file in place
+// (replaceKBFileInPlace), since articles list it by its id. With article an image or video is
+// replaced in that live article only, which must show it.
+func (s *Store) ReplaceKBMedia(ctx context.Context, workspaceID string, actor Actor, id, with, article string) (domain.KBMediaReplacement, error) {
 	if !savedReplyID.MatchString(id) || !savedReplyID.MatchString(with) {
 		return domain.KBMediaReplacement{}, domain.ErrKBMediaNotFound
+	}
+	if article != "" && !savedReplyID.MatchString(article) {
+		return domain.KBMediaReplacement{}, domain.ErrKBArticleNotFound
 	}
 	if strings.EqualFold(id, with) {
 		return domain.KBMediaReplacement{}, &domain.InvalidKBError{Message: "Replace an item with another one."}
 	}
 	from, to := strings.ToLower(id), strings.ToLower(with)
 	replacement, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.KBMediaReplacement, error) {
-		rows, err := tx.Query(ctx, `SELECT DISTINCT l.article_id::text FROM kb_article_media l JOIN kb_articles a ON a.workspace_id=l.workspace_id AND a.id=l.article_id
-			WHERE l.workspace_id=$1 AND l.media_id=$2 AND l.current AND a.deleted_at IS NULL ORDER BY 1`, workspaceID, from)
-		if err != nil {
-			return domain.KBMediaReplacement{}, err
+		// Both items are locked with the articles, so neither is purged under the replacement.
+		var articles, found []string
+		var err error
+		if article != "" {
+			articles = []string{strings.ToLower(article)}
+			found, err = lockKBArticleForReplace(ctx, tx, workspaceID, articles[0], from, to)
+		} else if articles, err = kbArticlesShowingMedia(ctx, tx, workspaceID, from); err == nil {
+			found, err = lockKBArticlesForMedia(ctx, tx, workspaceID, articles, from, to)
 		}
-		articles, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return domain.KBMediaReplacement{}, err
-		}
-		// Both items are locked with the rest, so neither is purged under the replacement.
-		found, err := lockKBArticlesForMedia(ctx, tx, workspaceID, articles, from, to)
 		if err != nil {
 			return domain.KBMediaReplacement{}, err
 		}
@@ -81,17 +87,15 @@ func (s *Store) ReplaceKBMedia(ctx context.Context, workspaceID string, actor Ac
 		if len(kinds) != 1 {
 			return domain.KBMediaReplacement{}, domain.ErrKBMediaKindMismatch
 		}
-		changed, versions := []string{}, []int{}
-		translations := []replacedTranslation{}
-		for _, articleID := range articles {
-			version, rewritten, err := replaceInKBArticle(ctx, tx, workspaceID, articleID, actor, from, to)
-			if err != nil {
-				return domain.KBMediaReplacement{}, err
-			}
-			if version > 0 {
-				changed, versions = append(changed, articleID), append(versions, version)
-			}
-			translations = append(translations, rewritten...)
+		if article != "" && kinds[0] == domain.KBMediaFile {
+			return domain.KBMediaReplacement{}, &domain.InvalidKBError{Message: "A file is replaced in place in every article that lists it: send no article_id."}
+		}
+		if kinds[0] == domain.KBMediaFile {
+			return replaceKBFileInPlace(ctx, tx, workspaceID, actor, from, to)
+		}
+		changed, versions, translations, err := replaceInKBArticles(ctx, tx, workspaceID, actor, articles, article != "", from, to)
+		if err != nil {
+			return domain.KBMediaReplacement{}, err
 		}
 		recorded, _ := json.Marshal(translations)
 		return scanKBMediaReplacement(tx.QueryRow(ctx, `INSERT INTO kb_media_replacements(workspace_id,from_media_id,to_media_id,article_ids,article_versions,translations,replaced_by_agent_id)
@@ -101,6 +105,37 @@ func (s *Store) ReplaceKBMedia(ctx context.Context, workspaceID string, actor Ac
 		return domain.KBMediaReplacement{}, kbMediaReplaceError("replace knowledge base media", err)
 	}
 	return replacement, nil
+}
+
+// replaceInKBArticles rewrites from to to in the locked articles and returns the articles with the
+// media_replace version each got and every rewrite for the undo. With one, the single article goes
+// through replaceInOneKBArticle and is listed even with version 0 (only its unpublished changes or
+// translations changed); finding the item nowhere in it is ErrKBMediaNotInArticle.
+func replaceInKBArticles(ctx context.Context, tx pgx.Tx, workspaceID string, actor Actor, articles []string, one bool, from, to string) ([]string, []int, []replacedTranslation, error) {
+	if one {
+		version, rewritten, err := replaceInOneKBArticle(ctx, tx, workspaceID, articles[0], actor, from, to)
+		if err == nil && version == 0 && len(rewritten) == 0 {
+			err = domain.ErrKBMediaNotInArticle
+		}
+		return articles, []int{version}, rewritten, err
+	}
+	changed, versions, translations := []string{}, []int{}, []replacedTranslation{}
+	for _, articleID := range articles {
+		version, rewritten, err := replaceInKBArticle(ctx, tx, workspaceID, articleID, actor, from, to)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if version > 0 {
+			changed, versions = append(changed, articleID), append(versions, version)
+		}
+		translations = append(translations, rewritten...)
+		drafts, err := replaceInKBDraft(ctx, tx, workspaceID, articleID, from, to)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		translations = append(translations, drafts...)
+	}
+	return changed, versions, translations, nil
 }
 
 // replaceInKBArticle rewrites from to to in the current text of a locked article and its translations,
@@ -179,6 +214,9 @@ func (s *Store) UndoKBMediaReplacement(ctx context.Context, workspaceID string, 
 		if err != nil || replacement.UndoneAt != nil {
 			return replacement, err
 		}
+		if replacement.InPlace {
+			return undoKBFileReplacement(ctx, tx, workspaceID, actor, replacement)
+		}
 		if err := tx.QueryRow(ctx, `SELECT article_versions, translations FROM kb_media_replacements WHERE workspace_id=$1 AND id=$2`, workspaceID, id).Scan(&versions, &raw); err != nil {
 			return domain.KBMediaReplacement{}, err
 		}
@@ -203,6 +241,17 @@ func (s *Store) UndoKBMediaReplacement(ctx context.Context, workspaceID string, 
 		skipped := []string{}
 		restored := map[string]bool{}
 		for _, item := range translations {
+			if item.Draft {
+				put, err := undoKBDraftReplacement(ctx, tx, workspaceID, item)
+				if err != nil {
+					return domain.KBMediaReplacement{}, err
+				}
+				if !put && !slices.Contains(skipped, item.ArticleID) {
+					skipped = append(skipped, item.ArticleID)
+				}
+				restored[item.ArticleID] = true
+				continue
+			}
 			tag, err := tx.Exec(ctx, `UPDATE kb_article_translations SET body_md=$4, updated_at=clock_timestamp()
 				WHERE workspace_id=$1 AND article_id=$2 AND locale=$3 AND body_md=$5`, workspaceID, item.ArticleID, item.Locale, item.Before, item.After)
 			if err != nil {
@@ -219,10 +268,16 @@ func (s *Store) UndoKBMediaReplacement(ctx context.Context, workspaceID string, 
 			restored[item.ArticleID] = true
 		}
 		for i, articleID := range replacement.ArticleIDs {
+			if versions[i] == 0 {
+				continue // the article's own text was not rewritten; its other rewrites are undone above
+			}
 			var newest int
 			var before *string
-			if err := tx.QueryRow(ctx, `SELECT COALESCE(max(version),0), (SELECT body_md FROM kb_article_versions WHERE workspace_id=$1 AND article_id=$2 AND version=$3-1)
-				FROM kb_article_versions WHERE workspace_id=$1 AND article_id=$2`, workspaceID, articleID, versions[i]).Scan(&newest, &before); err != nil {
+			// A draft version holds unpublished changes, never the article's text, so it neither stops the undo
+			// nor is the text put back.
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(max(version),0), (SELECT body_md FROM kb_article_versions WHERE workspace_id=$1 AND article_id=$2
+					AND version<$3 AND `+kbTextVersion("")+` ORDER BY version DESC LIMIT 1)
+				FROM kb_article_versions WHERE workspace_id=$1 AND article_id=$2 AND `+kbTextVersion(""), workspaceID, articleID, versions[i]).Scan(&newest, &before); err != nil {
 				return domain.KBMediaReplacement{}, err
 			}
 			if newest != versions[i] || before == nil {
@@ -251,13 +306,13 @@ func (s *Store) UndoKBMediaReplacement(ctx context.Context, workspaceID string, 
 	return replacement, nil
 }
 
-const kbMediaReplacementColumns = `id::text,from_media_id::text,to_media_id::text,article_ids::text[],translations,skipped_article_ids::text[],created_at,undone_at`
+const kbMediaReplacementColumns = `id::text,from_media_id::text,to_media_id::text,article_ids::text[],translations,skipped_article_ids::text[],created_at,undone_at,in_place`
 
 func scanKBMediaReplacement(row pgx.Row) (domain.KBMediaReplacement, error) {
 	var replacement domain.KBMediaReplacement
 	var translations []byte
 	if err := row.Scan(&replacement.ID, &replacement.From, &replacement.To, &replacement.ArticleIDs, &translations, &replacement.SkippedArticleIDs,
-		&replacement.CreatedAt, &replacement.UndoneAt); err != nil {
+		&replacement.CreatedAt, &replacement.UndoneAt, &replacement.InPlace); err != nil {
 		return replacement, err
 	}
 	replacement.CreatedAt, replacement.UndoneAt = domain.UTC(replacement.CreatedAt), domain.UTCOptional(replacement.UndoneAt)
@@ -271,15 +326,17 @@ func scanKBMediaReplacement(row pgx.Row) (domain.KBMediaReplacement, error) {
 	if err := json.Unmarshal(translations, &recorded); err != nil {
 		return replacement, fmt.Errorf("read replaced translations: %w", err)
 	}
-	replacement.Translations = make([]domain.KBMediaReplacedTranslation, len(recorded))
-	for i, item := range recorded {
-		replacement.Translations[i] = domain.KBMediaReplacedTranslation{ArticleID: item.ArticleID, Locale: item.Locale}
+	replacement.Translations = []domain.KBMediaReplacedTranslation{}
+	for _, item := range recorded {
+		if !item.Draft {
+			replacement.Translations = append(replacement.Translations, domain.KBMediaReplacedTranslation{ArticleID: item.ArticleID, Locale: item.Locale})
+		}
 	}
 	return replacement, nil
 }
 
 func kbMediaReplaceError(what string, err error) error {
-	for _, known := range []error{domain.ErrKBMediaReplacementNotFound, domain.ErrKBMediaKindMismatch, domain.ErrKBMediaGone} {
+	for _, known := range []error{domain.ErrKBMediaReplacementNotFound, domain.ErrKBMediaKindMismatch, domain.ErrKBMediaGone, domain.ErrKBMediaNotInArticle} {
 		if errors.Is(err, known) {
 			return known
 		}

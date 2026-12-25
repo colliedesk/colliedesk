@@ -1,0 +1,210 @@
+/* Settings → Help chat (#405): a lazy chunk with the help chat page, never the first CSS. Tokens only
+   (docs/internals/design.md): no hex, no new palette. The chat bubbles are live chat's (features/inbox/live-chat.css). */
+
+/* ── Page: rows and the control on the left, the test chat on the right while the column has room for both.
+   The column decides (.settings-sections is an inline-size container), not the window: a sidebar dragged to
+   360 px at 1280 still gets two columns, a 768 px tablet one. */
+/* Two columns need more than the 45 rem a settings page keeps (settings-v2.css), as the import page takes 55 rem. */
+.settings-v2.help-chat-page .settings-sections { max-width: 72rem; }
+.hc-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); align-items: start; }
+.hc-main, .hc-more { display: grid; gap: var(--space-4); min-width: 0; }
+/* The rows read their own width: beside the test chat on a tablet they are narrower than the page. */
+.hc-setup, .hc-more { container-type: inline-size; min-width: 0; }
+@container (min-width: 50rem) {
+  .hc-page { grid-template-columns: minmax(0, 1fr) minmax(20rem, 24rem); column-gap: var(--space-8); }
+  .hc-main { grid-column: 1; grid-row: 1; }
+  .hc-more { grid-column: 1; grid-row: 2; }
+  /* The pane stays in sight while the rows scroll (the scroller is .app-content), above the save bar. */
+  .hc-test { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: var(--space-4);
+    max-height: calc(100dvh - 14.5rem - var(--settings-save-bar-height, 0px)); overflow-y: hidden; }
+  .hc-test:has(.hc-surface-toggle[aria-expanded="true"]) { overflow-y: auto; overscroll-behavior: contain; }
+  .hc-test .hc-transcript { flex: 1 1 auto; min-height: 12rem; overflow-y: auto; overscroll-behavior: contain; }
+  /* One scroller at a time: with the greeting form open the transcript gives up its own scroll and the pane scrolls. */
+  .hc-test:has(.hc-surface-toggle[aria-expanded="true"]) .hc-transcript { flex: none; min-height: 0; overflow: visible; }
+}
+
+/* ── Channel picker: only with two help chats or more. */
+.hc-pick { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2) var(--space-3); }
+.hc-pick .field { flex: 1 1 16rem; min-width: 0; max-width: 28rem; }
+.hc-pick select { width: 100%; max-width: 100%; text-overflow: ellipsis; }
+
+/* ── The control: one switch, its state, the one thing missing above it. */
+.hc-live { display: grid; gap: var(--space-3); border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); padding: var(--space-4); }
+.hc-live-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-4); }
+.hc-live-row h2 { color: var(--text-1); font-size: var(--fs-body); font-weight: 600; line-height: 24px; }
+.hc-live-state { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); color: var(--text-2); font-size: var(--fs-small); line-height: 20px; overflow-wrap: anywhere; }
+.hc-live-state .status { gap: var(--space-2); color: var(--dot); font-size: var(--fs-small); line-height: 20px; }
+.hc-live-state .ch-st-off.status { color: var(--text-2); }
+.hc-live-switch { grid-column: 2; grid-row: 1 / span 2; justify-self: end; display: inline-flex; align-items: center; gap: var(--space-2); }
+.hc-live .hc-consequence { color: var(--text-2); font-size: var(--fs-small); line-height: 20px; }
+.hc-live .error-copy { font-size: var(--fs-small); }
+.hc-live .notice { margin: 0; }
+.hc-blocker > svg { color: var(--warn); }
+/* The words stay beside the mark on a phone; the actions take the next line when they must. */
+.hc-blocker > span:not(.notice-actions) { flex: 1 1 12rem; }
+.hc-blocker .notice-actions { align-items: center; }
+.hc-jump { display: inline-flex; align-items: center; gap: var(--space-1); justify-self: start; min-height: var(--touch); color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; text-decoration: none; }
+.hc-jump:hover { color: var(--text-1); }
+.hc-jump svg { width: 14px; height: 14px; }
+
+/* ── Rows: label, current value, and the way in. A row opens in place (a disclosure) or goes where it is set (a link). */
+.hc-rows-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.hc-rows-head h2 { color: var(--text-1); font-size: var(--fs-body); font-weight: 600; line-height: 24px; }
+.hc-rows { margin: 0; padding: 0; list-style: none; border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); }
+.hc-row + .hc-row { border-top: 1px solid var(--line); }
+.hc-row h3 { margin: 0; font: inherit; }
+.hc-row-head { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3);
+  width: 100%; min-height: var(--touch); height: auto; padding: var(--space-2) var(--space-4); border: 0; border-radius: 0; background: none; box-shadow: none;
+  color: var(--text-1); font-size: var(--fs-ui); font-weight: 400; text-align: left; text-decoration: none; cursor: pointer; }
+.hc-row:first-child .hc-row-head { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.hc-row:last-child .hc-row-head[aria-expanded="false"], .hc-row:last-child a.hc-row-head { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.hc-row-head:hover:not(:disabled) { border: 0; background: var(--surface-2); }
+/* A row that is a link keeps the row's colours: the app's link colour on hover is for links in text. */
+a.hc-row-head:is(:hover, :visited) { color: var(--text-1); }
+.hc-row-head:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.hc-row-label { color: var(--text-2); font-weight: 500; }
+.hc-row-value { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.hc-row-value > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hc-row-go { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-3); font-size: var(--fs-small); white-space: nowrap; }
+.hc-row-go svg { width: 14px; height: 14px; transition: transform var(--dur-fast) var(--ease); }
+.hc-row-head[aria-expanded="true"] .hc-row-go svg { transform: rotate(180deg); }
+.hc-row-body { display: grid; gap: var(--space-3); padding: var(--space-1) var(--space-4) var(--space-4); }
+.hc-row-body .live-row { margin-bottom: 0; border-bottom: 0; padding-top: 0; }
+.hc-row-body .notice { margin: 0; }
+/* A missing-content mark: words and an outline in the warning colour, nothing filled (nothing is filled at rest). */
+.hc-pill { flex: none; display: inline-flex; align-items: center; border: 1px solid var(--warn); border-radius: var(--radius-full); padding: 0 var(--space-2);
+  color: var(--warn); font-size: var(--fs-label); font-weight: 500; line-height: 18px; white-space: nowrap; }
+.hc-dot-warn { flex: none; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--warn); }
+.hc-readonly { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); margin: 0; }
+.hc-readonly dt { color: var(--text-3); font-size: var(--fs-label); }
+.hc-readonly dd { margin: 0 0 var(--space-2); overflow-wrap: anywhere; }
+.hc-remove { justify-self: start; }
+
+/* ── The test chat: always open; the customer's own chat, in the app's colours. */
+.hc-test > * { flex: none; }
+.hc-test { display: flex; flex-direction: column; min-width: 0; border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); }
+.hc-test-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4) 0; }
+.hc-test-head h2 { color: var(--text-1); font-size: var(--fs-body); font-weight: 600; line-height: 24px; }
+.hc-test-head .heading-with-tip { margin-right: auto; }
+.hc-test-head .field-inline { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-3); font-size: var(--fs-small); }
+.hc-test-head select { max-width: 9rem; }
+.hc-icon-button { flex: none; display: inline-grid; place-items: center; width: var(--control); height: var(--control); min-height: var(--control); padding: 0;
+  border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2); }
+.hc-icon-button:hover:not(:disabled) { border-color: transparent; background: var(--surface-2); color: var(--text-1); }
+.hc-icon-button svg { width: 16px; height: 16px; }
+/* The tips of the pane's edge buttons open towards the pane, never past the screen (as .sidebar-toggle's do). */
+:is(.hc-icon-button, .hc-send)[data-tip]::after { left: auto; right: 0; translate: 0 0; }
+.hc-test-note { padding: var(--space-1) var(--space-4) 0; color: var(--text-3); font-size: var(--fs-small); line-height: 20px; }
+.hc-test > .seg-tabs { display: flex; gap: var(--space-5); margin: var(--space-2) var(--space-4) 0; border: 0; border-radius: 0; background: none; padding: 0; box-shadow: inset 0 -1px var(--line); }
+.hc-test > .seg-tabs button { min-height: 36px; border-radius: 0; background: none; padding: 0; color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; box-shadow: none; }
+.hc-test > .seg-tabs button:hover:not(:disabled) { background: none; color: var(--text-1); }
+.hc-test > .seg-tabs button[aria-selected="true"] { color: var(--text-1); font-weight: 600; box-shadow: inset 0 -2px var(--accent); }
+.hc-test > .seg-tabs button:focus-visible { outline-offset: -2px; }
+.hc-transcript { display: grid; align-content: start; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.hc-assistant { color: var(--text-3); font-size: var(--fs-label); line-height: 16px; }
+.hc-transcript .chat-line { max-width: 100%; }
+.hc-transcript .chat-group[data-side="customer"] .chat-line { max-width: 85%; }
+.hc-transcript .chat-group[data-side="customer"] { justify-items: end; }
+.hc-transcript .chat-group[data-side="customer"] .chat-bubble { border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg); background: var(--accent-soft); box-shadow: none; }
+.hc-transcript .chat-bubble :is(p, ul, ol) { margin: 0 0 var(--space-2); }
+.hc-transcript .chat-bubble :is(ul, ol) { padding-left: var(--space-5); }
+.hc-transcript .chat-bubble ul { list-style: disc; }
+.hc-transcript .chat-bubble ol { list-style: decimal; }
+.hc-transcript .chat-bubble strong { font-weight: 600; }
+.hc-cite { color: var(--text-3); font-size: var(--fs-label); font-weight: 500; font-variant-numeric: tabular-nums; }
+.hc-ai-tag { display: inline-flex; align-items: center; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 0 4px; color: var(--text-2); font-size: var(--fs-label); font-weight: 600; line-height: 16px; }
+.hc-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.hc-chips button { height: auto; min-height: var(--control); max-width: 100%; padding: var(--space-1) var(--space-3); border-radius: var(--radius-full); font-weight: 500; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.hc-defaults-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); color: var(--text-3); font-size: var(--fs-small); }
+/* An answer ends with its sources, the resolved check and the way to a person (ui-patterns#7, pattern 2). */
+.hc-answer-end { display: grid; gap: var(--space-3); width: 100%; padding-left: var(--space-1); }
+.hc-sources > p { margin: 0 0 var(--space-1); color: var(--text-3); font-size: var(--fs-label); font-weight: 500; }
+.hc-sources ol { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.hc-sources :is(a, .hc-source) { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); min-height: var(--control);
+  border-radius: var(--radius); background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--line); padding: var(--space-1) var(--space-2);
+  color: var(--text-1); font-size: var(--fs-small); text-decoration: none; }
+.hc-sources a:hover { background: var(--surface-2); }
+.hc-sources :is(a, .hc-source) > b { color: var(--text-3); font-weight: 500; font-variant-numeric: tabular-nums; }
+.hc-sources :is(a, .hc-source) > span { min-width: 0; overflow-wrap: anywhere; }
+.hc-sources :is(a, .hc-source) > span small { display: block; color: var(--text-3); font-size: var(--fs-label); }
+.hc-sources a > svg { width: 14px; height: 14px; color: var(--text-3); }
+.hc-resolved { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--text-2); font-size: var(--fs-small); }
+.hc-resolved > span { margin-right: var(--space-1); }
+.hc-resolved button[aria-pressed="true"] { background: var(--surface-3); }
+.hc-person { justify-self: start; }
+.hc-unsaved { padding: var(--space-2) var(--space-4) 0; color: var(--text-2); font-size: var(--fs-small); line-height: 20px; }
+.hc-live-state a { color: var(--accent-text); }
+.hc-test-said { color: var(--text-3); font-size: var(--fs-small); line-height: 20px; }
+.hc-turn-note { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); color: var(--text-3); font-size: var(--fs-small); }
+.hc-holding { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-3); font-size: var(--fs-small); }
+.hc-holding i { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--text-3); animation: hc-pulse 1.2s var(--ease) infinite; }
+.hc-holding i:nth-child(2) { animation-delay: 0.2s; }
+.hc-holding i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes hc-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .hc-holding i { animation: none; } .hc-row-go svg { transition: none; } }
+.hc-empty { display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-2) 0; color: var(--text-2); font-size: var(--fs-ui); }
+/* What the AI did: the steps of each answer, from the preview's own answer (no extra request). */
+.hc-log { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.hc-log-q { margin: 0 0 var(--space-2); color: var(--text-1); font-weight: 500; overflow-wrap: anywhere; }
+.hc-steps { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; counter-reset: hc-step; }
+.hc-steps li { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); gap: var(--space-2); color: var(--text-2); font-size: var(--fs-small); line-height: 20px; overflow-wrap: anywhere; }
+.hc-steps li::before { counter-increment: hc-step; content: counter(hc-step); display: grid; place-items: center; width: 1.25rem; height: 1.25rem; border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text-3); font-size: var(--fs-label); font-weight: 500; }
+.hc-steps b { color: var(--text-1); font-weight: 500; }
+/* The box to ask in, the cost line and the words the chat starts with. */
+.hc-composer { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4) 0; border-top: 1px solid var(--line); }
+.hc-composer label { color: var(--text-3); font-size: var(--fs-small); }
+.hc-composer-box { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--space-2); }
+.hc-composer textarea { min-height: var(--control); max-height: 8rem; resize: none; }
+.hc-send { width: var(--control); padding: 0; display: inline-grid; place-items: center; }
+.hc-send svg { width: 16px; height: 16px; }
+.hc-test-foot { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-4) var(--space-3); color: var(--text-3); font-size: var(--fs-small); line-height: 20px; }
+.hc-surface { border-top: 1px solid var(--line); }
+.hc-surface-toggle { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--touch); height: auto;
+  padding: var(--space-2) var(--space-4); border: 0; border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: none; box-shadow: none; text-align: left; font-weight: 400; }
+.hc-surface-toggle:hover:not(:disabled) { border: 0; background: var(--surface-2); }
+.hc-surface-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.hc-surface-toggle strong { font-weight: 500; }
+.hc-surface-toggle small { display: block; overflow: hidden; color: var(--text-3); font-size: var(--fs-small); text-overflow: ellipsis; white-space: nowrap; }
+.hc-surface-toggle svg { width: 14px; height: 14px; color: var(--text-3); }
+.hc-surface-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.hc-surface-body { padding: 0 var(--space-4) var(--space-4); }
+
+/* A link inside a line (Choose an AI provider) gets a 44 px target by touch without growing the line,
+   as .channels-settings does for its notices. */
+@media (max-width: 44rem), (pointer: coarse) {
+  :is(.hc-row-body .live-row-line a, .hc-live-state a) { display: inline-block; padding-block: calc((var(--touch) - 1lh) / 2); margin-block: calc((1lh - var(--touch)) / 2); }
+}
+
+/* ── Touch and phones: every target 44 px (the app's --control already grows on a coarse pointer). */
+@media (max-width: 44rem), (pointer: coarse) {
+  .hc-icon-button, .hc-send { width: var(--touch); height: var(--touch); min-height: var(--touch); }
+  .hc-chips button, .hc-resolved button, .hc-person, .hc-sources a { min-height: var(--touch); }
+  .hc-test > .seg-tabs button { min-height: var(--touch); min-width: var(--touch); }
+  .hc-resolved button { min-width: var(--touch); }
+}
+@container (max-width: 36rem) {
+  /* Where to go is the arrow alone; the value keeps the room. */
+  .hc-row-go .hc-row-go-text { display: none; }
+}
+@container (max-width: 30rem) {
+  /* The label over its value, so a long name or greeting keeps its room. */
+  .hc-row-head { grid-template-columns: minmax(0, 1fr) auto; }
+  .hc-row-label { grid-column: 1; }
+  .hc-row-value { grid-column: 1; grid-row: 2; }
+  .hc-row-go { grid-column: 2; grid-row: 1 / span 2; }
+  .hc-row-go .hc-row-go-text { display: none; }
+  .hc-live { padding: var(--space-3); }
+  .hc-test-head, .hc-test-note, .hc-transcript, .hc-composer, .hc-test-foot, .hc-surface-toggle, .hc-surface-body { padding-inline: var(--space-3); }
+  .hc-test > .seg-tabs { margin-inline: var(--space-3); }
+  /* A tip button reaches 14 px past its icon by touch: the line keeps that room at its end. */
+  .hc-test-foot { padding-right: var(--space-4); }
+}
+
+/* Last, so it wins over .hc-jump above: two columns need no jump to the test chat. */
+@container (min-width: 50rem) { .hc-jump { display: none; } }
+
+/* Each question and what answered it; the answer's end (sources, the resolved check, Talk to a person) under it. */
+.hc-turn { display: grid; gap: var(--space-3); min-width: 0; }
+/* A tab's panel, a row's body or the greeting form that is closed stays closed: their own display would show them. */
+:is(.hc-transcript, .hc-row-body, .hc-surface-body)[hidden] { display: none; }

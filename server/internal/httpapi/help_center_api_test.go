@@ -126,7 +126,12 @@ func TestHelpCenterShowsOnlyPublishedArticlesOfItsOwnWorkspace(t *testing.T) {
 	if response := visit(site, base+"/images/"+hidden.ID, "192.0.2.10"); response.Code != http.StatusOK {
 		t.Fatalf("image of a published article status=%d", response.Code)
 	}
-	kbCall(t, api, http.MethodPatch, "/api/v1/kb/articles/"+edited.ID, map[string]any{"updated_at": edited.UpdatedAt, "body_md": "No picture now."}, adminA, http.StatusOK, nil)
+	var unpublished kbDraftedArticle
+	kbCall(t, api, http.MethodPatch, "/api/v1/kb/articles/"+edited.ID, map[string]any{"updated_at": edited.UpdatedAt, "body_md": "No picture now."}, adminA, http.StatusOK, &unpublished)
+	if response := visit(site, base+"/images/"+hidden.ID, "192.0.2.10"); response.Code != http.StatusOK {
+		t.Fatalf("image of the published text, dropped only in its draft, status=%d", response.Code)
+	}
+	kbPublishDraft(t, api, adminA, edited.ID, kbSeen(unpublished), nil)
 	if response := visit(site, base+"/images/"+hidden.ID, "192.0.2.10"); response.Code != http.StatusNotFound {
 		t.Fatalf("image dropped from the text status=%d, want 404", response.Code)
 	}
@@ -238,7 +243,7 @@ func TestHelpCenterPagesForbidScriptsFramingAndBranding(t *testing.T) {
 	enableHelpCenter(t, api, admin, "", true)
 	collection := kbCollection(t, api, admin, map[string]any{"name": "Guides"})
 	article := kbArticle(t, api, admin, map[string]any{"collection_id": collection.ID, "title": "Tricky <b>title</b>", "status": "published",
-		"body_md": "<script>alert(1)</script>\n\n[x](javascript:alert(1))\n\n<img src=x onerror=alert(1)>\n\n![a](https://tracker.example/pixel.gif)\n\n<iframe src=\"https://www.youtube.com/embed/jNQXAC9IVRw\" onload=\"alert(1)\"></iframe>"})
+		"body_md": "<script>alert(1)</script>\n\n[x](javascript:alert(1))\n\n<img src=x onerror=alert(1)>\n\n![a](https://tracker.example/pixel.gif)\n\n<iframe src=\"https://www.youtube.com/embed/jNQXAC9IVRw\" onload=\"alert(1)\"></iframe>\n\n```go\nfunc main() {}\n```"})
 	base := "/help/" + slug
 	page := visit(site, base, "192.0.2.40")
 	logo := uploadKBImage(t, api, admin, kbPNG, http.StatusCreated)
@@ -251,14 +256,14 @@ func TestHelpCenterPagesForbidScriptsFramingAndBranding(t *testing.T) {
 		for _, path := range []string{base, base + "/c/guides", fmt.Sprintf("%s/a/%d-%s", base, article.Number, article.Slug), base + "/search?q=tricky", base + "/missing", "/help/nobody"} {
 			response := visit(site, path, "192.0.2.40")
 			header := response.Header()
-			if got := header.Get("Content-Security-Policy"); got != "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; media-src 'self'; script-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" {
+			if got := header.Get("Content-Security-Policy"); got != helpCenterPolicy(response) {
 				t.Errorf("themed=%v %s CSP=%q", themed, path, got)
 			}
 			if header.Get("X-Content-Type-Options") != "nosniff" || header.Get("X-Frame-Options") != "DENY" || header.Get("Content-Type") != "text/html; charset=utf-8" {
 				t.Errorf("themed=%v %s headers=%v", themed, path, header)
 			}
 			// JSON-LD is data, never run (the CSP runs no script); every other script element is refused.
-			body := strings.ToLower(ldScripts.ReplaceAllString(response.Body.String(), ""))
+			body := strings.ToLower(ldScripts.ReplaceAllString(withoutSearchScript(response.Body.String()), ""))
 			for _, bad := range []string{"<script", "onerror", "javascript:", "style=", "colliedesk", "<b>title", "<img src=\"https://"} {
 				if strings.Contains(body, bad) {
 					t.Errorf("themed=%v %s holds %q:\n%s", themed, path, bad, body)
@@ -266,6 +271,10 @@ func TestHelpCenterPagesForbidScriptsFramingAndBranding(t *testing.T) {
 			}
 			if strings.Contains(path, "/a/") && !strings.Contains(body, `<iframe src="https://www.youtube-nocookie.com/embed/jnqxac9ivrw" title="youtube video" allow="encrypted-media; picture-in-picture" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" referrerpolicy="strict-origin-when-cross-origin" loading="lazy"></iframe>`) {
 				t.Errorf("themed=%v %s shows no sandboxed player:\n%s", themed, path, body)
+			}
+			// Code is coloured by classes in the site's style sheet, so the CSP above needs no change.
+			if strings.Contains(path, "/a/") && !strings.Contains(body, `<pre><code class="language-go"><span class="kd">func</span>`) {
+				t.Errorf("themed=%v %s shows no highlighted code:\n%s", themed, path, body)
 			}
 			sheets := stylesheets(body)
 			if len(sheets) == 0 {
@@ -434,7 +443,7 @@ func TestHelpCenterSearchTakesAnyTextAndPagesDescribeThemselves(t *testing.T) {
 	for _, query := range []string{"%00", "a%00b", "%ff", "start%ff%00"} {
 		wantPage(t, visit(site, base+"/search?q="+query, "192.0.2.70"), http.StatusOK, nil, []string{"Something went wrong"})
 	}
-	wantPage(t, visit(site, base+"/search?q=start%00", "192.0.2.70"), http.StatusOK, []string{"Start here", "Sign in as an admin. Then open it.", `<meta name="robots" content="noindex">`}, nil)
+	wantPage(t, visit(site, base+"/search?q=start%00", "192.0.2.70"), http.StatusOK, []string{"<mark>Start</mark> here", "Sign in as an admin. Then open it.", `<meta name="robots" content="noindex">`}, nil)
 	articleAddress := fmt.Sprintf("%s%s/a/%d-%s", testOrigin, base, article.Number, article.Slug)
 	wantPage(t, visit(site, fmt.Sprintf("%s/a/%d-%s", base, article.Number, article.Slug), "192.0.2.70"), http.StatusOK,
 		[]string{`<link rel="canonical" href="` + articleAddress + `">`, `<meta name="description" content="Sign in as an admin. Then open it.">`}, []string{"noindex"})
@@ -482,16 +491,18 @@ func TestEveryArticleAnswerCarriesTheAddressTheHelpCenterServesItAt(t *testing.T
 			}
 			// A new slug is a new address; the answer to the change already has it.
 			var renamed kbArticleView
-			kbCall(t, f.api, http.MethodPatch, "/api/v1/kb/articles/"+created.ID, map[string]any{"updated_at": created.UpdatedAt, "slug": "reset"}, f.adminA, http.StatusOK, &renamed)
-			if want := fmt.Sprintf("%s/a/%d-reset", home, created.Number); renamed.URL != want {
-				t.Fatalf("update url=%q, want %q", renamed.URL, want)
+			kbPublishChange(t, f.api, f.adminA, created.ID, map[string]any{"updated_at": created.UpdatedAt, "slug": "reset"}, &renamed)
+			want = fmt.Sprintf("%s/a/%d-reset", home, created.Number)
+			if renamed.URL != want {
+				t.Fatalf("publish url=%q, want %q", renamed.URL, want)
 			}
-			var restored kbArticleView
+			// Restoring a version of a published article fills its draft: the address stays until it is published.
+			var restored kbDraftedArticle
 			kbCall(t, f.api, http.MethodPost, "/api/v1/kb/articles/"+created.ID+"/versions/1/restore", map[string]any{"updated_at": renamed.UpdatedAt}, f.adminA, http.StatusOK, &restored)
 			if restored.URL != want {
 				t.Fatalf("version restore url=%q, want %q", restored.URL, want)
 			}
-			kbCall(t, f.api, http.MethodDelete, "/api/v1/kb/articles/"+created.ID+"?updated_at="+url.QueryEscape(restored.UpdatedAt), nil, f.adminA, http.StatusNoContent, nil)
+			kbCall(t, f.api, http.MethodDelete, "/api/v1/kb/articles/"+created.ID+"?updated_at="+url.QueryEscape(kbSeen(restored)), nil, f.adminA, http.StatusNoContent, nil)
 			var trash struct {
 				Items []kbTrashItem `json:"items"`
 			}
@@ -513,4 +524,30 @@ func TestEveryArticleAnswerCarriesTheAddressTheHelpCenterServesItAt(t *testing.T
 			}
 		})
 	}
+}
+
+// A topic's name and its home card link carry how many published articles it holds, in data-count, so
+// custom CSS can show the number (as a Freshdesk portal does) without changing the default pages. The home
+// card counts its sections too; the Solutions page lists each section apart, so it counts its own.
+func TestHelpCenterTopicNamesCarryTheirArticleCount(t *testing.T) {
+	api, service, _, _ := testAPIWithStorage(t)
+	site := helpCenterSite(api)
+	admin := createSession(t, api, service, "Help Count", "admin@help-count.example.com")
+	slug := workspaceSlug(t, api, admin)
+	enableHelpCenter(t, api, admin, "Count Answers", true)
+	billing := kbCollection(t, api, admin, map[string]any{"name": "Billing"})
+	cards := kbCollection(t, api, admin, map[string]any{"name": "Cards", "parent_id": billing.ID})
+	kbArticle(t, api, admin, map[string]any{"collection_id": billing.ID, "title": "Read an invoice", "status": "published", "body_md": "a"})
+	kbArticle(t, api, admin, map[string]any{"collection_id": cards.ID, "title": "Pay by card", "status": "published", "body_md": "b"})
+	kbArticle(t, api, admin, map[string]any{"collection_id": cards.ID, "title": "Change a card", "status": "published", "body_md": "c"})
+	kbArticle(t, api, admin, map[string]any{"collection_id": cards.ID, "title": "Draft card", "body_md": "d"})
+
+	base := "/help/" + slug
+	wantPage(t, visit(site, base, "192.0.2.11"), http.StatusOK,
+		[]string{`<h3 class="card-tab"><a href="` + base + `/c/billing" data-count="3">Billing</a></h3>`,
+			`<a class="card-more" href="` + base + `/c/billing" data-count="3">All 3 articles<span aria-hidden="true"> →</span></a>`}, nil)
+	wantPage(t, visit(site, base+"/c/", "192.0.2.11"), http.StatusOK, []string{
+		`<h2 class="solutions-name"><a href="` + base + `/c/billing" data-count="1">Billing</a></h2>`,
+		`<h3 class="solutions-name"><a href="` + base + `/c/billing/cards" data-count="2">Cards</a></h3>`,
+	}, nil)
 }

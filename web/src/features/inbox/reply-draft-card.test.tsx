@@ -10,9 +10,9 @@ const photo = '77777777-7777-4777-8777-777777777777';
 function written(change: Partial<AIDraft> = {}): AIDraft {
   return { id: '55555555-5555-4555-8555-555555555555', conversation_id: conversation, status: 'ready', source: 'written', cc: null,
     written_by: { token_label: 'Claude', agent_name: 'Ada' }, files: [], error_code: null, prompt: '', text: 'Here is your invoice.', missing_info: null,
-    sources: [], warnings: [], model: null, outcome: null, similarity: null, sent_message_id: null, requested_by_agent_id: null, automatic: false,
+    sources: [], lookups: [], warnings: [], model: null, outcome: null, similarity: null, sent_message_id: null, requested_by_agent_id: null, automatic: false,
     answers_message_id: null, reply_needed: null, created_at: '2026-11-05T09:00:00Z', ready_at: '2026-11-05T09:00:00Z', decided_at: null,
-    decided_by_name: null, restored_at: null, ...change };
+    decided_by_name: null, restored_at: null, auto_send_candidate: null, would_auto_send: null, auto_send_excluded: null, gate_snapshot: null, auto_send_at: null, auto_send_stopped_at: null, auto_send_stopped_reason: null, auto_send_stopped_by_name: null, procedure: null, procedure_pick: null, procedure_chosen_by: null, ...change };
 }
 
 const files = [

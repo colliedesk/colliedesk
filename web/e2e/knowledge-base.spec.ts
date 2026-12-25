@@ -2,11 +2,12 @@ import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { servers } from './support/cli';
 import { createWorkspaceWithSlug } from './support/workspace';
+import { writeInMarkdown } from './support/kb-editor';
 
 // The smallest PNG there is: one transparent pixel.
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 
-test('knowledge base: a collection, an article written in the Markdown editor with a pasted image, published, edited, restored from history, deleted and restored from the trash', async ({ page }) => {
+test('knowledge base: a collection, an article written in the Markdown editor with a pasted image, published, edited, restored from history, deleted and restored from the trash', { tag: '@journey' }, async ({ page }) => {
   const suffix = `${Date.now()}-${process.pid}`;
   const { url } = createWorkspaceWithSlug(`KB Desk ${suffix}`, `admin-${suffix}@example.com`);
   // The article list never loads the editor's chunk; an article page does.
@@ -16,7 +17,7 @@ test('knowledge base: a collection, an article written in the Markdown editor wi
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
 
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Knowledge' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Knowledge base' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Knowledge base' })).toBeVisible();
   const newCollection = page.getByRole('form', { name: 'New collection' });
   await newCollection.getByRole('textbox', { name: 'Name' }).fill('Getting started');
@@ -24,9 +25,11 @@ test('knowledge base: a collection, an article written in the Markdown editor wi
   await expect(page.getByRole('link', { name: 'Getting started, 0 articles' })).toHaveAttribute('aria-current', 'page');
   expect(editorChunks).toEqual([]);
 
-  await page.getByRole('link', { name: 'New article' }).click();
+  // A new workspace has starter templates, so New article asks what to start from.
+  await page.getByRole('button', { name: 'New article' }).click();
+  await page.getByRole('menuitem', { name: /^Blank/ }).click();
   await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Reset your password');
-  const text = page.getByRole('textbox', { name: 'Text (Markdown)' });
+  const text = await writeInMarkdown(page);
   await text.click();
   await page.keyboard.type('## Steps');
   await page.keyboard.press('Enter');
@@ -95,6 +98,7 @@ test('knowledge base: an article opened and published untouched keeps its Markdo
   page.on('request', (request) => { if (request.url().includes('tracker.example')) external.push(request.url()); });
 
   await page.goto(`${servers.main}/knowledge/articles/${id}`);
+  await writeInMarkdown(page);
   await page.getByRole('tab', { name: 'Preview' }).click();
   const preview = page.getByRole('region', { name: 'Preview' });
   await expect(preview.getByRole('heading', { level: 2, name: 'Steps' })).toBeVisible();
@@ -134,10 +138,11 @@ test('knowledge base: Insert video puts a YouTube player in the article, which t
   const { id } = await article.json() as { id: string };
 
   await page.goto(`${servers.main}/knowledge/articles/${id}`);
+  await writeInMarkdown(page);
   await page.getByRole('tab', { name: 'Write' }).click();
   await page.getByRole('textbox', { name: 'Text (Markdown)' }).click();
   await page.keyboard.press('ControlOrMeta+End');
-  await page.getByRole('button', { name: 'Insert image or video' }).click();
+  await page.getByRole('button', { name: 'Insert image, video or callout' }).click();
   await page.getByRole('menuitem', { name: /^YouTube or Vimeo link/ }).click();
   const link = page.getByRole('textbox', { name: 'YouTube or Vimeo link' });
   await expect(link).toBeFocused();
@@ -191,10 +196,11 @@ test('knowledge base: a WebM uploaded in the media library plays in a published 
 
   // The editor's Media button puts the library video in the article; the preview shows it.
   await page.goto(`${servers.main}/knowledge/articles/${article}`);
+  await writeInMarkdown(page);
   await page.getByRole('tab', { name: 'Write' }).click();
   await page.getByRole('textbox', { name: 'Text (Markdown)' }).click();
   await page.keyboard.press('ControlOrMeta+End');
-  await page.getByRole('button', { name: 'Insert image or video' }).click();
+  await page.getByRole('button', { name: 'Insert image, video or callout' }).click();
   await page.getByRole('menuitem', { name: /^From the media library/ }).click();
   const picker = page.getByRole('dialog', { name: 'Insert from the media library' });
   await picker.getByRole('option', { name: /^Product tour, video,/ }).click();
@@ -259,13 +265,14 @@ test('knowledge base: an article excluded from AI says since when and by whom, k
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Knowledge' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Knowledge base' }).click();
   const newCollection = page.getByRole('form', { name: 'New collection' });
   await newCollection.getByRole('textbox', { name: 'Name' }).fill('Billing');
   await newCollection.getByRole('button', { name: 'Create collection' }).click();
-  await page.getByRole('link', { name: 'New article' }).click();
+  await page.getByRole('button', { name: 'New article' }).click();
+  await page.getByRole('menuitem', { name: /^Blank/ }).click();
   await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Internal refund rules');
-  await page.getByRole('textbox', { name: 'Text (Markdown)' }).click();
+  await (await writeInMarkdown(page)).click();
   await page.keyboard.type('Refunds above 100 need a second approval.');
   await page.getByRole('button', { name: 'Save and publish' }).click();
   await expect(page).toHaveURL(/\/knowledge\/articles\/[0-9a-f-]{36}$/);
@@ -302,8 +309,10 @@ test('knowledge base: an article also listed in a second collection shows in bot
   await page.goto(`${servers.main}/knowledge/articles/${article.id}`);
   await page.getByRole('combobox', { name: 'Also list in' }).selectOption({ label: 'Bookings' });
   await expect(page.getByRole('button', { name: 'Remove Bookings' })).toBeVisible();
+  // A save of a published article keeps the change off the help center until Publish changes.
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByRole('button', { name: 'Publish changes' })).toHaveCount(0);
 
   const { url: helpCenter } = await (await page.request.get(`${servers.main}/api/v1/help-center`)).json() as { url: string };
   const address = new URL(article.url).pathname;
@@ -315,7 +324,8 @@ test('knowledge base: an article also listed in a second collection shows in bot
   await page.goto(`${servers.main}/knowledge/articles/${article.id}`);
   await page.getByRole('button', { name: 'Remove Bookings' }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(page.getByRole('button', { name: 'Publish changes' })).toHaveCount(0);
   await page.goto(`${helpCenter}/c/bookings`);
   await expect(page.locator(`main a[href="${address}"]`)).toHaveCount(0);
   await page.goto(article.url);

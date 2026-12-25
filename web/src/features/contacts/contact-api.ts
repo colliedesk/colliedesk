@@ -11,6 +11,8 @@ const nullableDate = z.string().datetime().nullable();
 export const contactMergeSchema = z.object({
   id: z.string().uuid(), contact_id: z.string().uuid(), merged_contact: contactSchema, conversation_ids: z.array(z.string().uuid()),
   merged_by_agent_id: z.string().uuid().nullable(), merged_at: z.string().datetime(), undone_at: nullableDate,
+  // A help chat that merged by itself (its visitor gave another contact's address); an older server sends none.
+  merged_by_channel: z.object({ id: z.string().uuid(), name: z.string() }).nullable().optional(),
 }) satisfies z.ZodType<Generated<'ContactMerge'>>;
 export const contactDetailSchema = contactSchema.extend({
   conversation_count: z.number().int().nonnegative(), merged_into: contactSchema.nullable(), merges: z.array(contactMergeSchema),
@@ -57,6 +59,8 @@ export const contactApi = {
     return request('/api/v1/conversations', conversationSchema, { method: 'POST', headers: { 'Idempotency-Key': key }, body });
   },
   renameContact: (id: string, name: string) => request(`/api/v1/contacts/${id}`, contactSchema, { method: 'PATCH', body: json<'updateContact'>({ name }) }),
+  // The company the customer's time is reported under; null takes it away.
+  setCompany: (id: string, organization: string | null) => request(`/api/v1/contacts/${id}`, contactSchema, { method: 'PATCH', body: json<'updateContact'>({ organization }) }),
   // Merges the duplicate into the contact kept (id); undoMerge moves its conversations back.
   mergeContact: (id: string, duplicateId: string) => request(`/api/v1/contacts/${id}/merges`, contactMergeSchema, { method: 'POST', body: json<'mergeContact'>({ contact_id: duplicateId }) }),
   undoMerge: (id: string, mergeId: string) => request(`/api/v1/contacts/${id}/merges/${mergeId}`, contactMergeSchema, { method: 'DELETE' }),

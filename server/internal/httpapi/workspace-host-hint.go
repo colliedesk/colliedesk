@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
 )
 
@@ -12,10 +13,24 @@ import (
 // its own session has ended.
 const workspaceHintCookie = "colliedesk_workspace"
 
-func setWorkspaceHint(response http.ResponseWriter, slug string) {
+// setWorkspaceHint remembers workspace. A sandbox is never remembered: the hint stays as it was, so
+// APP_ORIGIN never opens there on its own.
+func setWorkspaceHint(response http.ResponseWriter, workspace domain.Workspace) {
+	if workspace.Sandbox {
+		return
+	}
 	http.SetCookie(response, &http.Cookie{
-		Name: workspaceHintCookie, Value: slug, Path: "/", HttpOnly: true,
+		Name: workspaceHintCookie, Value: workspace.Slug, Path: "/", HttpOnly: true,
 		Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: int((30 * 24 * time.Hour).Seconds()),
+	})
+}
+
+// clearWorkspaceHint removes the hint, so a page load of APP_ORIGIN reaches the sign-in page and its
+// workspace chooser.
+func clearWorkspaceHint(response http.ResponseWriter) {
+	http.SetCookie(response, &http.Cookie{
+		Name: workspaceHintCookie, Value: "", Path: "/", HttpOnly: true,
+		Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: -1,
 	})
 }
 

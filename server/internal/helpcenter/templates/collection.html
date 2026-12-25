@@ -13,7 +13,7 @@
 <div class="card-body">
 {{- with .Description}}<p class="card-desc">{{.}}</p>{{end}}
 {{- if .Articles}}
-<ul class="card-list">{{range .Articles}}<li><a href="{{.URL}}">{{.Title}}</a></li>{{end}}</ul>
+<ul class="card-list">{{range .Articles}}<li><a href="{{.URL}}">{{.Title}}</a>{{with .Badge}}{{template "audienceTag" .}}{{end}}</li>{{end}}</ul>
 {{- end}}
 {{- if .More}}
 <a class="card-more" href="{{.URL}}">{{.MoreLabel}}<span aria-hidden="true"> →</span></a>
@@ -29,7 +29,7 @@
 {{- if .Articles}}
 <section aria-labelledby="articles">
 <h2 id="articles" class="section-label">{{.T.Articles}}{{if gt .Pages 1}} <span class="quiet">· {{.PageLabel}}</span>{{end}}</h2>
-<ul class="index">{{range .Articles}}<li><a href="{{.URL}}">{{.Title}}</a></li>{{end}}</ul>
+<ul class="index">{{range .Articles}}<li><a href="{{.URL}}">{{.Title}}</a>{{with .Badge}}{{template "audienceTag" .}}{{end}}</li>{{end}}</ul>
 </section>
 {{- end}}
 {{- if or .Previous .Next}}

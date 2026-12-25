@@ -7,6 +7,8 @@
 
 .ai-tabs-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-width: 0; }
 .ai-add { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; }
+/* The notice's button keeps its words at every width (the tab row's, .ai-add, shrinks to its icon on a phone). */
+.ai-add-inline { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
 /* S7-a: underline tabs, 36px tall, 20px apart; the open one underlined in text-1. */
 .ai-tabs-row { box-shadow: inset 0 -1px var(--line); }
 .ai-tabs-row > .seg-tabs { display: flex; flex: 1 1 auto; gap: var(--space-5); border: 0; border-radius: 0; background: none; padding: 0; }
@@ -30,37 +32,38 @@
 .ai-server h2 { margin: 0; display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; font-size: var(--fs-ui); font-weight: 600; }
 .ai-server p { margin: 0; color: var(--text-3); font-size: var(--fs-small); }
 
-/* Self-hosted server without a provider */
-.ai-empty { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
-.ai-empty > header { grid-column: 1 / -1; display: grid; gap: 2px; }
-.ai-empty h2 { margin: 0; font: 600 16px/1.3 var(--font-sans); }
-.ai-empty > header p { margin: 0; color: var(--text-2); font-size: var(--fs-small); }
-.ai-way { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-4); }
-.ai-way h3 { margin: 0; font-size: var(--fs-ui); font-weight: 600; }
-.ai-way p { margin: 0; color: var(--text-2); font-size: var(--fs-small); }
-.ai-way pre { margin: 0; overflow-x: auto; border-radius: var(--radius); background: var(--surface-2); padding: var(--space-2) var(--space-3);
-  color: var(--text-2); font: 12px/1.6 var(--font-mono); }
-.ai-way .button-row button, .ai-way .button-row .button { display: inline-flex; align-items: center; gap: var(--space-1); }
-
 /* Features */
-.ai-slots { overflow: hidden; }
-.ai-slot-head, .ai-slot { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(10rem, 1fr) minmax(10rem, 0.9fr) minmax(8rem, 0.8fr) 4rem; gap: var(--space-4); align-items: center;
-  min-height: 64px; padding: var(--space-3) var(--space-4); }
-.ai-slot-head { min-height: 0; border-bottom: 1px solid var(--line); padding-block: var(--space-2); color: var(--text-3); font-size: var(--fs-label); font-weight: 500; }
-.ai-slot-head span:last-child { justify-self: end; }
-.ai-slot + .ai-slot { border-top: 1px solid var(--line); }
-.ai-slot-what { display: grid; gap: 2px; min-width: 0; }
-.ai-slot-what strong { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; font-size: var(--fs-ui); font-weight: 600; line-height: 20px; }
-.ai-slot-what > span { color: var(--text-2); font-size: var(--fs-small); line-height: 20px; }
-.ai-slot select { width: 100%; }
-.ai-cell-label { display: none; }
-.ai-slot-model-fixed { display: grid; gap: 2px; min-width: 0; font-size: var(--fs-small); }
+/* Features: one row per feature. The row's button covers the row; the switch and its tip sit above it. */
+.ai-rows { margin: 0; padding: 0; list-style: none; overflow: hidden; }
+.ai-row { position: relative; display: flex; align-items: center; gap: var(--space-4); min-height: 64px; padding: var(--space-3) var(--space-4); }
+.ai-row + .ai-row { border-top: 1px solid var(--line); }
+.ai-row:hover { background: var(--surface-2); }
+.ai-row-open { position: absolute; inset: 0; width: 100%; min-height: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.ai-row-open:hover:not(:disabled) { background: none; box-shadow: none; }
+.ai-row-open:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.ai-row-text { position: relative; display: grid; flex: 1; gap: 2px; min-width: 0; pointer-events: none; }
+.ai-row-text strong { font-size: var(--fs-ui); font-weight: 600; line-height: 20px; }
+.ai-row-line { color: var(--text-3); font-size: var(--fs-small); line-height: 20px; }
+.ai-row-why { font-size: var(--fs-small); }
+.ai-state { position: relative; flex: none; width: 8rem; pointer-events: none; font-size: var(--fs-small); font-weight: 500; }
+.ai-row-switch { position: relative; display: flex; flex: none; align-items: center; gap: var(--space-2); }
+.ai-rows-foot { margin: 0; color: var(--text-3); font-size: var(--fs-small); }
+/* The sheet of a feature: provider, model, limits and levels, one under the other. */
+.ai-sheet-intro { margin: 0; color: var(--text-2); font-size: var(--fs-ui); }
+.sheet .field select { width: 100%; }
+.ai-limits { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.sheet .ai-sends { border: 0; background: var(--surface-2); box-shadow: none; }
+@media (max-width: 44rem) {
+  .ai-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "text switch" "state switch"; gap: var(--space-1) var(--space-3); padding: var(--space-3); }
+  .ai-row-text { grid-area: text; }
+  .ai-state { grid-area: state; width: auto; }
+  .ai-row-switch { grid-area: switch; }
+}
 .ai-select-off { color: var(--text-3); background-color: var(--surface-1); border-style: dashed; }
 .ai-off-text { color: var(--text-3); }
 .ai-tip-anchor { display: block; min-width: 0; }
 .ai-tip-anchor > select { width: 100%; }
 .ai-model-name { overflow-wrap: anywhere; color: var(--text-1); }
-.ai-slot-limit { display: grid; gap: 0; justify-items: start; font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
 .ai-server-meter { grid-template-columns: auto minmax(0, 1fr) minmax(16rem, 22rem); }
 .ai-meter { display: grid; gap: 6px; min-width: 0; }
 .ai-meter-top { display: flex; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; font-size: var(--fs-small); }
@@ -78,13 +81,11 @@
 .ai-usage-table .ai-n { text-align: right; font-variant-numeric: tabular-nums; }
 .ai-usage-table td small { display: block; color: var(--text-3); font-size: var(--fs-label); }
 .ai-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
-.ai-slot-why { grid-column: 1 / -1; margin: calc(-1 * var(--space-1)) 0 0; font-size: var(--fs-small); }
 .ai-st-ok { --dot: var(--ok); }
 .ai-st-err { --dot: var(--danger); }
 .ai-st-off { --dot: var(--line-control); }
 .ai-st-warn { --dot: var(--pending); }
 .ai-meter-none { color: var(--text-2); font-size: var(--fs-small); font-weight: 500; }
-@media (pointer: coarse), (max-width: 30rem) { .ai-slot-limit .link-button { min-height: var(--touch); } }
 
 
 .ai-sends { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3) var(--space-4); color: var(--text-2); font-size: var(--fs-small); }
@@ -131,17 +132,8 @@
 .ai-danger-solid:hover:not(:disabled) { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 88%, #000); }
 
 @media (max-width: 75rem) {
-  .ai-slot-head { display: none; }
-  .ai-slot { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-areas: "what what on" "prov model model" "limit limit limit"; gap: var(--space-2) var(--space-3); }
-  .ai-slot-limit { grid-area: limit; display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; font-size: var(--fs-label); }
-  .ai-slot-limit .ai-cell-label { display: inline; }
   .ai-server-meter { grid-template-columns: auto minmax(0, 1fr); }
   .ai-server-meter .ai-meter { grid-column: 1 / -1; }
-  .ai-slot-what { grid-area: what; }
-  .ai-slot-provider { grid-area: prov; }
-  .ai-slot-model { grid-area: model; }
-  .ai-slot > .switch { grid-area: on; }
-  .ai-cell-label { display: block; color: var(--text-3); font-size: var(--fs-label); }
   .ai-prov { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name actions" "state actions"; gap: 2px var(--space-4); }
   .ai-prov-name { grid-area: name; }
   .ai-prov-meta { display: none; }
@@ -150,7 +142,6 @@
 }
 @media (max-width: 44rem) {
   .ai-settings > header p { display: none; }
-  .ai-nothing .ai-slots { display: none; }
   .ai-tabs-row .seg-tabs { flex: 1 1 auto; }
   .ai-tabs-row .seg-tabs button { flex: 1 0 auto; justify-content: center; padding: 0 var(--space-2); }
   .ai-wide, .ai-long { display: none; }
@@ -158,13 +149,10 @@
   .ai-consent { grid-template-columns: 1fr; padding: var(--space-3); }
   .ai-consent-actions { justify-content: stretch; }
   .ai-consent-actions button { flex: 1; }
-  .ai-empty { grid-template-columns: 1fr; }
-  .ai-slot { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "what on" "prov model" "limit limit"; padding: var(--space-2) var(--space-3); }
   .ai-usage-top { grid-template-columns: 1fr; gap: var(--space-2); padding: var(--space-3); }
   .ai-usage-table th, .ai-usage-table td { padding: var(--space-2) var(--space-3); }
   .ai-hide-sm { display: none; }
   .ai-two { grid-template-columns: 1fr; }
-  .ai-slot-what > span { display: none; }
   .ai-prov { padding: var(--space-2) var(--space-3); }
   .ai-prov-state p:not(.error-copy) { display: none; }
   .ai-icon-text span { display: none; }
@@ -176,7 +164,16 @@
 @media (max-width: 30rem) {
   .ai-narrow { display: none; }
   .ai-add { width: var(--touch); justify-content: center; padding: 0; }
+  /* The tabs sit close and fade over a short edge, so the first tab the strip cuts is partly in sight: it reads as scrolling. */
+  .ai-tabs-row > .seg-tabs { gap: var(--space-2); }
+  .ai-tabs-row > .seg-tabs button { padding: 0; }
+  .ai-tabs-row > .seg-tabs.fade-end { mask-image: linear-gradient(to right, #000 calc(100% - var(--space-4)), transparent); }
+  .ai-tabs-row > .seg-tabs.fade-start { mask-image: linear-gradient(to right, transparent, #000 var(--space-4)); }
+  .ai-tabs-row > .seg-tabs.fade-start.fade-end { mask-image: linear-gradient(to right, transparent, #000 var(--space-4), #000 calc(100% - var(--space-4)), transparent); }
 }
+/* At 360 px that gap would end the strip between two tabs, and so would it at 375 and 320 px: a wider one leaves part of a tab in sight. */
+@media (min-width: 21rem) and (max-width: 22.5rem) { .ai-tabs-row > .seg-tabs { gap: calc(var(--space-2) + 2px); } }
+@media (max-width: 20.9375rem), (min-width: 23rem) and (max-width: 23.5rem) { .ai-tabs-row > .seg-tabs { gap: var(--space-4); } }
 .ai-meter-left { color: var(--text-3); font-size: var(--fs-label); }
 /* The automatic mode under a feature: its own switch, what it does, the parts it applies and how it went. */
 .ai-auto { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "lead side" "desc side" "parts parts"; gap: 2px var(--space-4);
@@ -209,7 +206,7 @@
 .ai-estimate-note { margin: 0; color: var(--text-2); }
 @media (max-width: 44rem) { .ai-auto-side .ai-auto-stat { display: none; } }
 /* A link that does what a button does looks like one, and is a full touch target on a phone. */
-.ai-link-button { min-height: var(--control, 32px); display: inline-flex; align-items: center; border: 1px solid var(--line-control); border-radius: var(--radius);
+.ai-link-button { min-height: var(--control); display: inline-flex; align-items: center; border: 1px solid var(--line-control); border-radius: var(--radius);
   padding: 0 var(--space-3); font-size: var(--fs-small); font-weight: 600; text-decoration: none; }
 @media (pointer: coarse), (max-width: 30rem) { .ai-link-button { min-height: var(--touch); } }
 /* The models a key may use, ticked instead of typed: picked ones first, the first is the default. */
@@ -220,7 +217,7 @@
 .ai-models-head .help { color: var(--text-3); font-size: var(--fs-label); }
 .ai-models-list { display: grid; max-height: 13rem; margin: var(--space-2) 0 0; padding: var(--space-1); overflow-y: auto; overscroll-behavior: contain; list-style: none;
   border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-1); }
-.ai-models-list label { display: flex; align-items: center; padding-block: var(--space-1); gap: var(--space-2); min-height: 32px; border-radius: var(--radius-sm); padding: 0 var(--space-2); cursor: pointer; }
+.ai-models-list label { display: flex; align-items: center; padding-block: var(--space-1); gap: var(--space-2); min-height: 28px; border-radius: var(--radius-sm); padding: 0 var(--space-2); cursor: pointer; }
 .ai-models-list label:hover { background: var(--surface-2); }
 .form-dialog .ai-models-list input[type="checkbox"] { width: var(--space-4); }
 .ai-models-list label:has(input:disabled) { cursor: not-allowed; color: var(--text-3); }
@@ -235,6 +232,8 @@
 .aic-chats { container-type: inline-size; display: grid; gap: var(--space-3); padding: var(--space-4); min-width: 0; }
 .aic-chats-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .aic-chats-head h2 { margin: 0 auto 0 0; font-size: var(--fs-body); }
+.aic-chats-head > .heading-with-tip { margin: 0 auto 0 0; }
+.aic-chats-head .heading-with-tip h2 { margin: 0; }
 .aic-empty { margin: 0; }
 .aic-table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); }
 .aic-table th, .aic-table td { padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
@@ -261,15 +260,15 @@
 .aic-said { display: grid; gap: 2px; }
 .aic-said b { color: var(--text-3); font-size: var(--fs-label); font-weight: 500; }
 .aic-said p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.aic-answer { display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
+.aic-answer :is(p, ul, ol) { margin: 0; white-space: normal; }
+.aic-answer :is(ul, ol) { padding-left: var(--space-5); }
 .aic-sources { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .aic-sources li { display: grid; border-radius: var(--radius); box-shadow: var(--shadow-1); background: var(--surface-1); padding: var(--space-1) var(--space-2); font-size: var(--fs-small); }
 .aic-sources small { color: var(--text-3); font-size: var(--fs-label); }
 .aic-turn-foot { display: flex; flex-wrap: wrap; gap: var(--space-3); color: var(--text-3); font-size: var(--fs-label); }
 .aic-cap { display: grid; gap: var(--space-1); margin-top: var(--space-2); }
 .aic-cap input { max-width: 10rem; }
-.aic-try { display: grid; gap: var(--space-2); padding: var(--space-4); min-width: 0; }
-.aic-try p { margin: 0; }
-.aic-try-form { display: grid; gap: var(--space-2); }
 
 /* What a feature does by itself where no channel says otherwise, and the channels that say otherwise. */
 .ai-auto-note { grid-area: parts; margin: var(--space-1) 0 0; font-size: var(--fs-small); }
@@ -277,15 +276,92 @@
   font-size: var(--fs-small); }
 .ai-differ-label { color: var(--text-2); }
 .ai-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; min-width: 0; }
-.ai-chip { display: inline-flex; align-items: center; min-height: 32px; max-width: 100%; border-radius: 999px; background: var(--surface-0);
+.ai-chip { display: inline-flex; align-items: center; min-height: 28px; max-width: 100%; border-radius: 999px; background: var(--surface-0);
   box-shadow: 0 0 0 1px var(--line); padding: 0 var(--space-3); color: var(--text-1); font-size: var(--fs-small); text-decoration: none; overflow-wrap: anywhere; }
 .ai-chip:hover { background: color-mix(in srgb, var(--text-1) 5%, var(--surface-0)); }
 .ai-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 @media (pointer: coarse), (max-width: 30rem) { .ai-chip { min-height: var(--touch); } }
 @media (max-width: 44rem) { .ai-differ { padding: 0 var(--space-2); } }
-.ai-sources-consent { display: grid; gap: var(--space-1); grid-column: 1 / -1; min-width: 0; margin: 0; border: 0; padding: 0; }
+.ai-sources-consent { position: relative; display: grid; gap: var(--space-1); grid-column: 1 / -1; min-width: 0; margin: 0; border: 0; padding: 0; }
+.ai-sources-tip { position: absolute; top: calc(-1 * var(--space-1)); right: 0; }
 .ai-sources-consent legend { padding: 0; font-size: var(--fs-small); font-weight: 600; }
 .ai-sources-consent .ai-pick { display: flex; align-items: center; gap: var(--space-2); }
 /* Text links (Change, Setup guide links): a 32px tall target, the line keeps its height. */
-.ai-settings :is(.link-action, .link-button, .ai-slot-limit a) { display: inline-block; margin-block: -7px; padding-block: 7px; }
-@media (pointer: coarse), (max-width: 30rem) { .ai-settings :is(.link-action, .link-button, .ai-slot-limit a) { padding-block: calc((var(--touch) - 1lh) / 2); margin-block: calc((1lh - var(--touch)) / 2); } }
+.ai-settings :is(.link-action, .link-button) { display: inline-block; margin-block: -7px; padding-block: 7px; }
+@media (pointer: coarse), (max-width: 30rem) { .ai-settings :is(.link-action, .link-button) { padding-block: calc((var(--touch) - 1lh) / 2); margin-block: calc((1lh - var(--touch)) / 2); } }
+
+/* A view's panel (Built-in AI, External AI agents) lays its parts out as the page does without tabs. */
+.ai-page .ai-view-panel { display: grid; gap: var(--space-3); min-width: 0; }
+/* Under the External AI agents tab the section's name is not said again: it stays for the screen reader and for the anchor
+   that links to it (#agents-heading), and the card starts at Agent tokens. */
+.ai-view-panel .agent-tokens > .section-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* The step before chat intake turns on: three plain facts, then the one agreement. */
+.ai-intake-lead { margin: 0; font-size: var(--fs-small); color: var(--text-3); }
+.ai-intake-lead strong { font-weight: 400; }
+.ai-intake-facts { display: grid; margin: 0; border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.ai-intake-facts > div { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); }
+.ai-intake-facts > div + div { border-top: 1px solid var(--line); }
+.ai-intake-facts dt { font-size: var(--fs-ui); font-weight: 600; }
+.ai-intake-facts dd { margin: 0; font-size: var(--fs-ui); color: var(--text-2); }
+.ai-intake-agree { display: flex; align-items: flex-start; gap: var(--space-3); min-height: var(--control); font-size: var(--fs-ui); }
+.ai-intake-agree input { margin: 2px 0 0; flex-shrink: 0; }
+/* Auto-answer readiness, under the Reply drafts level (ai-draft-readiness.tsx): the box of .ai-auto, one column. */
+.ai-draft-readiness { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); margin-top: var(--space-1); border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--surface-0); padding: var(--space-2) var(--space-3); min-width: 0; }
+.ai-draft-readiness > .link-button { justify-self: start; }
+.ai-draft-readiness-head { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; min-width: 0; }
+.ai-draft-readiness-head strong { font-size: var(--fs-small); font-weight: 600; }
+.ai-draft-readiness-loading { display: grid; gap: var(--space-2); font-size: var(--fs-small); line-height: 20px; }
+/* A gate list: a 3 px mark and words (the mark is never the only cue). Closed is strong, waiting quiet, open the ok colour. */
+.gate-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-small); min-width: 0; }
+.gate-list li { display: grid; justify-items: start; border-left: 3px solid var(--line-strong); padding-left: var(--space-2); overflow-wrap: anywhere; min-width: 0; }
+.gate-list li[data-gate="open"] { border-left-color: var(--ok); }
+.gate-list li[data-gate="waiting"] { border-left-color: var(--line); }
+.gate-list li > a { display: flex; align-items: center; min-height: var(--control); max-width: 100%; }
+/* Line 2: the words, then a link on its own row (no separator): a 44 px link inside a wrapped sentence opens a gap. */
+.gate-list .gate-state { display: flex; flex-direction: column; align-items: flex-start; color: var(--text-2); font-weight: 400; }
+.gate-list .gate-nums { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); color: var(--text-2); font-weight: 400; font-variant-numeric: tabular-nums; }
+.gate-list .gate-ws { color: var(--text-1); font-weight: 500; }
+@media (max-width: 44rem), (pointer: coarse) {
+  .gate-list li a, .ai-draft-readiness .link-button { display: inline-flex; align-items: center; min-height: var(--touch); }
+}
+/* Auto on Reply drafts (#281): one column at every width (lead, words, side), so three segments, the lock and today's
+   numbers never crush the words in the 27.5 rem sheet. A locked segment says so in its colour and cursor. */
+.ai-auto.ai-auto-draft-level { grid-template-columns: minmax(0, 1fr); grid-template-areas: "lead" "desc" "side" "parts"; }
+.ai-auto-draft-level .ai-auto-side { justify-content: flex-start; }
+.seg-choice-option:has(input:disabled) { color: var(--text-3); cursor: not-allowed; }
+.seg-choice-option:has(input:disabled) input { cursor: not-allowed; }
+.ai-auto-check-link { font-size: var(--fs-small); }
+/* The dialog that lets AI send: the ready articles (at most 3 first), the facts, the consequence. */
+.ai-send-ready { display: grid; gap: var(--space-2); }
+.ai-send-ready-head { margin: 0; font-weight: 600; }
+.ai-send-ready > .link-button { justify-self: start; }
+.ai-send-consequence { margin: 0; color: var(--text-1); font-weight: 500; }
+@media (max-width: 44rem) {
+  .ai-dialog .form-dialog-footer > button { flex: 1 1 0; min-height: var(--touch); }
+}
+@media (max-width: 44rem), (pointer: coarse) {
+  .ai-auto-check-link, .ai-send-ready > .link-button, .gate-ws a { display: inline-flex; align-items: center; min-height: var(--touch); }
+}
+.ai-auto-draft-level .ai-auto-side .ai-auto-stat { margin-left: 0; }
+/* The workspace's check, first in the dialog that lets AI send: a 3 px ok mark, then its words and numbers. */
+.auto-ws { display: grid; gap: 2px; border-left: 3px solid var(--ok); padding-left: var(--space-2); font-size: var(--fs-small); }
+.auto-ws p { margin: 0; }
+.auto-ws .gate-state, .auto-ws .gate-nums { color: var(--text-2); font-variant-numeric: tabular-nums; }
+/* #281 PR 5: the workspace's check on past conversations in the readiness list: a wrong answer in the danger colour with a
+   cross and the word, the next step, the button that starts a check, and model names that break only after / and -. */
+.gate-list .gate-wrong { color: var(--danger); font-weight: 600; }
+.gate-list .gate-wrong svg { width: 12px; height: 12px; margin-right: 2px; vertical-align: -1px; }
+.gate-list .gate-next { margin: var(--space-1) 0 0; color: var(--text-2); font-weight: 400; }
+.gate-list .gate-start { justify-self: start; margin-top: var(--space-1); white-space: normal; }
+.gate-list .gate-nums a { color: inherit; }
+.ai-model-name { overflow-wrap: break-word; word-break: normal; }
+@media (max-width: 44rem), (pointer: coarse) {
+  .gate-list .gate-start, .gate-list .gate-nums a { min-height: var(--touch); display: inline-flex; align-items: center; }
+}
+
+/* The AI chat tab's way to the test chat (Settings → Help chat): a 44 px target by touch, the line kept. */
+@media (max-width: 44rem), (pointer: coarse) {
+  .aic-test-link .notice-actions a { display: inline-block; padding-block: calc((var(--touch) - 1lh) / 2); margin-block: calc((1lh - var(--touch)) / 2); }
+}

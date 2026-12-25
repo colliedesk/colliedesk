@@ -8,7 +8,7 @@ import { MailboxConnection, MicrosoftRequestNote } from './gmail-connection';
 import { mailboxReturn } from './gmail-return';
 
 const gmail: GmailSettings = {
-  available: true, missing_settings: [], off_reason: null, redirect_uri: 'https://desk.example.com/api/v1/channels/email/gmail/callback', connection: null,
+  available: true, missing_settings: [], off_reason: null, redirect_uri: 'https://desk.example.com/api/v1/channels/email/gmail/callback', connection: null, reads_inbox: false, inbox: null,
 };
 const approval = 'https://login.microsoftonline.com/organizations/v2.0/adminconsent?client_id=c&state=ch';
 const microsoft: MicrosoftSettings = {
@@ -29,7 +29,7 @@ const selfHosted: PublicConfig = {
   ai: { server_provider: false },
   autofix: { available: false, missing_settings: [], off_reason: null },
   features: { gmail: { enabled: true }, microsoft: { enabled: true }, autofix: { enabled: false }, ai_server: { enabled: false }, hosted_mail: { enabled: false },
-    cloud_sign_in: { enabled: false }, billing: { enabled: false }, signup: { enabled: false } },
+    cloud_sign_in: { enabled: false }, billing: { enabled: false }, signup: { enabled: false }, trial_emails: { enabled: false } },
 };
 const cloud: PublicConfig = { ...selfHosted, cloud_sign_in: { enabled: true, publishable_key: 'pk_test' }, billing: { enabled: true, switched_off: false }, signup: { enabled: true } };
 
@@ -80,7 +80,8 @@ test('a provider the server lacks is folded away for the admin, with whom to ask
 test('a teammate sees the state without buttons or setup details', () => {
   render(block({ canManage: false, microsoft: { ...microsoft, available: false } }));
   expect(screen.getByText('Only an admin can connect a mailbox.')).toBeInTheDocument();
-  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  // The only button is the help tip of the heading: nothing here changes anything.
+  expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['About Send from your mailbox']);
   expect(screen.queryByText('Microsoft 365 is not set up on this server')).not.toBeInTheDocument();
 });
 
@@ -215,7 +216,8 @@ test('on Colliedesk Cloud each provider links how its data is handled; Microsoft
 
 test('the approver of an agent\'s request to connect Microsoft 365 reads that a work account may need its admin first', () => {
   render(<MicrosoftRequestNote />);
-  expect(screen.getByText('Approving opens Microsoft\'s sign-in page. A work account may need its Microsoft 365 admin\'s approval first.')).toBeInTheDocument();
+  expect(screen.getByText('Approving opens Microsoft\'s sign-in page.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'About Microsoft sign-in' })).toHaveAccessibleDescription('A work account may need its Microsoft 365 admin\'s approval first.');
 });
 
 test('on Colliedesk Cloud a server without Microsoft settings leaves Microsoft 365 out, with no settings to name', () => {
@@ -258,7 +260,8 @@ test('a server that lost its Microsoft settings says what to set, not that a wro
 
 test('the approval fold names the button that starts the sign-in now', () => {
   render(block({ gmail: { ...gmail, connection: gmailConnection }, returned: { kind: 'error', reason: 'denied', provider: 'microsoft' } }));
-  expect(screen.getByText(/After they approve, select Use Microsoft 365 instead again\./)).toBeInTheDocument();
+  expect(screen.getByText(/Send this link to your admin, then select Use Microsoft 365 instead again\./)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'About Approval link for your Microsoft 365 admin' })).toHaveAccessibleDescription(/Many organizations only let an admin approve apps that send email/);
 });
 
 // Switched off by the operator: available is false with nothing missing.
@@ -286,4 +289,10 @@ test('on Colliedesk Cloud a provider switched off is not mentioned, and with eve
   expect(screen.getByRole('button', { name: 'Connect Microsoft 365' })).toBeInTheDocument();
   const { container } = render(block({ gmail: gmailOff, microsoft: { ...microsoft, available: false, admin_consent_url: null, off_reason: 'switched_off' } }), cloud);
   expect(container).toBeEmptyDOMElement();
+});
+
+// A new workspace has no mailbox connected: nothing can be disconnected yet (#267, Why 7).
+test('with no mailbox connected there is nothing to disconnect', () => {
+  render(block());
+  expect(screen.queryByRole('button', { name: /Disconnect/ })).not.toBeInTheDocument();
 });

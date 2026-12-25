@@ -11,6 +11,9 @@ for how cards are collected and what the rules decide by themselves). A card wai
 - a group message has no command (**No command**);
 - intake is at Suggest: every card waits here with AI's suggestion (**AI suggests, a person decides**);
 - at Auto, AI was not sure, did not answer in time, or may not decide this yet;
+- at Auto, AI would set a group card aside while another customer wrote in what it read: their words
+  may ask for that, so a person decides (under AI's suggestion: **Another customer wrote here; a person
+  decides what to set aside**);
 - it is too old to decide alone, or its conversation changed meanwhile;
 - it holds a password or a one-time code, hidden from AI (the card shows it to people): ask the customer to
   change it;
@@ -25,8 +28,7 @@ A picture, a video or a file a customer sent shows on the card itself, as in a c
 look at, a video or a voice clip to play, any other file to download, and the gallery opens at the one you
 press. A file the channel could not fetch says why, for example when it is larger than the channel accepts
 (25 MB a file on Zalo). The card shows its first 8 files; **Decide** shows every file under the message that
-carried it. An AI agent reads them with `colliedesk_attachment_get` (`gathering_id`, `item_id`, `file_index`)
-or `GET /api/v1/intake/gatherings/{id}/items/{itemId}/files/{index}`, with the `messages:read` permission.
+carried it.
 
 ## Decide a card
 
@@ -80,4 +82,10 @@ The line at the top counts the last 7 days: the cards, how many became conversat
 AI's decisions (what it did and what it suggested) a person decided otherwise. Pick a channel and scope above the list to see only its
 cards.
 
-For AI agents and the API, the same cards and decisions are in [Intake queue](channels.md#intake-queue).
+## For developers and AI agents
+
+- Cards and decisions: the same cards and decisions are in [Intake queue](channels.md#intake-queue).
+- Files on a card: an AI agent reads a file a customer sent with the MCP tool `colliedesk_attachment_get`
+  (`gathering_id`, `item_id`, `file_index`) or with
+  `GET /api/v1/intake/gatherings/{id}/items/{itemId}/files/{index}`. Both need the `messages:read`
+  permission.

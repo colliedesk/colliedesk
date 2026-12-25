@@ -4,8 +4,9 @@ import type { Conversation } from '../../api/schemas';
 import { InboxPage } from './inbox-page';
 import { permissionsOf, rolesOf } from '../../test-roles';
 import { presenceViewPart } from './presence-part';
+import { bulkBarPart } from './bulk-bar-part';
 
-const row = (id: string, subject: string): Conversation => ({ latest_reply_number: 0,
+const row = (id: string, subject: string): Conversation => ({ latest_reply_number: 0, help_center: null,
   id, contact_id: '22222222-2222-4222-8222-222222222222', contact_name: 'Mai Linh', subject, status: 'open', priority: 'normal',
   assignee_id: null, tags: [], channel: 'email', origin: null, created_at: '2026-10-14T00:00:00Z', updated_at: '2026-10-14T00:00:00Z',
 });
@@ -13,7 +14,7 @@ const alpha = row('11111111-1111-4111-8111-111111111111', 'Alpha request');
 const beta = row('33333333-3333-4333-8333-333333333333', 'Beta request');
 const gamma = row('55555555-5555-4555-8555-555555555555', 'Gamma request');
 const me = '66666666-6666-4666-8666-666666666666';
-const colleague = { id: '77777777-7777-4777-8777-777777777777', email: 'sam@example.com', display_name: 'Sam Teammate', roles: rolesOf('agent'), manageable: true, timezone_override: null, deactivated_at: null, last_active_at: null, open_conversations: 0 };
+const colleague = { id: '77777777-7777-4777-8777-777777777777', email: 'sam@example.com', display_name: 'Sam Teammate', roles: rolesOf('agent'), manageable: true, timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0 };
 const departed = { ...colleague, id: '99999999-9999-4999-8999-999999999990', email: 'gone@example.com', display_name: 'Gone Teammate', deactivated_at: '2026-10-10T00:00:00Z' };
 const billing = { id: '88888888-8888-4888-8888-888888888888', name: 'Billing', color: '#64748b' };
 
@@ -31,13 +32,55 @@ const bar = () => screen.getByRole('group', { name: /bulk actions/i });
 beforeAll(async () => {
   presenceViewPart.preload();
   await import('./presence-view');
+  // The bulk bar's chunk, which the inbox asks for once its list has rows.
+  await bulkBarPart.ready();
 });
 
 test('shows no action bar until a row is selected', () => {
   renderInbox();
   expect(screen.queryByRole('group', { name: /bulk actions/i })).not.toBeInTheDocument();
   pick(/alpha request/i);
-  expect(within(bar()).getByText('1 selected')).toBeInTheDocument();
+  expect(within(bar()).getByText('1 of 3 selected')).toBeInTheDocument();
+});
+
+test('at rest the list has no select all; the first tick puts it with the actions in the place of the status and the order', () => {
+  renderInbox();
+  expect(screen.queryByRole('checkbox', { name: 'Select all on this page' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Status: Open' })).toBeInTheDocument();
+  pick(/alpha request/i);
+  const selectAll = screen.getByRole('checkbox', { name: 'Select all on this page' });
+  expect(selectAll).not.toBeChecked();
+  expect((selectAll as HTMLInputElement).indeterminate).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Status: Open' })).not.toBeInTheDocument();
+  expect(selectAll.closest('.inbox-filters')).not.toBeNull();
+});
+
+test('x ticks and unticks the row that has the focus; it never opens it', () => {
+  const onSelect = vi.fn();
+  render(<InboxPage conversations={[alpha, beta, gamma]} onSelect={onSelect} onBulkUpdate={vi.fn()} />);
+  const betaRow = screen.getByRole('button', { name: /beta request/i });
+  betaRow.focus();
+  fireEvent.keyDown(betaRow, { key: 'x' });
+  expect(screen.getByRole('checkbox', { name: /beta request/i })).toBeChecked();
+  fireEvent.keyDown(betaRow, { key: 'x' });
+  expect(screen.getByRole('checkbox', { name: /beta request/i })).not.toBeChecked();
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+test('shift and a click on a box tick every row between the last ticked one and it', () => {
+  renderInbox();
+  pick(/alpha request/i);
+  fireEvent.click(screen.getByRole('checkbox', { name: /gamma request/i }), { shiftKey: true });
+  for (const name of [/alpha request/i, /beta request/i, /gamma request/i]) expect(screen.getByRole('checkbox', { name })).toBeChecked();
+  expect(within(bar()).getByText('3 of 3 selected')).toBeInTheDocument();
+});
+
+test('Escape anywhere in the list ends the selection', () => {
+  renderInbox();
+  pick(/alpha request/i);
+  fireEvent.keyDown(screen.getByRole('button', { name: /beta request/i }), { key: 'Escape' });
+  expect(screen.queryByRole('group', { name: /bulk actions/i })).not.toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: /alpha request/i })).not.toBeChecked();
 });
 
 test('the action bar offers resolve, status, assign, tags and clear as named icon controls, and no delete', () => {
@@ -45,7 +88,7 @@ test('the action bar offers resolve, status, assign, tags and clear as named ico
   pick(/alpha request/i);
   pick(/beta request/i);
   const toolbar = within(bar());
-  expect(toolbar.getByText('2 selected')).toBeInTheDocument();
+  expect(toolbar.getByText('2 of 3 selected')).toBeInTheDocument();
   for (const label of ['Resolve', 'Clear selection']) expect(toolbar.getByRole('button', { name: label })).toHaveAttribute('data-tip', label);
   for (const label of ['Set status', 'Assign to', 'Tags']) expect(toolbar.getByLabelText(label, { selector: 'summary' })).toHaveAttribute('data-tip', label);
   expect(toolbar.queryByText('Add tag')).not.toBeInTheDocument();
@@ -65,15 +108,16 @@ test('resolve changes the selection in one press', async () => {
 test('the filters stay in view while rows are selected', () => {
   renderInbox();
   pick(/alpha request/i);
-  expect(screen.getByRole('searchbox', { name: 'Search conversations' })).toBeVisible();
+  // Select all and the actions take the row of the status and the order; the title, Search and Filter stay above them.
+  for (const tool of [screen.getByRole('heading', { level: 2, name: 'All channels' }), screen.getByRole('button', { name: 'Search' }), screen.getByText('Filter')]) expect(tool).toBeVisible();
 });
 
-test('Escape in the action bar clears the selection and returns focus to select all', () => {
+test('Escape in the action bar clears the selection and returns focus to the list', () => {
   renderInbox();
   pick(/alpha request/i);
   fireEvent.keyDown(within(bar()).getByRole('button', { name: 'Resolve' }), { key: 'Escape' });
   expect(screen.queryByRole('group', { name: /bulk actions/i })).not.toBeInTheDocument();
-  expect(screen.getByRole('checkbox', { name: 'Select all on this page' })).toHaveFocus();
+  expect(screen.getByRole('region', { name: 'Conversation list' })).toHaveFocus();
 });
 
 test('Escape inside an open menu closes only the menu', () => {
@@ -84,13 +128,14 @@ test('Escape inside an open menu closes only the menu', () => {
   menu.open = true;
   fireEvent.keyDown(within(menu).getByRole('button', { name: 'Pending' }), { key: 'Escape' });
   expect(menu.open).toBe(false);
-  expect(within(bar()).getByText('1 selected')).toBeInTheDocument();
+  expect(within(bar()).getByText('1 of 3 selected')).toBeInTheDocument();
 });
 
 test('select all on this page selects every row, and clear selection removes the bar', () => {
   renderInbox();
+  pick(/beta request/i);
   fireEvent.click(screen.getByRole('checkbox', { name: 'Select all on this page' }));
-  expect(within(bar()).getByText('3 selected')).toBeInTheDocument();
+  expect(within(bar()).getByText('3 of 3 selected')).toBeInTheDocument();
   fireEvent.click(within(bar()).getByRole('button', { name: 'Clear selection' }));
   expect(screen.queryByRole('group', { name: /bulk actions/i })).not.toBeInTheDocument();
   expect(screen.getByRole('checkbox', { name: /alpha request/i })).not.toBeChecked();
@@ -156,7 +201,7 @@ test('a refused update shows an alert next to the bar and keeps the selection', 
   pick(/beta request/i);
   fireEvent.click(within(within(bar()).getByRole('group', { name: 'Set status' })).getByRole('button', { name: 'Pending' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(/nothing was changed/i);
-  expect(within(bar()).getByText('2 selected')).toBeInTheDocument();
+  expect(within(bar()).getByText('2 of 3 selected')).toBeInTheDocument();
   expect(screen.getByRole('checkbox', { name: /beta request/i })).toBeChecked();
 });
 
@@ -180,7 +225,7 @@ test('rows that leave the list drop out of the selection', () => {
   pick(/alpha request/i);
   pick(/beta request/i);
   rerender(<InboxPage conversations={[beta]} onBulkUpdate={onBulkUpdate} />);
-  expect(within(bar()).getByText('1 selected')).toBeInTheDocument();
+  expect(within(bar()).getByText('1 of 1 selected')).toBeInTheDocument();
 });
 
 test('the bulk result line is a live region from the start, yet an idle inbox shows no status', () => {
@@ -198,22 +243,22 @@ test('the inbox heading stays in the page while rows are selected', () => {
 test('rows with the same subject still have different checkbox names', () => {
   const later = { ...row('99999999-9999-4999-8999-999999999999', 'Alpha request'), updated_at: '2026-10-14T05:30:00Z' };
   render(<InboxPage conversations={[alpha, later]} />);
-  const names = screen.getAllByRole('checkbox', { name: /^select alpha request/i }).map((box) => box.getAttribute('aria-label'));
+  const names = screen.getAllByRole('checkbox', { name: /^select .*: alpha request/i }).map((box) => box.getAttribute('aria-label'));
   expect(new Set(names).size).toBe(2);
 });
 
-test('after a successful change focus moves to select all on this page', async () => {
+test('after a successful change focus moves to the list', async () => {
   renderInbox();
   pick(/alpha request/i);
   fireEvent.click(within(within(bar()).getByRole('group', { name: 'Set status' })).getByRole('button', { name: 'Resolved' }));
-  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Select all on this page' })).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Conversation list' })).toHaveFocus());
 });
 
-test('after clear selection focus moves to select all on this page', () => {
+test('after clear selection focus moves to the list', () => {
   renderInbox();
   pick(/alpha request/i);
   fireEvent.click(within(bar()).getByRole('button', { name: 'Clear selection' }));
-  expect(screen.getByRole('checkbox', { name: 'Select all on this page' })).toHaveFocus();
+  expect(screen.getByRole('region', { name: 'Conversation list' })).toHaveFocus();
 });
 
 test('with no rows left after a change, focus moves to the list pane', async () => {
@@ -242,7 +287,7 @@ test('the assign menu lists only active agents', () => {
   expect(assign.queryByRole('button', { name: 'Gone Teammate' })).not.toBeInTheDocument();
 });
 
-const zalo = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Hảo Đạt OA', enabled: true, deleted: false, replies_via: null };
+const zalo = { id: '12121212-1212-4212-8212-121212121212', type: 'zalo', name: 'Bếp Mây OA', enabled: true, deleted: false, replies_via: null };
 const chatRow = (id: string, subject: string): Conversation => ({ ...row(id, subject), channel: 'chat' as Conversation['channel'], channel_ref: zalo });
 const chatA = chatRow('13131313-1313-4313-8313-131313131313', 'Chat one');
 const chatB = chatRow('14141414-1414-4414-8414-141414141414', 'Chat two');
@@ -297,4 +342,15 @@ test('the server’s word on each row decides Tell customers: an email row a cha
   expect(within(bar()).queryByRole('checkbox', { name: 'Tell customers' })).not.toBeInTheDocument();
   pick(/alpha request/i);
   expect(within(bar()).getByRole('checkbox', { name: 'Tell customers' })).toBeChecked();
+});
+
+test('where the workspace asks for ratings, an email row offers Tell customers, its tip and its count name the rating request', async () => {
+  const asking = { ...alpha, may_tell_customer: true };
+  const onBulkUpdate = vi.fn().mockResolvedValue({ updated: 1, told: 1 });
+  render(<InboxPage conversations={[asking]} agents={[colleague]} tags={[billing]} currentAgentId={me} onBulkUpdate={onBulkUpdate} ratings />);
+  pick(/alpha request/i);
+  const tell = within(bar()).getByRole('checkbox', { name: 'Tell customers' });
+  expect(tell.closest('label')).toHaveAttribute('data-tip', 'Customers are told in their chat, or asked for a rating by email an hour later');
+  fireEvent.click(within(bar()).getByRole('button', { name: 'Resolve and tell customers' }));
+  expect(await screen.findByText('1 conversation resolved; 1 customer will be told or asked for a rating.')).toBeInTheDocument();
 });

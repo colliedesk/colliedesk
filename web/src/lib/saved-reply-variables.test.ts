@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { agentSignatureName, renderSavedReply, savedReplyMatches } from './saved-reply-variables';
 
@@ -55,4 +56,13 @@ test('an agent without a display name signs with the part of the email before th
 
 test('the email name of an agent without a display name drops a +tag', () => {
   expect(agentSignatureName({ display_name: '', email: 'chinh.hoang+admin@example.com' })).toBe('chinh.hoang');
+});
+
+// The apply route (#117) fills the same variables on the server: both read one file of cases, so they cannot drift.
+test('fills every shared case as the server does', () => {
+  const cases = JSON.parse(readFileSync('../server/internal/domain/testdata/saved-reply-variables.json', 'utf8')) as {
+    render: { body: string; customer_name?: string; agent_name?: string; want: string }[]; signature: { display_name: string; email: string; want: string }[] };
+  expect(cases.render.length).toBeGreaterThan(0);
+  for (const item of cases.render) expect(renderSavedReply(item.body, { customerName: item.customer_name, agentName: item.agent_name })).toBe(item.want);
+  for (const item of cases.signature) expect(agentSignatureName(item)).toBe(item.want);
 });

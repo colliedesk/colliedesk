@@ -1,6 +1,8 @@
 // The page the browser lands on after a purchase. The plan changes only when the payment
 // provider's webhook reaches the server; this page polls until it does.
 export const checkoutSuccessPath = '/settings/billing?checkout=success';
+// A checkout started from "In your history" comes back to it (return_to of POST /billing/checkout).
+export const resultsCheckoutSuccessPath = '/results?view=history&checkout=success';
 
 // The embed covers the whole screen while it waits for the provider's page to say it loaded, and its
 // close button lives inside that page. A page the browser refuses to frame (the provider's list of hosts
@@ -33,7 +35,7 @@ function sayFullPage() {
 // openCheckout shows the provider's checkout as an overlay on top of the app. The embed script is
 // loaded on demand so it never weighs on the inbox. If it cannot load, does not answer in time or
 // fails to start, the browser goes to the hosted checkout instead, so a purchase is never lost.
-export async function openCheckout(url: string): Promise<void> {
+export async function openCheckout(url: string, successPath: string = checkoutSuccessPath): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), embedLoadTimeoutMs); });
   try {
@@ -53,7 +55,7 @@ export async function openCheckout(url: string): Promise<void> {
     }
     checkout.addEventListener('success', (event) => {
       event.preventDefault();
-      window.location.assign(checkoutSuccessPath);
+      window.location.assign(successPath);
     });
   } catch {
     window.location.assign(url);

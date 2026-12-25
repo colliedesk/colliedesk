@@ -1,12 +1,16 @@
-import { useMutation, useQueries } from '@tanstack/react-query';
-import { InvalidRequestError } from '../../api/client';
+import { useMutation, useQueries, useQuery } from '@tanstack/react-query';
+import { api, InvalidRequestError } from '../../api/client';
 import { channelsApi } from '../../api/channels';
 import type { Channel } from '../../api/channels';
 import type { EmailChannelSettings } from '../../api/schemas';
 import { formatDate } from '../../lib/format-date';
 import { messages } from '../../messages';
+import { HelpTip } from '../../ui/help-tip';
 import { PlusIcon } from '../../ui/icons';
 import { EmailChannelSection } from '../../features/settings/email-channel-section';
+import { KBAddressDrops } from '../../features/settings/kb-address-drops';
+import { QuietNote } from '../../features/settings/quiet-note';
+import { settingsMessages } from '../../features/settings/settings-messages';
 import { saveState } from '../../features/settings/save-feedback';
 import type { HomeProps } from '../registry';
 import { TestMessage, useEmailSettings } from './email-shared';
@@ -29,7 +33,7 @@ export function EmailHome(props: HomeProps) {
   // Every row's settings at once, in parallel; the channel page reads the same cache.
   const settings = useQueries({ queries: email.map((item) => ({ queryKey: ['email-channel', item.id], queryFn: () => channelsApi.email(item.id) })) });
   const defaultID = list.types.find((info) => info.type === 'email')?.default_channel_id ?? email[0]?.id;
-  if (email.length === 0) return <EmailSetup {...props} />;
+  if (email.length === 0) return <><EmailSetup {...props} /><KBAddressCard timezone={timezone} /></>;
   // A new cloud workspace's only channel still has its forwarding address as the support address: its
   // setup has not started, so the page is that setup.
   if (email.length === 1) {
@@ -41,7 +45,7 @@ export function EmailHome(props: HomeProps) {
   const mainSettings = settings[email.indexOf(main)]?.data;
   return <section className="settings-card email-home" aria-labelledby="email-home-heading">
     <div className="email-home-head">
-      <div className="section-heading"><h2 id="email-home-heading">{m.addresses}</h2>{lastEmail && <p>{m.lastEmail(formatDate(lastEmail, timezone))}</p>}</div>
+      <div className="section-heading"><div className="heading-with-tip"><h2 id="email-home-heading">{m.addresses}</h2><HelpTip label={m.addresses} text={m.disconnectHelp} /></div>{lastEmail && <p>{m.lastEmail(formatDate(lastEmail, timezone))}</p>}</div>
       {canManage && <a className="button ch-add" href="/settings/channels/new/email"><PlusIcon /><span>{m.addAnother}</span></a>}
     </div>
     <div className="scroll-x-fade"><table className="email-home-table" aria-label={m.addresses}>
@@ -49,6 +53,20 @@ export function EmailHome(props: HomeProps) {
       <tbody>{email.map((item, index) => <Row key={item.id} channel={item} settings={settings[index]?.data} isDefault={email.length > 1 && item.id === defaultID} />)}</tbody>
     </table></div>
     {mainSettings?.channel && <Folds channel={main} settings={mainSettings} several={email.length > 1} canManage={canManage} timezone={timezone} navigate={navigate} />}
+  </section>;
+}
+
+// KBAddressCard is the knowledge base address of a workspace with no email address yet, and the mail it dropped:
+// the address takes mail without an email channel. The server names it only where it has one.
+function KBAddressCard({ timezone }: { timezone: string }) {
+  const settings = useQuery({ queryKey: ['email-channel'], queryFn: api.emailChannel }).data;
+  if (!settings?.kb_address) return null;
+  return <section className="settings-card kb-address-card" aria-labelledby="kb-address-heading">
+    <div className="section-heading"><h2 id="kb-address-heading">{settingsMessages.kbAddressLabel}</h2></div>
+    <div className="settings-body">
+      <QuietNote note={settingsMessages.kbAddressHelp(settings.kb_address)} label={settingsMessages.kbAddressLabel} tip={settingsMessages.kbAddressWhy} />
+      <KBAddressDrops drops={settings.kb_address_drops} timezone={timezone} />
+    </div>
   </section>;
 }
 
@@ -80,7 +98,7 @@ function Folds({ channel, settings, several, canManage, timezone, navigate }: Fo
   const which = several && <p className="muted-copy">{m.forWhich(config.support_address)}</p>;
   return <div className="email-home-folds">
     <details className="email-home-fold"><summary>{m.foldSender}</summary>{which}
-      <EmailChannelSection part="sender" settings={settings} timezone={timezone} canManage={canManage} senderNameSave={saveState(saveSenderName)} onSaveSenderName={(name) => saveSenderName.mutate(name)} />
+      <EmailChannelSection part="sender" settings={settings} timezone={timezone} canManage={canManage} senderNameSave={saveState(saveSenderName)} onSaveSenderName={(name) => saveSenderName.mutateAsync(name)} />
     </details>
     <details className="email-home-fold"><summary>{m.foldDomain(config.domain, verified)}</summary>{which}
       {verifyDomain.isError && !(verifyDomain.error instanceof InvalidRequestError) && <p role="alert" className="error-copy">{messages.settingsActionFailed}</p>}
@@ -94,7 +112,5 @@ function Folds({ channel, settings, several, canManage, timezone, navigate }: Fo
     {canManage && settings.hosted_address && <details className="email-home-fold email-home-danger"><summary>{m.foldChange}</summary>
       <ForwardingName />
     </details>}
-    {/* One sentence, shown as it is: each row's Manage button is the way to an address's Disconnect email. */}
-    <p className="muted-copy email-home-disconnect">{m.disconnectHelp}</p>
   </div>;
 }

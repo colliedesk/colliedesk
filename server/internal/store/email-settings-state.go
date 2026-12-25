@@ -13,24 +13,26 @@ import (
 // through its support mailbox (the rule Delivery.Forwarded follows). OldHelpDesk is set for a channel added
 // before an import that finished and was not undone: its mail was the old help desk's.
 type EmailChannelForwarding struct {
-	ChannelID, Name, SupportAddress string
-	Enabled, Forwarded, OldHelpDesk bool
+	ChannelID, Name, SupportAddress, HostedLocal string
+	Enabled, Forwarded, OldHelpDesk              bool
 }
 
 // EmailSettingsState is what an email channel's settings read besides the channel: the workspace's
-// sending pause, whether it finished an import, and every email channel with its forwarding, the default
-// channel first.
+// sending pause, whether it finished an import, every email channel with its forwarding, the default
+// channel first, and the mail to the knowledge base address dropped over a cap lately.
 type EmailSettingsState struct {
 	Pause    *domain.EmailPause
 	Imported bool
 	Channels []EmailChannelForwarding
+	// KBDrops is never nil.
+	KBDrops []domain.KBEmailDrop
 }
 
 // EmailSettingsState reads it in one query, so the settings cost no extra round trip per channel.
 func (s *Store) EmailSettingsState(ctx context.Context, workspaceID string) (EmailSettingsState, error) {
 	state, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (EmailSettingsState, error) {
-		rows, err := tx.Query(ctx, `SELECT w.email_paused_at,w.email_pause_reason,`+importFinished+`,
-				ch.id::text,ch.name,ec.support_address,ch.enabled,`+forwardedRule("ch.id")+`,`+importFinishedAfter("ch.created_at")+`
+		rows, err := tx.Query(ctx, `SELECT w.email_paused_at,w.email_pause_reason,`+importFinished+`,`+kbEmailDropsJSON+`,
+				ch.id::text,ch.name,ec.support_address,ec.hosted_local,ch.enabled,`+forwardedRule("ch.id")+`,`+importFinishedAfter("ch.created_at")+`
 			FROM workspaces w
 			LEFT JOIN (channels ch JOIN email_channels ec ON ec.workspace_id=ch.workspace_id AND ec.channel_id=ch.id)
 				ON ch.workspace_id=w.id AND ch.type='email' AND ch.deleted_at IS NULL
@@ -43,18 +45,25 @@ func (s *Store) EmailSettingsState(ctx context.Context, workspaceID string) (Ema
 		var state EmailSettingsState
 		for rows.Next() {
 			var pausedAt *time.Time
-			var reason, id, name, address *string
+			var reason, id, name, address, hostedLocal *string
 			var enabled *bool
 			var forwarded, oldHelpDesk bool
-			if err := rows.Scan(&pausedAt, &reason, &state.Imported, &id, &name, &address, &enabled, &forwarded, &oldHelpDesk); err != nil {
+			if err := rows.Scan(&pausedAt, &reason, &state.Imported, &state.KBDrops, &id, &name, &address, &hostedLocal, &enabled, &forwarded, &oldHelpDesk); err != nil {
 				return EmailSettingsState{}, err
 			}
 			if pausedAt != nil && reason != nil {
 				state.Pause = &domain.EmailPause{PausedAt: pausedAt.UTC(), Reason: *reason}
 			}
 			if id != nil {
-				state.Channels = append(state.Channels, EmailChannelForwarding{ChannelID: *id, Name: *name, SupportAddress: *address, Enabled: *enabled, Forwarded: forwarded, OldHelpDesk: oldHelpDesk})
+				state.Channels = append(state.Channels, EmailChannelForwarding{ChannelID: *id, Name: *name, SupportAddress: *address, HostedLocal: deref(hostedLocal), Enabled: *enabled, Forwarded: forwarded, OldHelpDesk: oldHelpDesk})
 			}
+		}
+		for index := range state.KBDrops {
+			drop := &state.KBDrops[index]
+			drop.FirstAt, drop.LastAt = drop.FirstAt.UTC(), drop.LastAt.UTC()
+		}
+		if state.KBDrops == nil {
+			state.KBDrops = []domain.KBEmailDrop{}
 		}
 		return state, rows.Err()
 	})

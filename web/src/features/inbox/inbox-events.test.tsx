@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { InboxRoute } from './inbox-route';
+import { askInbox } from '../shell/inbox-intents';
 import { testRouter } from './test-router';
 import { permissionsOf, rolesOf } from '../../test-roles';
 import { presenceViewPart } from './presence-part';
@@ -42,7 +43,7 @@ beforeEach(() => {
   api.agents.mockResolvedValue({ items: [] });
   api.tags.mockResolvedValue({ items: [] });
   api.messages.mockResolvedValue({ items: [] });
-  api.timeEntries.mockResolvedValue({ items: [] });
+  api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
   api.config.mockResolvedValue({ billing: { enabled: false }, limits: undefined });
 });
 
@@ -111,15 +112,17 @@ test('a filter from the Filter menu reports its kind, never its value', async ()
   expect(JSON.stringify(analytics.track.mock.calls)).not.toContain('urgent');
 });
 
-test('a status tab reports inbox_filtered with the filter kind', async () => {
+test('a status picked in the status menu reports inbox_filtered with the filter kind', async () => {
   await open();
-  fireEvent.click(screen.getByRole('radio', { name: 'Resolved' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Status: Open' }));
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Resolved' }));
   expect(analytics.track).toHaveBeenCalledWith('inbox_filtered', { filter: 'status' });
 });
 
 test('a finished search reports whether it found anything and never the words', async () => {
   await open();
   api.conversations.mockResolvedValue({ items: [], page: 1, page_size: 50 });
+  act(() => askInbox('search'));
   fireEvent.change(screen.getByRole('searchbox', { name: /search/i }), { target: { value: 'refund for Mai' } });
   await waitFor(() => expect(analytics.track).toHaveBeenCalledWith('inbox_searched', { has_results: false }), { timeout: 3000 });
   expect(analytics.track).toHaveBeenCalledTimes(1);

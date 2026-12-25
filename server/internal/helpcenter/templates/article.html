@@ -4,16 +4,104 @@
 <header class="page-head">
 <h1>{{.Heading}}</h1>
 <p class="meta">{{.T.Updated}} <time datetime="{{.UpdatedISO}}">{{.Updated}}</time>{{if .CollectionName}} {{.T.In}} <a href="{{.Collection}}">{{.CollectionName}}</a>{{end}}</p>
+{{- with .Badge}}
+<p class="article-audience">{{template "audienceTag" .}}<span>{{$.AudienceNote}}</span></p>
+{{- end}}
+{{- with .ByAuthor}}
+<p class="meta meta-author">{{.}}</p>
+{{- end}}
+{{- with .PrintURL}}
+<p class="article-tools"><a class="print-link" href="{{.}}">{{$.Print.Link}}</a></p>
+{{- end}}
 </header>
+{{- if .Contents}}
+<details class="contents contents-top">
+<summary id="contents-title" class="contents-summary">{{.T.OnThisPage}} ({{len .Contents}})</summary>
+<nav aria-labelledby="contents-title">
+{{template "contents" .Contents}}
+</nav>
+</details>
+{{- end}}
 <div class="prose">
 {{.Body}}
 </div>
+{{- if .Files}}
+<section class="downloads" aria-labelledby="downloads-title">
+<h2 id="downloads-title" class="section-label">{{.T.Downloads}}</h2>
+<ul class="downloads-list">{{range .Files}}<li><a href="{{.URL}}" download><span class="file-type" aria-hidden="true">{{.Type}}</span><span class="file-name">{{.Name}}</span></a><span class="file-size">{{.Type}}, {{.Size}}</span></li>{{end}}</ul>
+</section>
+{{- end}}
+{{- if .Tags}}
+<section class="tags" aria-labelledby="tags-title">
+<h2 id="tags-title" class="section-label">{{.T.Tags}}</h2>
+<ul class="tags-list">{{range .Tags}}<li>{{.}}</li>{{end}}</ul>
+</section>
+{{- end}}
+{{- if .Related}}
+<section class="related" aria-labelledby="related-title">
+<h2 id="related-title" class="section-label">{{.T.RelatedArticles}}</h2>
+<ul class="related-list">{{range .Related}}<li><a href="{{.URL}}">{{.Title}}</a>{{with .Badge}}{{template "audienceTag" .}}{{end}}</li>{{end}}</ul>
+</section>
+{{- end}}
+{{- with .Votes}}
+<section class="helpful" id="helpful" aria-labelledby="helpful-title">
+<h2 id="helpful-title" class="helpful-title">{{.T.Question}}</h2>
+{{- if eq .State "yes"}}
+<p class="helpful-thanks" role="status">{{.T.Thanks}}</p>
+{{- else if eq .State "no"}}
+<p class="helpful-thanks" role="status">{{.T.Thanks}}</p>
+<form class="helpful-missing" method="post" action="{{.Action}}">
+<input type="hidden" name="helpful" value="no">
+<label for="helpful-missing">{{.T.Missing}}</label>
+<textarea id="helpful-missing" name="missing" rows="3" maxlength="{{.MaxMissing}}" aria-describedby="helpful-hint"></textarea>
+<p class="helpful-hint" id="helpful-hint">{{.T.MissingHint}}</p>
+{{- with .Ask}}
+<label for="helpful-email">{{.Email}}</label>
+<input type="email" id="helpful-email" name="email" autocomplete="email" maxlength="254" aria-describedby="helpful-email-hint">
+<p class="helpful-hint" id="helpful-email-hint">{{.EmailHint}}</p>
+{{- end}}
+<button type="submit">{{.T.Send}}</button>
+</form>
+{{- else if eq .State "sent"}}
+<p class="helpful-thanks" role="status">{{.T.Sent}}</p>
+{{- else if .Action}}
+<form class="helpful-form" method="post" action="{{.Action}}">
+<button type="submit" name="helpful" value="yes">{{.T.Yes}}</button>
+<button type="submit" name="helpful" value="no">{{.T.No}}</button>
+</form>
+{{- end}}
+{{- if .Count}}
+<p class="helpful-count">{{.Count}}</p>
+{{- end}}
+</section>
+{{- end}}
+{{- with .StillHelp}}
+<section class="still-help" aria-labelledby="still-help-title">
+<h2 id="still-help-title" class="still-help-title">{{.Title}}</h2>
+<ul class="still-help-list">
+{{- if .AskURL}}<li><a class="still-help-ask" href="{{.AskURL}}">{{.AskLabel}}</a></li>{{end}}
+{{- if .RequestURL}}<li><a class="still-help-request" href="{{.RequestURL}}">{{.RequestLabel}}</a></li>{{end}}
+{{- if .ContactURL}}<li><a class="still-help-contact" href="{{.ContactURL}}">{{.ContactLabel}}</a></li>{{end}}
+{{- if .PhoneURL}}<li><a class="still-help-phone" href="{{.PhoneURL}}">{{.PhoneLabel}}</a></li>{{end}}
+</ul>
+</section>
+{{- end}}
 </article>
+{{- if or .Contents .Neighbours}}
+<aside class="rail{{if not .Neighbours}} rail-contents-only{{end}}" aria-labelledby="{{if .Neighbours}}rail-title{{else}}rail-contents-title{{end}}">
+{{- if .Contents}}
+<nav class="contents contents-rail" aria-labelledby="rail-contents-title">
+<h2 id="rail-contents-title" class="section-label">{{.T.OnThisPage}}</h2>
+{{template "contents" .Contents}}
+</nav>
+{{- end}}
 {{- if .Neighbours}}
-<aside class="rail" aria-labelledby="rail-title">
 <h2 id="rail-title" class="section-label">{{.RailLabel}}</h2>
 <ul class="index index-rail">{{range .Neighbours}}<li>{{if .Current}}<a href="{{.URL}}" aria-current="page">{{.Title}}</a>{{else}}<a href="{{.URL}}">{{.Title}}</a>{{end}}</li>{{end}}</ul>
+{{- end}}
 </aside>
 {{- end}}
 </div>
 {{end}}
+
+{{define "contents"}}<ul class="contents-list">{{range .}}<li{{if eq .Level 3}} class="contents-sub"{{end}}><a href="#{{.ID}}">{{.Text}}</a></li>{{end}}</ul>{{end}}

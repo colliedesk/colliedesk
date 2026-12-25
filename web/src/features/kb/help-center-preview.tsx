@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useHelpCenterTarget } from './help-center-target';
 import { themeMessages } from './help-center-theme-messages';
 import { ThemeInvalidError, themeApi } from './theme-api';
 import type { PreviewPage, PreviewTheme, ThemePreview } from './theme-api';
@@ -7,9 +8,9 @@ import type { PreviewPage, PreviewTheme, ThemePreview } from './theme-api';
 // carries exactly this one, so a preview never runs under whatever the app's own page would allow. The
 // frame is same-origin and sends the cookie, so the policy names paths rather than the origin: images
 // only from the workspace's image and media routes, style only from the help center's hashed sheets
-// and the inline brand block.
+// and the inline brand block, fonts only from beside those sheets.
 export const previewPolicy = (origin: string) => `default-src 'none'; img-src ${origin}/api/v1/kb/images/ ${origin}/api/v1/kb/media/; `
-  + `style-src ${origin}/help/_/ 'unsafe-inline'; script-src 'none'; form-action 'none'; base-uri 'none'`;
+  + `style-src ${origin}/help/_/ 'unsafe-inline'; font-src ${origin}/help/_/; script-src 'none'; form-action 'none'; base-uri 'none'`;
 const policyMeta = (origin: string) => `<meta http-equiv="Content-Security-Policy" content="${previewPolicy(origin)}">`;
 
 // No allow-scripts, allow-forms, allow-popups or allow-top-navigation: nothing in the page runs, submits
@@ -26,6 +27,7 @@ export const previewDelay = 300;
 // can say why it is not in the preview yet. Nothing is asked while enabled is false (the saved theme is
 // still loading) or after the caller goes away.
 export function useThemePreview(page: PreviewPage, theme: PreviewTheme, enabled = true) {
+  const target = useHelpCenterTarget();
   const key = JSON.stringify({ page, theme });
   const [shown, setShown] = useState<{ key?: string; preview?: ThemePreview; error?: string; refused?: Record<string, string> }>({});
   const queue = useRef({ latest: key, due: undefined as string | undefined, busy: false, timer: 0, alive: true });
@@ -36,7 +38,7 @@ export function useThemePreview(page: PreviewPage, theme: PreviewTheme, enabled 
     state.due = undefined;
     state.busy = true;
     const sent = JSON.parse(body) as { page: PreviewPage; theme: PreviewTheme };
-    themeApi.preview(sent.page, sent.theme).then(
+    themeApi.preview(sent.page, sent.theme, target).then(
       (preview) => { if (state.alive && body === state.latest) setShown({ key: body, preview }); },
       (error: unknown) => {
         if (!state.alive || body !== state.latest) return;

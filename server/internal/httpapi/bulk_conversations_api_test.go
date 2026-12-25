@@ -98,8 +98,8 @@ func TestBulkUpdateSetsStatusAssigneeAndTags(t *testing.T) {
 	targets := f.ids[:2]
 
 	code, body := f.patch(t, targets, map[string]any{"status": "resolved"})
-	if code != http.StatusOK || body != `{"told":0,"updated":2}`+"\n" {
-		t.Fatalf("set status: status=%d body=%q, want 200 {\"updated\":2}", code, body)
+	if code != http.StatusOK || body != `{"told":0,"unassigned":0,"updated":2}`+"\n" {
+		t.Fatalf("set status: status=%d body=%q, want 200 with 2 updated", code, body)
 	}
 	code, body = f.patch(t, targets, map[string]any{"assignee_id": f.agentID})
 	if code != http.StatusOK {
@@ -296,7 +296,13 @@ func TestBulkUpdateOfFiftyConversationsCostsNoMoreStatementsThanOneAndStaysInBud
 		defer counter.mu.Unlock()
 		return counter.statements, elapsed
 	}
-	one, _ := run(f.ids[:1], "pending")
+	// Each status against itself: a resolve also reads who it asks for a rating (#120), once whatever the ids.
+	onePending, _ := run(f.ids[:1], "pending")
+	if fifty, _ := run(f.ids, "pending"); fifty != onePending {
+		t.Errorf("50 ids cost %d statements, 1 id costs %d; the cost must not grow with the ids", fifty, onePending)
+	}
+	one, _ := run(f.ids[:1], "resolved")
+	run(f.ids[:1], "pending")
 	fifty, best := run(f.ids, "resolved")
 	if fifty != one {
 		t.Errorf("50 ids cost %d statements, 1 id costs %d; the cost must not grow with the ids", fifty, one)

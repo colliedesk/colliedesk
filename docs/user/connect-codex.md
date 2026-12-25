@@ -59,7 +59,8 @@ Under **Connect your agent**, Settings shows these steps for Codex with your add
    codex mcp add colliedesk --url https://desk.example.com/mcp --bearer-token-env-var COLLIEDESK_TOKEN
    ```
 
-`codex mcp list` shows `colliedesk` with `Bearer token`. Codex reads the variable when it
+`codex mcp list` shows `colliedesk` with `Bearer token`. Codex reads the token from the variable and
+never writes it into its configuration. It reads the variable when it
 starts, so start it from a terminal that has it. The IDE extension and the desktop app only see it
 when they are started from such a terminal.
 
@@ -70,9 +71,12 @@ with your name, your workspace, your roles, the token's permissions and the tool
 open conversations nobody owns: tag billing questions with `billing` and leave a note with a
 summary."
 
+To try it where nothing reaches a customer, connect it to the [sandbox](sandbox.md) with a token made there.
+
 ## What the agent can do
 
-Colliedesk has 246 tools. The agent acts as you, with the permissions you gave the token,
+Colliedesk has 307 tools; the address lists the 63 daily inbox ones, and
+`?toolsets=` adds more ([Toolsets](mcp.md#toolsets)). The agent acts as you, with the permissions you gave the token,
 never more than you hold now. A tool it has the permissions for runs at once; any other is refused
 with the permission it lacks. See [Roles and permissions](roles-and-permissions.md).
 
@@ -84,7 +88,7 @@ Every tool and what it needs: [Connect an AI agent (MCP)](mcp.md#tools).
 codex mcp remove colliedesk
 ```
 
-Delete the `export` line from your shell profile. Then revoke the token in **Settings → AI & agents → Sessions**: it stops working at once, wherever it was
+Delete the `export` line from your shell profile. Then revoke the token in **Settings → AI & agents → External AI agents** (its **⋯** menu, **Revoke**): it stops working at once, wherever it was
 copied.
 
 ## Other hosts

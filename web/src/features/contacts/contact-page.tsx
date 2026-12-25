@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ConflictError } from '../../api/client';
 import type { Contact, ContactDetail, ContactMerge, Conversation } from '../../api/schemas';
-import { formatDate } from '../../lib/format-date';
+import { formatDate, formatDay, stampTitle } from '../../lib/format-date';
 import { messages } from '../../messages';
 import { contactAddress, contactMessages } from './contact-messages';
 import { dialogKeys, keepDialogFocus, useReturnFocus } from '../../ui/dialog-keys';
+import { HelpTip } from '../../ui/help-tip';
+import { composing } from '../../lib/typing-target';
 import { ChevronLeftIcon, ChevronRightIcon } from '../../ui/icons';
 import { StatusLabel } from '../inbox/conversation-labels';
 import { ContactPicker } from './contact-picker';
@@ -22,11 +24,12 @@ interface ContactPageProps {
   historyLoading?: boolean;
   // Each may return a promise: the form stays open, with the reason shown, when it rejects.
   onRename?: (name: string) => Promise<unknown>;
+  onCompany?: (company: string | null) => Promise<unknown>;
   onMerge?: (duplicate: Contact) => Promise<unknown>;
   onUndoMerge?: (merge: ContactMerge) => Promise<unknown>;
 }
 
-export function ContactPage({ contact, conversations = [], page, pageSize, onPage, timezone = 'UTC', loading, failed, historyLoading, onRename, onMerge, onUndoMerge }: ContactPageProps) {
+export function ContactPage({ contact, conversations = [], page, pageSize, onPage, timezone = 'UTC', loading, failed, historyLoading, onRename, onCompany, onMerge, onUndoMerge }: ContactPageProps) {
   const [merging, setMerging] = useState(false);
   // What the last change did, for screen readers; the region stays mounted so each change is announced.
   const [notice, setNotice] = useState('');
@@ -65,8 +68,9 @@ export function ContactPage({ contact, conversations = [], page, pageSize, onPag
           <div><dt>{contactMessages.contactEmail}</dt><dd>{contact.email ?? contactMessages.noEmail}</dd></div>
           {contact.identities?.map((identity) => <div key={`${identity.channel_id}:${identity.kind}:${identity.value}`}>
             <dt>{contactMessages.contactOnChannel}</dt><dd>{identity.display_name ? `${identity.display_name} · ${identity.value}` : identity.value}</dd></div>)}
-          {contact.organization && <div><dt>{contactMessages.contactOrganization}</dt><dd>{contact.organization}</dd></div>}
-          <div><dt>{contactMessages.contactSince}</dt><dd><time dateTime={contact.created_at}>{formatDate(contact.created_at, timezone)}</time></dd></div>
+          {(contact.organization || (onCompany && !merged)) && <ContactCompany key={contact.id} company={contact.organization ?? ''} onSave={merged ? undefined : onCompany}
+            onSaved={(company) => setNotice(company ? contactMessages.companySaved : contactMessages.companyRemoved)} />}
+          <div><dt>{contactMessages.contactSince}</dt><dd><time dateTime={contact.created_at} data-tip={stampTitle(contact.created_at, timezone)}>{formatDay(contact.created_at, timezone)}</time></dd></div>
         </dl>
       </header>
       {merged && <p role="status" className="contact-merged-notice">{contactMessages.mergedIntoNotice(merged.name, contactAddress(merged))}{' '}
@@ -106,50 +110,80 @@ export function ContactPage({ contact, conversations = [], page, pageSize, onPag
   );
 }
 
-function ContactName({ contact, onRename, onSaved }: { contact: ContactDetail; onRename?: (name: string) => Promise<unknown>; onSaved?: () => void }) {
+// A value edited in place: its button opens the form, which stays open when the save fails, and closing it, saved or
+// not, gives the focus back to that button.
+function useInPlaceEdit(current: string) {
   const [editing, setEditing] = useState(false);
-  const renameButton = useRef<HTMLButtonElement>(null);
-  // Closing the form, saved or not, gives the focus back to the button that opened it.
+  const button = useRef<HTMLButtonElement>(null);
   const reopened = useRef(false);
   useEffect(() => {
-    if (!editing && reopened.current) renameButton.current?.focus();
+    if (!editing && reopened.current) button.current?.focus();
     reopened.current = editing;
   }, [editing]);
-  const [name, setName] = useState(contact.name);
+  const [value, setValue] = useState(current);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState(false);
-  const fieldId = useId();
-  const open = () => { setName(contact.name); setProblem(false); setEditing(true); };
-  const save = async () => {
-    if (!onRename || !name.trim() || saving) return;
+  const open = () => { setValue(current); setProblem(false); setEditing(true); };
+  const close = () => setEditing(false);
+  const save = async (send: () => Promise<unknown>, done: () => void) => {
+    if (saving) return;
     setSaving(true);
     setProblem(false);
     try {
-      await onRename(name.trim());
+      await send();
       setEditing(false);
-      onSaved?.();
+      done();
     } catch {
       setProblem(true);
     } finally {
       setSaving(false);
     }
   };
+  return { editing, button, value, setValue, saving, problem, open, close, save };
+}
+
+function ContactName({ contact, onRename, onSaved }: { contact: ContactDetail; onRename?: (name: string) => Promise<unknown>; onSaved?: () => void }) {
+  const { editing, button, value: name, setValue: setName, saving, problem, open, close, save } = useInPlaceEdit(contact.name);
+  const fieldId = useId();
   if (!editing) {
     return <div className="contact-name-row">
       <h1>{contact.name}</h1>
-      {onRename && <button type="button" ref={renameButton} onClick={open}>{contactMessages.renameContact}</button>}
+      {onRename && <button type="button" ref={button} onClick={open}>{contactMessages.renameContact}</button>}
     </div>;
   }
   return (
-    <form className="contact-rename" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <form className="contact-rename" onSubmit={(event) => { event.preventDefault(); if (onRename && name.trim()) void save(() => onRename(name.trim()), () => onSaved?.()); }}>
       <label htmlFor={fieldId}>{contactMessages.contactName}</label>
       <input id={fieldId} value={name} maxLength={200} autoFocus disabled={saving} onChange={(event) => setName(event.target.value)}
-        onKeyDown={(event) => { if (event.key === 'Escape') setEditing(false); }} />
+        onKeyDown={(event) => { if (event.key === 'Escape' && !composing(event.nativeEvent)) close(); }} />
       <button type="submit" className="primary-action" disabled={saving || !name.trim() || name.trim() === contact.name}>{messages.saveName}</button>
-      <button type="button" disabled={saving} onClick={() => setEditing(false)}>{messages.cancel}</button>
+      <button type="button" disabled={saving} onClick={close}>{messages.cancel}</button>
       {problem && <p role="alert" className="error-copy">{contactMessages.contactRenameFailed}</p>}
     </form>
   );
+}
+
+// The company among the facts: what reports group the customer's time under, set, changed or removed here.
+function ContactCompany({ company, onSave, onSaved }: { company: string; onSave?: (company: string | null) => Promise<unknown>; onSaved: (company: string) => void }) {
+  const { editing, button, value, setValue, saving, problem, open, close, save } = useInPlaceEdit(company);
+  const next = value.trim();
+  return <div className="contact-company" data-editing={editing || undefined}>
+    <dt className="contact-company-label">{contactMessages.contactOrganization}<HelpTip label={contactMessages.contactOrganization} text={contactMessages.companyHow} /></dt>
+    <dd>
+      {!editing && company && <span>{company}</span>}
+      {!editing && onSave && <button type="button" ref={button} className="link-button" aria-label={company ? contactMessages.changeCompanyLabel : undefined} onClick={open}>
+        {company ? contactMessages.changeCompany : contactMessages.addCompany}</button>}
+      {editing && onSave && <form className="contact-rename" aria-label={contactMessages.contactOrganization}
+        onSubmit={(event) => { event.preventDefault(); if (next !== company) void save(() => onSave(next || null), () => onSaved(next)); }}>
+        <input aria-label={contactMessages.contactOrganization} value={value} maxLength={200} autoFocus autoComplete="off" disabled={saving}
+          onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape' && !composing(event.nativeEvent)) close(); }} />
+        <button type="submit" className="primary-action" disabled={saving || next === company}>
+          {saving ? contactMessages.savingCompany : company && !next ? contactMessages.removeCompany : contactMessages.saveCompany}</button>
+        <button type="button" disabled={saving} onClick={close}>{messages.cancel}</button>
+        {problem && <p role="alert" className="error-copy">{contactMessages.companySaveFailed}</p>}
+      </form>}
+    </dd>
+  </div>;
 }
 
 function MergeList({ merges, timezone, onUndo }: { merges: ContactMerge[]; timezone: string; onUndo?: (merge: ContactMerge) => Promise<unknown> }) {
@@ -175,6 +209,7 @@ function MergeList({ merges, timezone, onUndo }: { merges: ContactMerge[]; timez
           <li key={merge.id}>
             <span><a href={`/contacts/${merge.merged_contact.id}`}>{merge.merged_contact.name}</a>{' '}
               {contactMessages.mergedLine(contactAddress(merge.merged_contact), merge.conversation_ids.length)}{' '}
+              {merge.merged_by_channel && <>{contactMessages.mergedByChannel(merge.merged_by_channel.name)}{' '}</>}
               <time className="muted-copy" dateTime={merge.merged_at}>{formatDate(merge.merged_at, timezone)}</time></span>
             {onUndo && <button type="button" aria-label={contactMessages.undoMergeLabel(contactAddress(merge.merged_contact))} disabled={busy !== undefined}
               onClick={() => void undo(merge)}>{contactMessages.undoMerge}</button>}
@@ -211,7 +246,7 @@ function MergeDialog({ contact, onMerge, onClose }: { contact: ContactDetail; on
       <div className="dialog merge-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={root} onKeyDown={dialogKeys(root, onClose)}>
         <h2 id={titleId}>{contactMessages.mergeTitle(contact.name)}</h2>
         {!duplicate && <>
-          <p className="muted-copy">{contactMessages.mergeIntro}</p>
+          <p className="muted-copy">{contactMessages.mergeIntro}<HelpTip label={contactMessages.mergeLabel} text={contactMessages.mergeSafe} /></p>
           <ContactPicker label={contactMessages.mergeSearch} excludeId={contact.id} autoFocus onPick={setDuplicate} />
           <div className="button-row"><button type="button" onClick={onClose}>{messages.cancel}</button></div>
         </>}

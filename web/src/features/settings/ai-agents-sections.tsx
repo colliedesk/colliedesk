@@ -4,19 +4,24 @@ import { AnsweredWithoutSecret, useCreateMutation } from '../../api/use-create';
 import type { AgentToken } from '../../api/schemas';
 import { can } from '../../lib/can';
 import { messages } from '../../messages';
+import { SandboxCard } from '../sandbox/sandbox-card';
 import { AgentTokensSection, followableRoles } from './agent-tokens-section';
 import type { TokenChoice } from './agent-tokens-section';
-import { SessionsSection } from './sessions-section';
+import { useMCPAddress } from './use-mcp-address';
 
-// AIAgentsSections is the part of Settings → AI & agents for AI agents working through a token: the card
-// that creates a token, then the sessions those tokens opened, where one is revoked. They were sections of
-// the one Settings page, above its Sessions.
-export function AIAgentsSections() {
+// agentTokensShown says whether the agent tokens have anything to show this session: a person who may make tokens
+// (not through a token of their own) or revoke a teammate's, or who holds a token already.
+export function agentTokensShown(me: { permissions: string[]; token?: unknown }, sessions: readonly { token?: unknown }[] = []): boolean {
+  return (can(me, 'team:create_tokens') && !me.token) || can(me, 'team:revoke') || sessions.some((session) => session.token);
+}
+
+// AIAgentsSections is the part of Settings → AI & agents for AI agents working through a token: one card that
+// lists, creates and revokes tokens. Settings puts the sandbox above it; the first run's step, which is about
+// connecting an agent to this workspace, does not.
+export function AIAgentsSections({ sandbox = true }: { sandbox?: boolean } = {}) {
   const client = useQueryClient();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
-  const config = useQuery({ queryKey: ['public-config'], queryFn: api.config });
-  // Where an AI app signs in with OAuth: APP_ORIGIN's /mcp (on Cloud, one address for every workspace).
-  const mcpAddress = `${config.data?.app_origin || window.location.origin}/mcp`;
+  const mcpAddress = useMCPAddress()?.address;
   const sessions = useQuery({ queryKey: ['sessions'], queryFn: api.sessions });
   const creates = can(me.data, 'team:create_tokens') && !me.data?.token;
   // team:revoke stops a teammate's token: the list shows for it, even while no token is in use.
@@ -43,10 +48,14 @@ export function AIAgentsSections() {
   const tokens = (sessions.data?.items ?? []).filter((session) => session.token);
   if (!me.data) return null;
   return <>
+    {/* Try first, then connect for real: the sandbox stands above the tokens. */}
+    {sandbox && can(me.data, 'team:create_tokens') && <SandboxCard me={me.data} />}
     {revokeSession.isError && <p role="alert" className="error-copy">{messages.settingsActionFailed}</p>}
-    {creates && <AgentTokensSection roles={followableRoles(me.data.agent.roles, roles.data?.items, me.data.permissions)} held={me.data.permissions} mcpAddress={mcpAddress}
+    {/* Each token is listed once, here: someone who may only revoke (team:revoke), or who holds a token
+        without creating new ones, sees the list without Create token. */}
+    {(creates || revokes || tokens.length > 0) && <AgentTokensSection roles={followableRoles(me.data.agent.roles, roles.data?.items, me.data.permissions)} held={me.data.permissions} mcpAddress={mcpAddress} sandbox={me.data.workspace?.sandbox}
       rolePermissions={roles.data ? new Map(roles.data.items.map((role) => [role.id, role.permissions])) : undefined}
-      onCreate={(label, choice) => new Promise((keep, reject) => { createToken.mutateAsync({ label, choice, keep }).catch(reject); })} />}
-    {(creates || revokes || tokens.length > 0) && <SessionsSection kind="tokens" sessions={tokens} timezone={me.data.timezone ?? 'UTC'} onRevokeSession={(id) => revokeSession.mutate(id)} />}
+      onCreate={creates ? (label, choice) => new Promise((keep, reject) => { createToken.mutateAsync({ label, choice, keep }).catch(reject); }) : undefined}
+      tokens={tokens.filter((session) => !session.app)} timezone={me.data.timezone ?? 'UTC'} onRevoke={(id) => revokeSession.mutate(id)} />}
   </>;
 }

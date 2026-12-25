@@ -19,9 +19,20 @@ import (
 // failure of the system, and a caller must not tell the client its credential is bad.
 var ErrInvalidCredential = errors.New("invalid credential")
 
+// ErrSessionRevoked is the refusal of a browser's session cookie whose session was revoked or whose person was
+// deactivated, on its own workspace's host or APP_ORIGIN. It is an ErrInvalidCredential too. The web app ends
+// the sign-in provider's session on it, as on Sign out, so a revoked browser needs a new code.
+var ErrSessionRevoked = fmt.Errorf("%w: the session was revoked", ErrInvalidCredential)
+
 // lastSeenInterval is how old last_seen_at must be before a request writes it again. One agent tool call
 // authenticates several times in a moment; writing the row each time made those requests queue on it.
 const lastSeenInterval = time.Minute
+
+// goneFromParent is true for the session s of a sandbox w whose person is not an active member of the
+// workspace the sandbox copies. It is false, and reads nothing more, for every other workspace.
+const goneFromParent = `w.sandbox_of IS NOT NULL AND NOT EXISTS (SELECT 1 FROM agents sa
+	JOIN agents pa ON pa.workspace_id=w.sandbox_of AND pa.email=sa.email AND pa.deactivated_at IS NULL
+	WHERE sa.workspace_id=s.workspace_id AND sa.id=s.agent_id)`
 
 // Authenticate finds the principal of a session or agent token. On a workspace's own host name
 // (workspacehost.Slug) only that workspace's sessions and tokens are valid: a cookie is bound to the
@@ -41,17 +52,28 @@ func (s *Service) Authenticate(ctx context.Context, raw string, viaCookie bool) 
 	// Only the token-to-workspace lookup crosses workspaces; the session checks run scoped. An OAuth
 	// access token is found in oauth_tokens, which names its grant (the session).
 	var workspaceID, grantID string
+	var gone bool
 	err := s.db.Privileged(ctx, database.PrivilegeSessionToken, func(tx pgx.Tx) error {
 		if oauthAccess {
-			return tx.QueryRow(ctx, `SELECT workspace_id::text,session_id::text FROM oauth_tokens WHERE hash=$1 AND kind='access'`, hash).Scan(&workspaceID, &grantID)
+			return tx.QueryRow(ctx, `SELECT s.workspace_id::text,t.session_id::text,`+goneFromParent+`
+				FROM oauth_tokens t JOIN sessions s ON s.workspace_id=t.workspace_id AND s.id=t.session_id
+				JOIN workspaces w ON w.id=s.workspace_id WHERE t.hash=$1 AND t.kind='access'`, hash).Scan(&workspaceID, &grantID, &gone)
 		}
-		return tx.QueryRow(ctx, `SELECT workspace_id::text FROM sessions WHERE token_hash=$1`, hash).Scan(&workspaceID)
+		return tx.QueryRow(ctx, `SELECT s.workspace_id::text,`+goneFromParent+`
+			FROM sessions s JOIN workspaces w ON w.id=s.workspace_id WHERE s.token_hash=$1`, hash).Scan(&workspaceID, &gone)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Principal{}, fmt.Errorf("%w: no such session", ErrInvalidCredential)
 	}
 	if err != nil {
 		return Principal{}, fmt.Errorf("authenticate session: %w", err)
+	}
+	// A sandbox is for the people of its workspace: whoever is deactivated there is out of it at once.
+	if gone {
+		if viaCookie && !oauthAccess {
+			return Principal{}, ErrSessionRevoked
+		}
+		return Principal{}, fmt.Errorf("%w: the person is no longer in the workspace of this sandbox", ErrInvalidCredential)
 	}
 	principal := Principal{ViaCookie: viaCookie}
 	var trialEndsAt, createdAt, lastSeenAt time.Time
@@ -77,19 +99,28 @@ func (s *Service) Authenticate(ctx context.Context, raw string, viaCookie bool) 
 	err = s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
 		// One query: the session, its person's roles (with their permissions) and the role the session is
 		// limited to or follows. The permissions are worked out from these in Go (principalFrom).
-		err := tx.QueryRow(ctx, `SELECT w.id::text,w.slug,w.name,w.timezone,a.id::text,a.email,a.display_name,
-			a.timezone_override,a.setup_guide_hidden,s.id::text,w.trial_ends_at,COALESCE(s.scope,''),s.permissions,s.legacy,
+		err := tx.QueryRow(ctx, `SELECT w.id::text,w.slug,w.name,w.timezone,w.sandbox_of IS NOT NULL,a.id::text,a.email,a.display_name,
+			a.timezone_override,a.setup_guide_hidden,a.trial_emails_off,a.kb_list_columns,a.kb_editor,s.id::text,w.trial_ends_at,COALESCE(s.scope,''),s.permissions,s.legacy,
 			w.trial_extended_at IS NOT NULL,s.created_at,s.last_seen_at,`+countAgents+`,
 			`+personRolesColumn+`,
-			COALESCE(sr.id::text,''),COALESCE(sr.name,''),sr.system,sr.permissions,COALESCE(s.oauth_resource,'')
+			COALESCE(sr.id::text,''),COALESCE(sr.name,''),sr.system,sr.permissions,COALESCE(s.oauth_resource,''),a.public_name
 			FROM sessions s JOIN agents a ON a.id=s.agent_id AND a.workspace_id=s.workspace_id JOIN workspaces w ON w.id=s.workspace_id
 			LEFT JOIN roles sr ON sr.workspace_id=s.workspace_id AND sr.id=s.role_id
 			WHERE s.workspace_id=$3 AND `+match+` AND s.revoked_at IS NULL AND s.expires_at>$2 AND a.deactivated_at IS NULL`, args...).
-			Scan(&principal.Workspace.ID, &principal.Workspace.Slug, &principal.Workspace.Name, &principal.Workspace.Timezone,
+			Scan(&principal.Workspace.ID, &principal.Workspace.Slug, &principal.Workspace.Name, &principal.Workspace.Timezone, &principal.Workspace.Sandbox,
 				&principal.Agent.ID, &principal.Agent.Email, &principal.Agent.DisplayName,
-				&principal.Agent.TimezoneOverride, &principal.Agent.SetupGuideHidden, &principal.SessionID, &trialEndsAt, &scope, &tokenPermissions, &legacy,
-				&trialExtended, &createdAt, &lastSeenAt, &activeAgents, &roles, &limit.ID, &limit.Name, &limit.System, &limit.Permissions, &principal.Resource)
+				&principal.Agent.TimezoneOverride, &principal.Agent.SetupGuideHidden, &principal.Agent.TrialEmailsOff, &principal.Agent.KBListColumns, &principal.Agent.KBEditor, &principal.SessionID, &trialEndsAt, &scope, &tokenPermissions, &legacy,
+				&trialExtended, &createdAt, &lastSeenAt, &activeAgents, &roles, &limit.ID, &limit.Name, &limit.System, &limit.Permissions, &principal.Resource, &principal.Agent.PublicName)
 		if errors.Is(err, pgx.ErrNoRows) {
+			if viaCookie && !oauthAccess {
+				revoked, err := sessionRevokedHere(ctx, tx, workspaceID, hash)
+				if err != nil {
+					return err
+				}
+				if revoked {
+					return ErrSessionRevoked
+				}
+			}
 			return fmt.Errorf("%w: session revoked, expired or not found", ErrInvalidCredential)
 		}
 		if err != nil {
@@ -325,4 +356,25 @@ func (s *Service) Logout(ctx context.Context, principal Principal) error {
 		return fmt.Errorf("logout: %w", err)
 	}
 	return nil
+}
+
+// sessionRevokedHere reports whether the person's session with hash was revoked, or its person deactivated,
+// read in the session's own workspace. It is told only on that workspace's own host (or APP_ORIGIN), so a
+// cookie carried to another workspace's host learns nothing there. An expired session is not revoked.
+func sessionRevokedHere(ctx context.Context, tx pgx.Tx, workspaceID string, hash []byte) (bool, error) {
+	var slug string
+	var revoked bool
+	err := tx.QueryRow(ctx, `SELECT w.slug, s.revoked_at IS NOT NULL OR a.deactivated_at IS NOT NULL
+		FROM sessions s JOIN agents a ON a.id=s.agent_id AND a.workspace_id=s.workspace_id JOIN workspaces w ON w.id=s.workspace_id
+		WHERE s.workspace_id=$1 AND s.token_hash=$2 AND s.scope IS NULL`, workspaceID, hash).Scan(&slug, &revoked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read why the session ended: %w", err)
+	}
+	if host, onWorkspaceHost := workspacehost.Slug(ctx); onWorkspaceHost && host != slug {
+		return false, nil
+	}
+	return revoked, nil
 }

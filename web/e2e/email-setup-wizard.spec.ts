@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createWorkspace, servers, uniqueSuffix } from './support/cli';
 import { redeemLink } from './support/browser';
+import { untilShown } from './support/clock';
 import { waitForMail } from './support/mailpit';
 
 // docs/user/email-channel.md: Settings → Email walks a new workspace through four steps on one page. Each
@@ -9,8 +10,9 @@ import { waitForMail } from './support/mailpit';
 const baseURL = servers.mail;
 
 test('email setup: a new workspace saves its address, the first forwarded mail flips step 2 without a reload, and the delivered test reply finishes step 4', async ({ page }) => {
-  // The first email shows on the app's inbox poll, every 20 s.
+  // The first email shows on the app's inbox poll, every 20 s; the page's clock runs ahead to it.
   test.setTimeout(120_000);
+  await page.clock.install();
   const suffix = uniqueSuffix();
   const admin = `admin-${suffix}@acme.example`;
   const support = `support-${suffix}@acme.example`;
@@ -18,8 +20,10 @@ test('email setup: a new workspace saves its address, the first forwarded mail f
 
   // Settings → Email: without an address, the page is the setup at step 1.
   await page.getByRole('link', { name: 'Settings' }).click();
-  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Email', exact: true }).click();
-  await expect(page).toHaveURL(`${baseURL}/settings/channels/type/email`);
+  // A new workspace's Channels page offers to connect the support email; the menu has no item for a channel type.
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Channels', exact: true }).click();
+  await page.getByRole('link', { name: /Connect your support email/ }).click();
+  await expect(page).toHaveURL(/\/settings\/channels\/(type|new)\/email$/);
   await expect(page.getByRole('heading', { name: 'Connect your support email' })).toBeVisible();
   const address = page.getByRole('group', { name: 'Your support address' });
   await expect(address).toContainText('Step 1 of 4');
@@ -49,7 +53,7 @@ test('email setup: a new workspace saves its address, the first forwarded mail f
       `Message-ID: <first-${suffix}@customer.example>`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', 'Hello there.', ''].join('\r\n')),
   });
   expect(inbound.status()).toBe(200);
-  await expect(forward.getByText(/^First email received/)).toBeVisible({ timeout: 45_000 });
+  await untilShown(page, () => expect(forward.getByText(/^First email received/)).toBeVisible({ timeout: 1_000 }), 45_000);
   expect(await page.evaluate(() => (window as unknown as { stillHere?: boolean }).stillHere)).toBe(true);
   await expect(forward.getByRole('button', { name: 'Continue' })).toBeEnabled();
 
@@ -74,7 +78,7 @@ test('email setup: a new workspace saves its address, the first forwarded mail f
   const setupURL = page.url();
   const test4 = page.getByRole('group', { name: 'Try it with a test message' });
   await expect(test4).toContainText('Step 4 of 4');
-  await test4.getByRole('button', { name: 'Send yourself a test message' }).click();
+  await test4.getByRole('button', { name: 'Send yourself a test message', exact: true }).click();
   await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]{36}$/);
   const reply = `Answering my test (${suffix}).`;
   await page.getByLabel('Message body').last().fill(reply);

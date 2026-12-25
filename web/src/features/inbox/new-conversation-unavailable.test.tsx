@@ -3,13 +3,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, expect, test, vi } from 'vitest';
 import { InboxRoute } from './inbox-route';
+import { askInbox } from '../shell/inbox-intents';
 import { presenceViewPart } from './presence-part';
 
 const api = vi.hoisted(() => ({
   announcePresence: vi.fn(async (_id: string, _body: unknown): Promise<{ viewers: unknown[]; heartbeat_seconds: number }> => ({ viewers: [], heartbeat_seconds: 5 })), leavePresence: vi.fn(async () => undefined),
   me: vi.fn(async () => ({ timezone: 'UTC', permissions: permissionsOf('agent') })), conversations: vi.fn(async () => ({ items: [], page: 1, page_size: 50 })), conversation: vi.fn(),
   agents: vi.fn(async () => ({ items: [] })), tags: vi.fn(async () => ({ items: [] })), messages: vi.fn(async () => ({ items: [] })),
-  timeEntries: vi.fn(async () => ({ items: [] })), savedReplies: vi.fn(async () => ({ items: [] })), config: vi.fn(),
+  timeEntries: vi.fn(async () => ({ items: [], deleted_count: 0 })), savedReplies: vi.fn(async () => ({ items: [] })), config: vi.fn(),
   emailChannel: vi.fn(async () => ({ channel: null })), contacts: vi.fn(), agentRequests: vi.fn(async () => ({ items: [] })),
 }));
 vi.mock('../../api/client', () => ({ api, ReplyConflictError: class extends Error {} }));
@@ -27,8 +28,11 @@ beforeAll(async () => {
 });
 
 test('a window whose chunk cannot load says so, takes the focus, and closes with Escape or Close back to its button', async () => {
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><InboxRoute /></QueryClientProvider>);
-  const opener = await screen.findByRole('button', { name: 'New conversation' });
+  // The sidebar's button, which asks the inbox to start a conversation.
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><InboxRoute />
+    <button type="button" data-opens="new-conversation" onClick={() => askInbox('new-conversation')}>New conversation</button></QueryClientProvider>);
+  await screen.findByRole('region', { name: /conversation list/i });
+  const opener = screen.getByRole('button', { name: 'New conversation' });
   opener.focus();
   fireEvent.click(opener);
   const unavailable = await screen.findByRole('alertdialog', { name: 'New conversation' });

@@ -1,4 +1,4 @@
-/* Access screens (sign-in, one-time link, AI app consent) restyled after Paper "05 Access" (A1, A2-b, A5)
+/* Access screens (sign-in, one-time link, invite, AI app consent) restyled after Paper "05 Access" (A1, A2, A5)
    on the markup the app already has: the sign-in keeps its brand side, the consent page its card.
    Every rule starts at main.redeem-page so it wins over the shared rules of layout.css by specificity. */
 
@@ -10,6 +10,8 @@ main.redeem-page .redeem-panel .brand-lockup .logo-mark { flex: none; width: 20p
 /* Title and lead: the display face at the heading size, the lead in the app's body size. */
 main.redeem-page .redeem-panel h1 { margin: var(--space-5) 0 var(--space-1); color: var(--text-1); font: 500 var(--fs-heading, 24px)/32px var(--font-display); letter-spacing: 0; }
 main.redeem-page.signin-split .redeem-panel h1 { margin-top: 0; }
+/* The title takes the focus when the step changes to naming the workspace: it says where the person is, it is not a control. */
+main.redeem-page .redeem-panel h1:focus { outline: none; }
 main.redeem-page .redeem-panel > p { margin: 0; color: var(--text-2); font-size: var(--fs-ui); line-height: 20px; }
 main.redeem-page .redeem-panel > p + p { margin-top: var(--space-2); }
 main.redeem-page .redeem-panel > .signin-offer { color: var(--text-1); font-weight: 600; }
@@ -24,6 +26,26 @@ main.redeem-page .redeem-panel .error-copy[role="alert"]::before {
 }
 main.redeem-page .redeem-panel > .primary-action { margin-top: var(--space-5); font-weight: 500; }
 
+/* The invite page (Paper "05 Access" A2-a, A2-b, A2-c): the card alone on the page. The facts are label/value rows
+   in the small size, labels in an 88px column; the footnote is the small meta text under the button. */
+main.redeem-page .invite-facts { display: grid; gap: var(--space-2); margin: var(--space-4) 0 0; padding: 0; list-style: none; }
+main.redeem-page .invite-facts li { display: flex; gap: var(--space-3); font-size: var(--fs-small); line-height: 20px; }
+main.redeem-page .invite-facts li > :first-child { flex: none; width: 88px; color: var(--text-3); }
+main.redeem-page .invite-facts li > :last-child { min-width: 0; color: var(--text-1); overflow-wrap: anywhere; }
+main.redeem-page .redeem-panel > .invite-footnote { margin-top: var(--space-5); color: var(--text-3); font-size: var(--fs-small); line-height: 20px; }
+main.redeem-page .redeem-panel > a.primary-action, main.redeem-page .redeem-panel > a.secondary-action { display: flex; width: 100%; margin-top: var(--space-5); font-size: var(--fs-ui); font-weight: 500; }
+main.redeem-page .redeem-panel > a.primary-action { --control: var(--touch); border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+main.redeem-page .redeem-panel > a.secondary-action { background: var(--surface-1); }
+
+/* No free seat is a warning, not an error: the same tinted box in the warn colours (A2-b). */
+main.redeem-page .redeem-panel .warn-copy[role="status"] { position: relative; margin: var(--space-5) 0 0; border-radius: var(--radius-lg); background: var(--warn-soft);
+  padding: var(--space-4) var(--space-4) var(--space-4) calc(var(--space-4) + 18px + var(--space-3)); color: var(--text-1); font-size: var(--fs-ui); line-height: 20px; }
+main.redeem-page .redeem-panel .warn-copy[role="status"]::before {
+  content: ""; position: absolute; top: calc(var(--space-4) + 1px); left: var(--space-4); width: 18px; height: 18px; background: var(--warn);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'/%3E%3Cpath d='M12 9v4M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'/%3E%3Cpath d='M12 9v4M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
 /* Cloud sign-in: the lines after the form sit under a hairline, the terms line smallest. */
 main.redeem-page .cloud-sign-in { display: grid; gap: var(--space-2); margin-top: var(--space-5); }
 main.redeem-page .cloud-sign-in > .muted-copy { margin: 0; color: var(--text-2); font-size: var(--fs-small); line-height: 20px; }
@@ -31,6 +53,19 @@ main.redeem-page .cloud-sign-in > :not(.muted-copy) + .muted-copy { margin-top: 
 main.redeem-page .cloud-sign-in > .signin-consent { color: var(--text-3); font-size: var(--fs-label); line-height: 16px; }
 main.redeem-page .cloud-sign-in a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 main.redeem-page .cloud-sign-in h2 { margin: 0; font-size: var(--fs-ui); font-weight: 600; }
+
+/* The sign-up form. Role and source one under the other at every width: side by side, "Support lead or manager"
+   wrapped its drop-down's label (components.css lays .signup-pickers out in two columns elsewhere). */
+main.redeem-page .signup-pickers { grid-template-columns: minmax(0, 1fr); }
+main.redeem-page .signup-questions { display: grid; gap: var(--space-3); }
+/* A question still to answer: its legend in the danger colour, a drop-down with the red edge of a bad field. */
+main.redeem-page .signup-question:has([aria-invalid="true"]) > legend { color: var(--danger); }
+main.redeem-page .cloud-signup select[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+/* The form's error box sits in the form's own gap; it takes the focus as a message, not as a control. */
+main.redeem-page .cloud-signup .error-copy[role="alert"] { margin-top: 0; }
+main.redeem-page .cloud-signup .error-copy[role="alert"]:focus { outline: none; }
+/* "Use another account" sits centred under the button, the quiet second way. */
+main.redeem-page .cloud-signup > .link-button { justify-self: center; }
 
 /* The consent page: its notes are the small text under the buttons' line. */
 main.redeem-page .oauth-consent > .muted-copy { color: var(--text-2); font-size: var(--fs-small); line-height: 20px; }
@@ -46,7 +81,111 @@ main.redeem-page .cloud-sign-in .signin-consent a { padding-block: 9px; }
 @media (pointer: coarse), (max-width: 30rem) {
   main.redeem-page .cloud-sign-in .signin-consent a { padding-block: 15px; }
   main.redeem-page .signin-status a, main.redeem-page .cloud-sign-in a, main.redeem-page .cloud-signup a, main.redeem-page .oauth-consent .muted-copy a { padding-block: 14px; }
+  /* The brand side's links are small text too: one more pixel each way keeps them 44px. */
+  main.redeem-page .signin-status a { padding-block: 15px; }
+  /* A one-word link (Pricing, Terms) is narrower than a fingertip: 6px each side makes it 44px, and as much negative
+     margin gives the room back, so the words around it do not move. */
+  main.redeem-page :is(.signin-status, .signin-consent) a { padding-inline: 6px; margin-inline: -6px; }
+}
+/* A radio row of the sign-up form is a fingertip tall on any touch screen, a tablet too (components.css does it
+   below 44rem only). */
+@media (pointer: coarse), (max-width: 44rem) {
+  main.redeem-page .cloud-signup .check-row { min-height: var(--touch); }
 }
 @media (max-width: 30rem) {
   main.redeem-page:not(.signin-split) .redeem-panel { padding: var(--space-6) var(--space-5); }
 }
+
+/* The signed-in consent page (Paper "05 Access" A5-d, A5-e, A5-f): the page on white with its first prompts in a
+   grey column beside it; one column, prompts under the page, below 64rem. */
+main.redeem-page.consent-split { grid-template-columns: minmax(0, 1fr) 480px; place-items: stretch; padding: 0; background: var(--surface-1); }
+main.redeem-page.consent-split .redeem-panel { align-self: center; justify-self: center; width: min(100%, 400px); border: 0; border-radius: 0; box-shadow: none; padding: var(--space-8) 0; }
+main.redeem-page.consent-split .redeem-panel h1 { margin: var(--space-6) 0 var(--space-2); font-weight: 400; }
+.consent-pair { display: flex; align-items: center; gap: var(--space-3); }
+.consent-pair .logo-mark { flex: none; width: 40px; height: 40px; }
+.consent-app-tile { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-lg); background: var(--surface-inverse); color: var(--text-inverse); font-size: var(--fs-body); font-weight: 600; }
+.consent-pair-arrows { width: 20px; height: 20px; stroke: var(--text-3); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* The workspace card: initials tile, name, who is signed in with which roles, another workspace. */
+.consent-workspace { display: flex; gap: var(--space-3); margin-top: var(--space-6); border-radius: var(--radius); background: var(--surface-2); padding: var(--space-3); }
+.consent-workspace-tile { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: var(--radius); background: var(--surface-inverse); color: var(--text-inverse); font-size: var(--fs-label); font-weight: 600; }
+.consent-workspace > div { display: flex; flex-direction: column; min-width: 0; }
+.consent-workspace strong { color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; line-height: 20px; }
+.consent-workspace > div > span { color: var(--text-3); font-size: var(--fs-small); line-height: 16px; }
+.consent-workspace a { align-self: start; padding-block: var(--space-1); color: var(--text-1); font-size: var(--fs-small); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+
+/* What the app can do: rows under a hairline ring, a fixed icon lane, the tag at the end of its row. */
+.consent-capabilities { margin-top: var(--space-6); }
+.consent-capabilities h2 { margin: 0 0 var(--space-2); color: var(--text-3); font-size: var(--fs-label); font-weight: 500; line-height: 16px; }
+.consent-capabilities ul { margin: 0; padding: 0; list-style: none; border-radius: var(--radius-lg); box-shadow: inset 0 0 0 1px var(--line); }
+.consent-capabilities li { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.consent-capabilities li + li { border-top: 1px solid var(--line); }
+.consent-capability-icon { display: flex; flex: none; align-items: center; width: 16px; height: 20px; color: var(--ok); }
+.consent-capability-icon svg { width: 16px; height: 16px; }
+.consent-capabilities li.not-held .consent-capability-icon { color: var(--text-3); }
+.consent-capability-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.consent-capability-text > :first-child { color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; line-height: 20px; }
+.consent-capability-text > :last-child { color: var(--text-3); font-size: var(--fs-small); line-height: 16px; }
+.consent-capabilities li.not-held .consent-capability-text > :first-child { color: var(--text-3); font-weight: 400; }
+.consent-capability-tag { flex: none; border-radius: var(--radius-full); background: var(--warn-soft); padding: 2px var(--space-2); color: var(--warn); font-size: var(--fs-label); font-weight: 500; line-height: 16px; }
+
+/* Allow over Cancel, both full width; the footer is two small lines. */
+main.redeem-page .oauth-consent.redeem-panel .consent-actions { flex-direction: column; gap: var(--space-2); }
+main.redeem-page .oauth-consent.redeem-panel .consent-actions > * { flex: none; width: 100%; }
+.consent-footer { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-6); color: var(--text-3); font-size: var(--fs-small); line-height: 16px; }
+
+/* The first prompts: a heading, three cards with a copy button, a hint for an empty inbox. */
+.consent-prompts { display: flex; flex-direction: column; justify-content: center; gap: var(--space-5); border-left: 1px solid var(--line); background: var(--surface-0); padding: var(--space-8); }
+.consent-prompts h2 { margin: 0; color: var(--text-1); font-size: var(--fs-body); font-weight: 600; line-height: 24px; }
+.consent-prompts > p { margin: calc(var(--space-4) * -1) 0 0; color: var(--text-2); font-size: var(--fs-ui); line-height: 20px; }
+.consent-prompts ul { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.consent-prompts li { display: flex; align-items: flex-start; gap: var(--space-3); border-radius: var(--radius); background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--line); padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4); }
+.consent-prompts li > span { flex: 1; color: var(--text-1); font-size: var(--fs-ui); line-height: 20px; }
+.consent-prompts li .icon-button { flex: none; height: var(--control); }
+.consent-prompts li .icon-button svg { width: 16px; height: 16px; }
+.consent-prompts > .consent-prompts-note { margin: 0; color: var(--text-3); font-size: var(--fs-small); line-height: 16px; }
+
+@media (max-width: 64rem) {
+  main.redeem-page.consent-split { grid-template-columns: minmax(0, 1fr); }
+  main.redeem-page.consent-split .redeem-panel { align-self: start; padding: var(--space-8) var(--space-4); }
+  .consent-prompts { justify-content: start; border-top: 1px solid var(--line); border-left: 0; background: transparent; padding: var(--space-6) var(--space-4) var(--space-8); }
+  .consent-prompts > * { width: min(100%, 400px); margin-inline: auto; }
+  .consent-prompts > p { margin-top: calc(var(--space-4) * -1); }
+}
+@media (pointer: coarse), (max-width: 30rem) {
+  .consent-prompts li .icon-button { width: var(--touch); height: var(--touch); margin-block: calc(var(--space-3) * -1); }
+}
+
+/* The quick sign-in form (cloud-sign-in-start.tsx): drawn before anything of Clerk loads, on the same lines as
+   Clerk's own first step, so nothing moves when Clerk's form takes its place. Sizes were read off Clerk's form:
+   339 px tall with a mouse, 393 px where controls are 44 px. */
+.signin-start { --control-h: 30px; position: relative; width: 100%; }
+.signin-start-card { display: grid; border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--line); padding: 31px 39px 33px; font-size: var(--fs-ui); line-height: 18px; }
+.signin-start-card button { width: 100%; height: var(--control-h); min-height: 0; font-size: var(--fs-ui); font-weight: 500; line-height: 18px; }
+.signin-start-card button svg { flex: none; width: 16px; height: 16px; }
+.signin-start-or { display: flex; align-items: center; gap: var(--space-4); margin-block: 24px; color: var(--text-2); }
+.signin-start-or::before, .signin-start-or::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.signin-start-card label { margin-bottom: var(--space-2); color: var(--text-1); font-weight: 500; }
+/* Read-only while the email is handed over: it stays the text the person typed, not a mono value to copy. */
+.signin-start-card input, .signin-start-card input[readonly] { width: 100%; height: var(--control-h); min-height: 0; background: var(--surface-0); color: var(--text-1); font-family: var(--font-sans); font-size: var(--fs-ui); }
+.signin-start-card input[aria-invalid="true"] { border-color: var(--danger); }
+/* The line between the field and Continue is always there: an error fills it and pushes nothing. It is text, not a
+   control: 6 px above it, one line of 18 px, 8 px below. */
+main.redeem-page .signin-start-error { min-height: calc(6px + 18px + 8px); margin: 0; padding-top: 6px; color: var(--danger); font-size: var(--fs-small); line-height: 18px; }
+/* A pressed button says what is happening in full colour; it keeps the focus, so it is aria-disabled, not disabled. */
+.signin-start button[aria-disabled="true"] { cursor: progress; }
+.signin-start [aria-disabled="true"]:not([aria-busy="true"]) { opacity: 0.5; }
+.signin-start .primary-action[aria-disabled="true"]:not([aria-busy="true"]) { opacity: 0.3; }
+/* The foot is as tall as Clerk's; the failure box fits in it, so the buttons stay under the finger. */
+.signin-start-foot { display: grid; place-items: center; min-height: 61px; color: var(--text-2); font-size: var(--fs-small); font-weight: 500; line-height: 16px; text-align: center; }
+main.redeem-page .redeem-panel .signin-start-foot .error-copy[role="alert"] { --box-pad: 7px; width: 100%; margin: 7px 0 0; padding-block: var(--box-pad); font-weight: 400; text-align: left; }
+main.redeem-page .redeem-panel .signin-start-foot .error-copy[role="alert"]::before { top: calc(var(--box-pad) + 1px); }
+@media (pointer: coarse), (max-width: 30rem) {
+  .signin-start { --control-h: var(--touch); }
+  .signin-start-foot { min-height: 73px; }
+  main.redeem-page .redeem-panel .signin-start-foot .error-copy[role="alert"] { --box-pad: 12px; margin-top: 9px; }
+  /* iOS zooms the page into a field whose text is under 16 px. */
+  .signin-start-card input, .signin-start-card input[readonly] { font-size: 16px; }
+}
+/* The Clerk form takes the focus as a whole when nothing in it should: a place to read from, not a control. */
+.signin-start-clerk:focus { outline: none; }

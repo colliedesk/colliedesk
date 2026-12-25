@@ -198,6 +198,8 @@ var (
 	ErrNoServerProvider = errors.New("this server has no AI provider for that feature")
 	// ErrServerProviderOff means the operator switched the server's provider off.
 	ErrServerProviderOff = errors.New("the server's AI provider is turned off on this server")
+	// ErrSandboxServerAI means a sandbox asked for the AI the cloud's plan includes.
+	ErrSandboxServerAI = errors.New("the included AI is off in a sandbox")
 )
 
 // InvalidError is a request the service refuses; Message says what to send instead.

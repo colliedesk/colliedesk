@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { InvalidRequestError } from '../../api/client';
 import type { Generated, SavedReplyChange } from '../../api/schemas';
 import { formatDate } from '../../lib/format-date';
-import { savedReplyChangeText } from '../../lib/saved-reply-change';
+import { OnSendLine } from '../../lib/on-send';
+import type { SavedReplyActions } from '../../lib/on-send';
+import { savedReplyChangeText, type HistoryKind } from '../../lib/saved-reply-change';
 import { messages } from '../../messages';
+import { QuietNote } from './quiet-note';
 import { savedReplyMessages } from './saved-reply-messages';
 import { settingsMessages } from './settings-messages';
 
@@ -64,14 +68,15 @@ function FoldedText({ text, label }: { text: string; label: string }) {
 // A version as the history shows it: who changed what, and the title and text after the change. Saved
 // replies and knowledge base articles both have one.
 export type HistoryVersion = Pick<SavedReplyChange, 'version' | 'restored_from_version' | 'changed_by' | 'token' | 'agent_request_id' | 'created_at'>
-  & { kind: SavedReplyChange['kind'] | 'import' | 'media_replace' | 'ai_exclude' | 'ai_include' | 'mark_current' | 'mark_outdated'; title: string };
+  & { kind: HistoryKind; title: string };
 
 interface HistoryProps<V extends HistoryVersion> {
   title: string;
   timezone: string;
   load: (beforeVersion?: number) => Promise<{ items: V[]; next_before_version: number | null }>;
   // Makes version the current text; resolves once the server saved it.
-  onRestore: (version: number) => Promise<unknown>;
+  // Left out for a person who may only read the history.
+  onRestore?: (version: number) => Promise<unknown>;
   onClose: () => void;
   // text is the version's text; a saved reply's body by default.
   text?: (version: V) => string;
@@ -79,13 +84,22 @@ interface HistoryProps<V extends HistoryVersion> {
   changes?: (version: V, previous: V) => string[];
   // failedMessage stands in for a refusal that has no reason of its own.
   failedMessage?: string;
+  className?: string;
+  // badge marks a version, such as the one in use.
+  badge?: (version: V) => ReactNode;
 }
 
 const replyText = (version: HistoryVersion) => ('body' in version && typeof version.body === 'string' ? version.body : '');
+// The actions of a saved reply's version or trashed reply (#117); an article has none, and a rule's are of another shape.
+const actionsOf = (item: object): SavedReplyActions | undefined => {
+  const actions = 'actions' in item ? item.actions as Partial<SavedReplyActions> | null : undefined;
+  return actions && Array.isArray(actions.add_tags) && Array.isArray(actions.remove_tags) ? actions as SavedReplyActions : undefined;
+};
+const sameActionsOf = (a: object, b: object) => JSON.stringify(actionsOf(a) ?? null) === JSON.stringify(actionsOf(b) ?? null);
 
 // SavedReplyHistory lists the versions of one reply (or article), newest first, a page at a time, with
 // what each changed and Restore on the older ones.
-export function SavedReplyHistory<V extends HistoryVersion>({ title, timezone, load, onRestore, onClose, text = replyText, changes, failedMessage = savedReplyMessages.savedReplyActionFailed }: HistoryProps<V>) {
+export function SavedReplyHistory<V extends HistoryVersion>({ title, timezone, load, onRestore, onClose, text = replyText, changes, failedMessage = savedReplyMessages.savedReplyActionFailed, className = '', badge }: HistoryProps<V>) {
   const { items, failed, reload, more } = usePages<V, number>(async (before) => {
     const page = await load(before);
     return { items: page.items, next: page.next_before_version ?? undefined };
@@ -94,10 +108,11 @@ export function SavedReplyHistory<V extends HistoryVersion>({ title, timezone, l
   const changed = changes ?? ((version: V, previous: V) => [
     ...(previous.title !== version.title ? [savedReplyMessages.savedReplyTitleChanged] : []),
     ...(text(previous) !== text(version) ? [savedReplyMessages.savedReplyTextChanged] : []),
+    ...(sameActionsOf(previous, version) ? [] : [savedReplyMessages.savedReplyActionsChanged]),
   ]);
   const name = savedReplyMessages.savedReplyHistoryOf(title);
   return (
-    <section className="saved-reply-panel" aria-label={name}>
+    <section className={`saved-reply-panel ${className}`.trim()} aria-label={name}>
       <div className="saved-reply-panel-head">
         <strong>{name}</strong>
         <button type="button" onClick={onClose}>{savedReplyMessages.closeSavedReplyHistory}</button>
@@ -110,12 +125,13 @@ export function SavedReplyHistory<V extends HistoryVersion>({ title, timezone, l
           return (
             <li key={version.version}>
               <div className="saved-reply-text">
-                <strong>{savedReplyMessages.savedReplyVersion(version.version)} · {version.title}</strong>
+                <strong>{savedReplyMessages.savedReplyVersion(version.version)} · {version.title} {badge?.(version)}</strong>
                 <span className="saved-reply-meta">{savedReplyChangeText(version)} · <time dateTime={version.created_at}>{formatDate(version.created_at, timezone)}</time>
                   {previous && changed(version, previous).map((change) => <span key={change} className="saved-reply-tag">{change}</span>)}</span>
                 <FoldedText text={text(version)} label={settingsMessages.showWholeVersion(version.version)} />
+                {actionsOf(version) && <OnSendLine actions={actionsOf(version)} always />}
               </div>
-              {index > 0 && <button type="button" disabled={busy} onClick={() => void run(() => onRestore(version.version), reload)}>
+              {index > 0 && onRestore && <button type="button" disabled={busy} onClick={() => void run(() => onRestore(version.version), reload)}>
                 {savedReplyMessages.restoreSavedReplyVersion(version.version)}</button>}
             </li>
           );
@@ -147,11 +163,14 @@ interface TrashProps<T extends TrashedItem> {
   // The panel's name and copy; the saved replies' by default.
   heading?: string;
   description?: string;
+  // descriptionTip is what the line leaves out; a trash that has one passes it with its line.
+  descriptionTip?: string;
   empty?: string;
   closeLabel?: string;
   // text is the line under the title; a saved reply's body by default, nothing when it returns ''.
   text?: (item: T) => string;
   failedMessage?: string;
+  className?: string;
 }
 
 const trashedReplyText = (item: TrashedItem) => ('body' in item && typeof item.body === 'string' ? item.body : '');
@@ -159,20 +178,20 @@ const trashedReplyText = (item: TrashedItem) => ('body' in item && typeof item.b
 // SavedReplyTrash lists the deleted replies (or articles, or collections), a page at a time, with the
 // days left before they are deleted for good.
 export function SavedReplyTrash<T extends TrashedItem>({ timezone, now, load, onUndelete, onClose, heading = savedReplyMessages.savedReplyTrash,
-  description = savedReplyMessages.savedReplyTrashDescription, empty = savedReplyMessages.savedReplyTrashEmpty, closeLabel = savedReplyMessages.closeSavedReplyTrash,
-  text = trashedReplyText, failedMessage = savedReplyMessages.savedReplyActionFailed }: TrashProps<T>) {
+  description = savedReplyMessages.savedReplyTrashDescription, descriptionTip, empty = savedReplyMessages.savedReplyTrashEmpty, closeLabel = savedReplyMessages.closeSavedReplyTrash,
+  text = trashedReplyText, failedMessage = savedReplyMessages.savedReplyActionFailed, className = '' }: TrashProps<T>) {
   const { items, failed, reload, more } = usePages<T, string>(async (cursor) => {
     const page = await load(cursor);
     return { items: page.items, next: page.next_cursor ?? undefined };
   });
   const { busy, problem, run } = useAction(failedMessage);
   return (
-    <section className="saved-reply-panel" aria-label={heading}>
+    <section className={`saved-reply-panel ${className}`.trim()} aria-label={heading}>
       <div className="saved-reply-panel-head">
         <strong>{heading}</strong>
         {onClose && <button type="button" onClick={onClose}>{closeLabel}</button>}
       </div>
-      <p className="muted-copy">{description}</p>
+      {descriptionTip ? <QuietNote note={description} label={heading} tip={descriptionTip} /> : <p className="muted-copy">{description}</p>}
       {problem && <p role="alert" className="error-copy">{problem}</p>}
       {failed && <p className="error-copy">{savedReplyMessages.savedReplyPanelFailed}</p>}
       {!items ? !failed && <p className="muted-copy">{savedReplyMessages.loadingSavedReplyHistory}</p>
@@ -182,6 +201,7 @@ export function SavedReplyTrash<T extends TrashedItem>({ timezone, now, load, on
               <div className="saved-reply-text">
                 <strong>{reply.title}</strong>
                 {text(reply) && <span>{text(reply)}</span>}
+                <OnSendLine actions={actionsOf(reply)} />
                 <span className="saved-reply-meta">{savedReplyMessages.savedReplyDeletedBy(reply.deleted_by?.name ?? messages.someone)} · <time dateTime={reply.deleted_at}>{formatDate(reply.deleted_at, timezone)}</time>
                   {' · '}{savedReplyMessages.savedReplyDaysLeft(Math.max(0, Math.ceil((Date.parse(reply.purges_at) - now.getTime()) / day)))}</span>
               </div>

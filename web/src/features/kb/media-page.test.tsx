@@ -56,6 +56,20 @@ test('the library shows images and videos, a video with its length, and leads to
   expect(calls.some((call) => call.path === '/api/v1/kb/media' && call.search.get('usage') === 'unused' && call.search.get('sort') === 'largest')).toBe(true);
 });
 
+test('the library lists a file with its type and size, and the Files filter shows only files', async () => {
+  const pdf = item(6, { kind: 'file', content_type: 'application/pdf', url: `/api/v1/kb/media/${id(6)}`, name: 'Warranty form.pdf', size: 40_960,
+    width: null, height: null, thumbnail_url: null });
+  serve({ ...base, 'GET /api/v1/kb/media': () => json(200, { items: [item(1), pdf], next_cursor: null }) });
+  open();
+  const grid = await screen.findByRole('list', { name: 'Library items' });
+  const card = await within(grid).findByRole('button', { name: 'Warranty form.pdf, file, 40.0 KiB, In 1 article' });
+  // A file has no alt text to miss: its card says its size and its type.
+  expect(card).toHaveTextContent('40.0 KiB · PDF');
+  expect(card).not.toHaveTextContent('No alt');
+  fireEvent.click(screen.getByRole('radio', { name: 'Files' }));
+  expect(navigate).toHaveBeenLastCalledWith({ to: '/knowledge/media', search: { kind: 'file' }, replace: false });
+});
+
 test('the library sorts newest first, by name or largest first; an old address with sort=oldest still lists oldest first and shows it', async () => {
   const calls = serve(base);
   const show = open();
@@ -88,7 +102,7 @@ test('on a phone, Use and Sort wait under Filter: the row has no room for both',
 });
 
 test('the panel saves a name and alt text with the version it read, and a used item stays out of the trash', async () => {
-  const details = { ...video, articles: [{ id: id(9), number: 12, title: 'Getting started', status: 'published', in_trash: false, current: true }] };
+  const details = { ...video, articles: [{ id: id(9), number: 12, title: 'Getting started', status: 'published', in_trash: false, current: true }], earlier_versions: [] };
   const calls = serve({
     ...base,
     [`GET /api/v1/kb/media/${id(2)}/details`]: () => json(200, details),
@@ -134,7 +148,7 @@ test('the unused page moves the chosen items to the trash after saying how much,
   expect(screen.getByText('3 selected')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Move 3 to trash' }));
   const dialog = screen.getByRole('alertdialog', { name: 'Move 3 items to the trash?' });
-  expect(dialog).toHaveTextContent('24.0 KiB. They stay in the trash for 30 days');
+  expect(dialog).toHaveTextContent('24.0 KiB. In the trash for 30 days; restore them there.');
   expect(dialog).toHaveTextContent('1 is in a deleted article');
   expect(dialog).toHaveTextContent('1 is kept (Screenshot 4); restoring brings it back kept.');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Move 3 to trash' }));
@@ -252,11 +266,11 @@ test('a video goes up in the parts the server asks for, resumes from the offset 
   };
   const stored: string[] = [];
   const queue = new UploadQueue((stored_) => stored.push(stored_.id), send);
-  const refused = queue.add([new File([new Uint8Array(20)], 'tour.mp4', { type: 'video/mp4' }), new File([new Uint8Array(4)], 'shot.png', { type: 'image/png' }), new File(['x'], 'notes.txt', { type: 'text/plain' })]);
-  expect(refused).toEqual(['notes.txt']);
-  // The text file is a failed row of its own; nothing is sent for it.
-  await waitFor(() => expect(queue.rows().filter((row) => row.kind !== 'file').every((row) => row.state === 'done')).toBe(true));
-  expect(queue.rows()[2]).toMatchObject({ name: 'notes.txt', state: 'failed', permanent: true });
+  const refused = queue.add([new File([new Uint8Array(20)], 'tour.mp4', { type: 'video/mp4' }), new File([new Uint8Array(4)], 'shot.png', { type: 'image/png' }), new File(['x'], 'setup.exe', { type: 'application/x-msdownload' })]);
+  expect(refused).toEqual(['setup.exe']);
+  // The program is a failed row of its own; nothing is sent for it.
+  await waitFor(() => expect(queue.rows().filter((row) => row.kind !== 'refused').every((row) => row.state === 'done')).toBe(true));
+  expect(queue.rows()[2]).toMatchObject({ name: 'setup.exe', state: 'failed', permanent: true });
   expect(parts).toEqual(['0+8/20', '8+8/20', '16+4/20']);
   expect(calls.find((call) => call.path === '/api/v1/kb/media-uploads')?.body).toEqual({ size: 20, name: 'tour', keep: true });
   const image = calls.find((call) => call.path === '/api/v1/kb/images');
@@ -363,21 +377,21 @@ test('a file that cannot go up opens the tray with why, instead of a full bar; D
   serve(base);
   open();
   // With nothing open, the panel says what it is for, so opening an item never moves the grid.
-  expect(await screen.findByText(/Select an image or video to see its alt text/)).toBeInTheDocument();
+  expect(await screen.findByText(/Select an image, video or file to see its alt text/)).toBeInTheDocument();
   const input = document.querySelector('input[type="file"][multiple]') as HTMLInputElement;
-  fireEvent.change(input, { target: { files: [new File(['x'], 'release-notes.txt', { type: 'text/plain' })] } });
+  fireEvent.change(input, { target: { files: [new File(['x'], 'release-notes.html', { type: 'text/html' })] } });
   const tray = await screen.findByRole('region', { name: 'Uploads' });
   expect(tray).toHaveTextContent('1 not uploaded');
-  expect(within(tray).getByRole('alert')).toHaveTextContent('Not an image or video (PNG, JPEG, GIF, WebP, MP4, WebM).');
+  expect(within(tray).getByRole('alert')).toHaveTextContent('Not a type the library holds. Images: PNG, JPEG, GIF, WebP. Videos: MP4, WebM. Files: PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, ODT, ODS, ODP, CSV, TXT, RTF, ZIP, 7Z, TAR.GZ.');
   expect(within(tray).queryByRole('progressbar')).not.toBeInTheDocument();
   expect(within(tray).getByRole('button', { name: 'Collapse uploads' })).toHaveAttribute('aria-expanded', 'true');
-  fireEvent.click(within(tray).getByRole('button', { name: 'Dismiss release-notes.txt' }));
+  fireEvent.click(within(tray).getByRole('button', { name: 'Dismiss release-notes.html' }));
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Uploads' })).not.toBeInTheDocument());
 });
 
 test('a new version of the item arriving while the person types (a poster drawn after the upload) keeps what they typed', async () => {
   let version = 0;
-  serve({ ...base, [`GET /api/v1/kb/media/${id(2)}/details`]: () => json(200, { ...video, updated_at: `2026-10-0${2 + version++}T00:00:00Z`, poster_url: version > 1 ? '/p' : null, articles: [] }) });
+  serve({ ...base, [`GET /api/v1/kb/media/${id(2)}/details`]: () => json(200, { ...video, updated_at: `2026-10-0${2 + version++}T00:00:00Z`, poster_url: version > 1 ? '/p' : null, articles: [], earlier_versions: [] }) });
   open('library', { item: id(2) });
   const panel = await screen.findByRole('complementary', { name: 'Product tour' });
   fireEvent.change(within(panel).getByRole('textbox', { name: 'Name' }), { target: { value: 'Tour' } });
@@ -392,7 +406,7 @@ test('a new version of the item arriving while the person types (a poster drawn 
 test('a save refused because only the poster changed since goes again over the new version', async () => {
   let reads = 0;
   const calls = serve({ ...base,
-    [`GET /api/v1/kb/media/${id(2)}/details`]: () => json(200, { ...video, updated_at: reads++ === 0 ? video.updated_at : '2026-10-09T00:00:00Z', articles: [] }),
+    [`GET /api/v1/kb/media/${id(2)}/details`]: () => json(200, { ...video, updated_at: reads++ === 0 ? video.updated_at : '2026-10-09T00:00:00Z', articles: [], earlier_versions: [] }),
     [`PATCH /api/v1/kb/media/${id(2)}`]: (call) => ((call.body as { updated_at: string }).updated_at === video.updated_at
       ? refusal(409, 'changed_elsewhere', 'This was changed by someone else.') : json(200, { ...video, name: 'Tour', updated_at: '2026-10-10T00:00:00Z' })) });
   open('library', { item: id(2) });
@@ -408,7 +422,7 @@ test('the tray closes only when every upload is over, and closing clears them', 
   let refuse: (response: Response) => void = () => undefined;
   serve({ ...base, 'POST /api/v1/kb/images': () => new Promise<Response>((resolve) => { refuse = resolve; }) });
   open();
-  await screen.findByText(/Select an image or video/);
+  await screen.findByText(/Select an image, video or file/);
   const input = document.querySelector('input[type="file"][multiple]') as HTMLInputElement;
   // An upload still going keeps the tray: there is no way to hide it.
   fireEvent.change(input, { target: { files: [new File([new Uint8Array(4)], 'shot.png', { type: 'image/png' }), new File(['x'], 'notes.txt', { type: 'text/plain' })] } });
@@ -426,7 +440,7 @@ test('the tray closes only when every upload is over, and closing clears them', 
 test('on a phone the panel is a modal sheet: a dialog, and Tab from its last control comes back to its first', async () => {
   const phone = { matches: true, addEventListener: () => undefined, removeEventListener: () => undefined };
   vi.stubGlobal('matchMedia', (text: string) => (text.includes('44rem') ? phone : { ...phone, matches: false }));
-  serve({ ...base, [`GET /api/v1/kb/media/${id(2)}/details`]: () => json(200, { ...video, articles: [] }) });
+  serve({ ...base, [`GET /api/v1/kb/media/${id(2)}/details`]: () => json(200, { ...video, articles: [], earlier_versions: [] }) });
   open('library', { item: id(2) });
   const sheet = await screen.findByRole('dialog', { name: 'Product tour' });
   expect(sheet).toHaveAttribute('aria-modal', 'true');
@@ -440,7 +454,7 @@ test('on a phone the panel is a modal sheet: a dialog, and Tab from its last con
 test('on a phone, Tab from the last control the person can reach wraps in the sheet, past the controls of hidden tabs', async () => {
   const phone = { matches: true, addEventListener: () => undefined, removeEventListener: () => undefined };
   vi.stubGlobal('matchMedia', (text: string) => (text.includes('44rem') ? phone : { ...phone, matches: false }));
-  serve({ ...base, [`GET /api/v1/kb/media/${id(2)}/details`]: () => json(200, { ...video, articles: [{ id: id(9), number: 12, title: 'Getting started', status: 'published', in_trash: false, current: true }] }) });
+  serve({ ...base, [`GET /api/v1/kb/media/${id(2)}/details`]: () => json(200, { ...video, articles: [{ id: id(9), number: 12, title: 'Getting started', status: 'published', in_trash: false, current: true }], earlier_versions: [] }) });
   open('library', { item: id(2) });
   const sheet = await screen.findByRole('dialog', { name: 'Product tour' });
   // Nothing changed: Save and Discard are disabled, so the Keep box is the last control on screen.
@@ -448,4 +462,75 @@ test('on a phone, Tab from the last control the person can reach wraps in the sh
   keep.focus();
   fireEvent.keyDown(keep, { key: 'Tab' });
   expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Close details' }));
+});
+
+// Each row keeps one short line; the how and why sit in the tip next to it.
+test('an image\'s panel says what alt text is for in one line, and who offers it in a tip; keeping says what is deleted and when the days count from', async () => {
+  serve({ ...base, [`GET /api/v1/kb/media/${id(1)}/details`]: () => json(200, { ...item(1), usage: usage(0), articles: [], earlier_versions: [] }) });
+  open('library', { item: id(1) });
+  const panel = await screen.findByRole('complementary', { name: 'Screenshot 1' });
+  expect(panel).toHaveTextContent('Describe what the image shows.');
+  expect(within(panel).getByRole('button', { name: 'About Alt text' })).toHaveAccessibleDescription('The editor offers it when it inserts the image.');
+  expect(panel).toHaveTextContent('Unused items nobody kept are deleted after 30 days.');
+  expect(within(panel).getByRole('button', { name: 'About Keep even when no article uses it' })).toHaveAccessibleDescription('The 30 days count from their last upload.');
+});
+
+test('a video\'s poster says what it is in one line, and how to pick a frame in a tip', async () => {
+  serve({ ...base, [`GET /api/v1/kb/media/${id(2)}/details`]: () => json(200, { ...video, poster_url: '/p', articles: [], earlier_versions: [] }) });
+  open('library', { item: id(2) });
+  const panel = await screen.findByRole('complementary', { name: 'Product tour' });
+  fireEvent.click(within(panel).getByRole('tab', { name: 'File' }));
+  const poster = within(panel).getByRole('heading', { name: 'Poster' }).closest('section') as HTMLElement;
+  expect(poster).toHaveTextContent('The still picture shown before the video plays.');
+  expect(within(poster).getByRole('button', { name: 'About Poster' })).toHaveAccessibleDescription('Pause the video on the frame you want, then use it.');
+});
+
+test('replacing an item says which articles change in one line, and that each gets a new version in a tip', async () => {
+  serve({ ...base, [`GET /api/v1/kb/media/${id(1)}/details`]: () => json(200, { ...item(1), articles: [], earlier_versions: [] }) });
+  open('library', { item: id(1) });
+  const panel = await screen.findByRole('complementary', { name: 'Screenshot 1' });
+  fireEvent.click(within(panel).getByRole('button', { name: 'Replace…' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Replace with another image' });
+  expect(dialog).toHaveTextContent('Every article that shows this gets the other one.');
+  expect(within(dialog).getByRole('button', { name: 'About replacing' })).toHaveAccessibleDescription('Each article gets a new version; undo puts it back.');
+});
+
+test('the uploads in progress say what they are in one line, and the limit in a tip', async () => {
+  const open_ = { id: id(7), kind: 'video', name: 'tour', size: 16, offset: 8, part_size: 8, expires_at: '2026-10-22T00:00:00Z', media_id: null,
+    created_by: { agent_id: '99999999-9999-4999-8999-999999999999', name: 'Grace' }, created_at: '2026-10-21T00:00:00Z' };
+  serve({ ...base, 'GET /api/v1/kb/media-uploads': () => json(200, { items: [open_] }) });
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Show the upload' }));
+  const section = await screen.findByRole('region', { name: 'Uploads in progress' });
+  expect(section).toHaveTextContent('Started here or in another tab and not finished.');
+  expect(within(section).getByRole('button', { name: 'About Uploads in progress' })).toHaveAccessibleDescription('A workspace has at most 3; each is thrown away when it expires.');
+});
+
+test('the trash of the library says how long items stay in one line, and what takes one out in a tip', async () => {
+  serve({ ...base, 'GET /api/v1/kb/media/trash': () => json(200, { items: [], next_cursor: null }) });
+  open('trash');
+  const line = (await screen.findByText(/^Items stay here for 30 days/)).closest('p') as HTMLElement;
+  expect(line).toHaveTextContent('Items stay here for 30 days and count toward your storage.');
+  expect(within(line).getByRole('button', { name: 'About Trash' })).toHaveAccessibleDescription('An article that names one again takes it out.');
+});
+
+// A control is described by ids; each of them must be in the page, or the description silently loses a part.
+const dangling = (root: HTMLElement) => Array.from(root.querySelectorAll('[aria-describedby]'))
+  .flatMap((element) => (element.getAttribute('aria-describedby') ?? '').split(/\s+/).filter((part) => part && !document.getElementById(part)));
+const usedBy = [{ id: id(9), number: 12, title: 'Getting started', status: 'published', in_trash: false, current: true }];
+
+test('a video\'s title field describes itself only with ids that are on the page', async () => {
+  serve({ ...base, [`GET /api/v1/kb/media/${id(2)}/details`]: () => json(200, { ...video, articles: usedBy, earlier_versions: [] }) });
+  open('library', { item: id(2) });
+  const panel = await screen.findByRole('complementary', { name: 'Product tour' });
+  expect(within(panel).getByRole('textbox', { name: 'Title for screen readers' })).toBeInTheDocument();
+  expect(dangling(panel)).toEqual([]);
+});
+
+test('an image used by an article describes its keep switch only with ids that are on the page', async () => {
+  serve({ ...base, [`GET /api/v1/kb/media/${id(1)}/details`]: () => json(200, { ...item(1), articles: usedBy, earlier_versions: [] }) });
+  open('library', { item: id(1) });
+  const panel = await screen.findByRole('complementary', { name: 'Screenshot 1' });
+  expect(within(panel).getByRole('checkbox', { name: /Keep even when no article uses it/ })).toBeInTheDocument();
+  expect(dangling(panel)).toEqual([]);
 });

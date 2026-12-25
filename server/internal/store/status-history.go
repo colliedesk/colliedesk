@@ -49,6 +49,10 @@ const (
 	CauseAutoClose = "auto_close"
 )
 
+// statusCauseSQL names who changes a status, the cause and whether it is quiet, for the rest of the
+// transaction: $1 actor agent id, $2 token id, $3 cause, $4 "on" for quiet.
+const statusCauseSQL = `SELECT set_config('app.actor_agent_id',$1,true),set_config('app.actor_token_id',$2,true),set_config('app.status_cause',$3,true),set_config('app.status_quiet',$4,true)`
+
 // setStatusCause names who changes a conversation's status in the rest of tx, and how, for the status
 // history trigger (migration 20261031170000-status-change-cause).
 func setStatusCause(ctx context.Context, tx pgx.Tx, change statusChange) error {
@@ -56,8 +60,7 @@ func setStatusCause(ctx context.Context, tx pgx.Tx, change statusChange) error {
 	if change.Quiet {
 		quiet = "on"
 	}
-	if _, err := tx.Exec(ctx, `SELECT set_config('app.actor_agent_id',$1,true),set_config('app.actor_token_id',$2,true),set_config('app.status_cause',$3,true),set_config('app.status_quiet',$4,true)`,
-		change.ActorID, change.TokenID, change.Cause, quiet); err != nil {
+	if _, err := tx.Exec(ctx, statusCauseSQL, change.ActorID, change.TokenID, change.Cause, quiet); err != nil {
 		return fmt.Errorf("name the status change actor: %w", err)
 	}
 	return nil

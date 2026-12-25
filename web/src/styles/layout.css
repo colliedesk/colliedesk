@@ -1,11 +1,11 @@
-/* App shell: a sidebar on the grey app background; the identity bar over one white sheet that holds the view. */
-:root { --sidebar-width: 248px; }   /* things fixed to the viewport (the setup dock) start beside it */
+/* App shell: a sidebar on the grey app background beside one white sheet; the sheet's top bar names the page. */
+:root { --sidebar-width: 248px; }
 .app-shell { height: 100dvh; display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); background: var(--surface-0); }
 .app-sidebar {
-  position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto;
-  padding: var(--space-2) var(--space-2); background: var(--surface-0); box-shadow: inset -1px 0 0 var(--line);
+  position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+  padding: 0 var(--space-2) var(--space-2); background: var(--surface-0); box-shadow: inset -1px 0 0 var(--line);
 }
-.app-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-2); overflow: hidden; padding: 0 var(--space-2) var(--space-2) 0; }
+.app-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-2); overflow: hidden; padding: var(--space-2) var(--space-2) var(--space-2) 0; }
 .app-sheet { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); }
 /* Positioned, so an absolute child (an sr-only label, a hidden radio) never sizes the window and adds a second scrollbar. */
 .app-content { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
@@ -14,36 +14,94 @@
 /* Sign-in and an AI app's consent page stand alone, outside the shell: their page is the whole window, no inset. */
 .app-main:has(> .redeem-page) { padding: 0; }
 .app-main:has(> .redeem-page) > .app-sheet, .app-main > .app-sheet:has(> .app-content > .redeem-page) { border-radius: 0; box-shadow: none; }
-/* Always visible, never a tooltip: it is what tells a person which workspace this browser acts in. */
-.identity-bar {
-  flex: none; display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 40px;
-  background: var(--surface-0); padding: 0 var(--space-2); font-size: var(--fs-label);
+/* The top bar of the sheet: the page's icon and name, the search field, and Help. */
+.app-topbar {
+  flex: none; display: flex; align-items: center; gap: var(--space-2); min-width: 0; height: 44px; padding: 0 var(--space-3) 0 var(--space-4);
+  background: var(--surface-1); box-shadow: inset 0 -1px 0 var(--line);
 }
+.topbar-title { flex: 0 1 340px; min-width: 0; display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; line-height: 20px; }
+.topbar-title svg { flex: none; width: 14px; height: 14px; color: var(--text-3); stroke-width: 1.75; }
+.topbar-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The search field: 540 px at 1440 px, giving up width before the page's name does on a narrower screen. It looks
+   like a field (a ring of the text colour at 10 %, a light fill) and opens the search palette. It is 28 px tall and
+   its key cap's text 10 px, built from the spacing and type tokens: tokens.css is also the operator console's, whose
+   bundle budget has no room for new ones. */
+.topbar-search { flex: 0 1 540px; min-width: 0; justify-content: flex-start; gap: var(--space-2); height: var(--control);
+  padding: 0 var(--space-1) 0 var(--space-2); border: 0; background: color-mix(in srgb, var(--surface-2) 30%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-1) 10%, transparent);
+  color: var(--text-3); font-size: var(--fs-small); font-weight: 400; cursor: text; }
+.topbar-search:hover:not(:disabled) { border: 0; background: var(--surface-2); }
+.topbar-search svg { flex: none; width: 14px; height: 14px; stroke-width: 1.75; }
+.topbar-search-label { flex: 1; min-width: 0; overflow: hidden; line-height: 20px; text-align: left; text-overflow: ellipsis; }
+.topbar-search kbd { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 1px var(--line); color: var(--text-3); font: 500 calc(var(--fs-label) - var(--space-1) / 2)/20px var(--font-sans); }
+.topbar-end { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.topbar-help { flex: none; display: inline-flex; align-items: center; min-height: var(--control); padding: 0 var(--space-1); border-radius: var(--radius);
+  color: var(--text-3); font-size: var(--fs-small); font-weight: 500; text-decoration: none; }
+.topbar-help:hover { color: var(--text-1); }
+/* Beside the field, the workspace, the person and Help keep the width they need, at most half the bar (the
+   identity then ends in an ellipsis); the page's name and the field give up width first. With a basis of 0 they
+   had none below about 1000 px: Help slid over the field's key cap and the identity shrank to nothing. The
+   auto margin keeps Help at the right edge once the half is reached on a very wide screen. */
+@media (min-width: 44.01rem) { .topbar-end { flex: 1 0 auto; max-width: 50%; margin-left: auto; } }
+/* Where the sidebar does not name them, the top bar does: always visible, never a tooltip, it is what tells a person
+   which workspace this browser acts in. */
+.identity-bar { flex: 0 1 auto; display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--fs-label); }
 .identity-bar strong { flex: none; max-width: 50%; overflow: hidden; color: var(--text-1); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .identity-bar span { min-width: 0; overflow: hidden; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; }
 .identity-bar span::before { content: "·"; margin-right: var(--space-2); color: var(--text-3); }
-.app-rail { flex: 1 0 auto; display: flex; flex-direction: column; gap: var(--space-1); background: var(--surface-0); }
-.rail-brand {
-  width: var(--control, 32px); height: var(--control, 32px); display: grid; place-items: center; margin: var(--space-1) 0 var(--space-2);
-  border-radius: var(--radius);
-}
+.app-rail { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface-0); }
+.rail-brand { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--radius); }
 .rail-brand .logo-mark { width: 24px; height: 24px; }
+/* The head: the logo and the workspace (one line), then Quick start and the pen that starts a new conversation. */
+.workspace-name { flex: 1; min-width: 0; border-radius: var(--radius-sm); }
+.workspace-name strong { display: block; overflow: hidden; color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+/* The tooltip starts at the name and stays inside the sidebar, wrapping a long name instead of widening it. */
+.workspace-name[data-tip]::after { left: 0; translate: 0 0; width: max-content; max-width: calc(var(--sidebar-user-width, 248px) - 56px); white-space: normal; }
+.quick-start { position: relative; flex: none; display: flex; }
+:is(.quick-start-button, .sidebar-new) { position: relative; flex: none; width: var(--control); height: var(--control); padding: 0; border-color: transparent;
+  background: transparent; box-shadow: none; color: var(--text-1); }
+:is(.quick-start-button, .sidebar-new):hover:not(:disabled) { border-color: transparent; background: var(--surface-2); }
+.quick-start-button[aria-pressed="true"], .quick-start-button[aria-pressed="true"]:hover:not(:disabled) { background: var(--surface-3); }
+.quick-start-button svg { width: 16px; height: 16px; }
+.sidebar-new svg { flex: none; width: 14px; height: 14px; stroke-width: 1.75; }
+/* A Set up step is left: the amber dot at the ring's corner (the name says how many steps are left). */
+.quick-start-dot { position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--warn); }
+/* Under the icon, inside the sidebar: a tooltip never scrolls the page sideways. Hidden while the checklist is open. The
+   trial strip's close button ends its line at the right edge: its tip opens leftwards too, so a phone never scrolls sideways. */
+:is(.quick-start-button, .sidebar-new, .plan-banner-close)[data-tip]::after { left: auto; right: 0; translate: 0 0; }
+.quick-start-button[aria-pressed="true"][data-tip]::after { display: none; }
+/* Its checklist: fixed to the screen where the icon opened it (quick-start.tsx), so the sidebar never clips it. */
+.quick-start-popover { position: fixed; z-index: 30; width: min(360px, calc(100vw - 2 * var(--space-2))); max-height: calc(100dvh - var(--space-12));
+  overflow-y: auto; border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-3); }
+.sidebar-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
 .rail-links { display: flex; flex-direction: column; }
+.sidebar-section-title { margin: 0; padding: var(--space-5) var(--space-2) var(--space-2); color: var(--text-3); font: 500 var(--fs-label)/16px var(--font-sans); letter-spacing: 0; }
+.sidebar-section ul { margin: 0; padding: 0; list-style: none; }
+/* What a saved view holds: open, waiting on the customer, urgent, or a ring for anything else. */
+.view-mark { flex: none; position: relative; width: 16px; height: 16px; }
+.view-mark::before { content: ""; position: absolute; inset: 4px; border-radius: var(--radius-full); box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.view-mark[data-mark="open"]::before { background: var(--open); box-shadow: none; }
+.view-mark[data-mark="pending"]::before { background: var(--pending); box-shadow: none; }
+.view-mark[data-mark="urgent"]::before { background: var(--danger); box-shadow: none; }
+.channel-warn { flex: none; width: 8px; height: 8px; margin: 0 var(--space-1); border-radius: var(--radius-full); background: var(--warn); }
+.sidebar-foot { flex: none; display: flex; flex-direction: column; padding-top: var(--space-2); box-shadow: inset 0 1px 0 var(--line); }
 .rail-link {
-  height: var(--control, 32px); display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); border-radius: var(--radius);
+  height: var(--control); display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); border-radius: var(--radius);
   color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; line-height: 20px; text-decoration: none;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .rail-link:hover { background: var(--surface-2); color: var(--text-1); }
 .rail-link[aria-current="page"] { background: var(--surface-3); color: var(--text-1); }
+.rail-link[aria-current="page"] svg { color: var(--accent); }
 .rail-link svg { flex: none; width: 16px; height: 16px; color: var(--text-3); stroke-width: 1.75; }
 .rail-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The label is on screen, so the rail's tooltips would only repeat it. */
 .rail-link[data-tip]::after { display: none; }
 .app-rail .rail-badge { position: static; flex: none; width: var(--space-6); min-width: 0; padding: 0; border-radius: 0; background: none; color: var(--text-3); font-size: var(--fs-label); font-weight: 400; line-height: 16px; text-align: right; }
 /* Desktop: the sidebar's width is the person's (sidebar-layout.ts): dragged at its edge, or folded into the icon rail. */
-.rail-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
-.sidebar-toggle { --control: 28px; flex: none; width: 28px; padding: 0; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-3); }
+.rail-head { flex: none; display: flex; align-items: center; gap: var(--space-1); min-width: 0; height: 48px; margin-bottom: var(--space-2); padding: 0 var(--space-1); }
+.rail-head .workspace-name { margin-left: var(--space-1); }
+.sidebar-toggle { flex: none; width: var(--control); padding: 0; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-3); }
 .sidebar-toggle:hover:not(:disabled) { border-color: transparent; background: var(--surface-2); color: var(--text-1); }
 .sidebar-toggle svg { width: 16px; height: 16px; transform: scaleX(-1); }   /* the panel on the left */
 .sidebar-toggle[data-tip]::after { left: auto; right: 0; translate: 0 0; }   /* under the button, inside the sidebar: it never scrolls sideways */
@@ -51,20 +109,34 @@
 .sidebar-resizer::after { content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 2px; background: transparent; transition: background-color var(--dur-fast) var(--ease); }
 .sidebar-resizer:hover::after { background: color-mix(in srgb, var(--line-control) 55%, var(--line)); }   /* a light hint, not a bar */
 .sidebar-resizer:is([data-dragging], :focus-visible)::after { background: var(--line-control); }
-.sidebar-resizer:focus-visible { outline: none; }
+/* The ring every control shows, drawn inside the handle: the sidebar's edge would cut one drawn outside. */
+.sidebar-resizer:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 html[data-sidebar-resizing], html[data-sidebar-resizing] * { cursor: col-resize; user-select: none; }
 html[data-sidebar-resizing] iframe { pointer-events: none; }
 @media (min-width: 64.01rem) {
   .app-shell { --sidebar-width: var(--sidebar-user-width, 248px); transition: grid-template-columns var(--dur-fast) var(--ease); }
   html[data-sidebar-resizing] .app-shell { transition: none; }
   .app-shell[data-sidebar="collapsed"] { --sidebar-width: 56px; }
+  /* The buttons beside the name have room of their own around their icons, so the name gets the gaps between them. */
+  .app-shell[data-sidebar="expanded"] .rail-head { gap: 0; }
+  .app-shell[data-sidebar="expanded"] .rail-head .workspace-name { margin-left: var(--space-2); }
   .app-shell[data-sidebar="collapsed"] .app-sidebar { padding: var(--space-2) 0; overflow: visible; }
-  .app-shell[data-sidebar="collapsed"] :is(.app-rail, .rail-links) { align-items: center; }
-  .app-shell[data-sidebar="collapsed"] .rail-head { flex-direction: column; gap: 0; margin-bottom: var(--space-2); }
-  .app-shell[data-sidebar="collapsed"] .rail-brand { margin-bottom: var(--space-1); }
+  .app-shell[data-sidebar="collapsed"] :is(.app-rail, .rail-links, .sidebar-foot) { align-items: center; }
+  .app-shell[data-sidebar="collapsed"] .rail-head { flex-direction: column; justify-content: center; gap: var(--space-1); height: auto; margin-bottom: var(--space-2); padding: 0; }
+  .app-shell[data-sidebar="collapsed"] .sidebar-scroll { overflow: visible; }
+  .app-shell[data-sidebar="collapsed"] :is(.workspace-name, .sidebar-section) { display: none; }
+  .app-shell[data-sidebar="collapsed"] :is(.quick-start-button, .sidebar-new) { width: 40px; height: 40px; }
+  .app-shell[data-sidebar="collapsed"] :is(.quick-start-button, .sidebar-new)[data-tip]::after { left: calc(100% + var(--space-2)); right: auto; top: 50%; translate: 0 -50%; }
+  .app-shell[data-sidebar="collapsed"] .current-user { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .app-shell[data-sidebar="collapsed"] .rail-avatar { width: 40px; justify-content: center; padding: 0; }
+  .app-shell[data-sidebar="collapsed"] .rail-brand { width: 40px; height: 40px; }
   .app-shell[data-sidebar="collapsed"] .sidebar-toggle svg { transform: none; }
   .app-shell[data-sidebar="collapsed"] .sidebar-toggle[data-tip]::after { left: calc(100% + var(--space-2)); right: auto; top: 50%; translate: 0 -50%; }
   .app-shell[data-sidebar="collapsed"] .rail-links { gap: var(--space-1); }
+  /* Folded, Settings keeps Back to app as an arrow; the menu waits for the sidebar to open again. */
+  .app-shell[data-sidebar="collapsed"] .settings-rail .sidebar-scroll { display: none; }
+  .app-shell[data-sidebar="collapsed"] .settings-exit { flex: none; width: 40px; height: 40px; justify-content: center; padding: 0; }
+  .app-shell[data-sidebar="collapsed"] .settings-exit :is(span, kbd) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .app-shell[data-sidebar="collapsed"] .rail-link { position: relative; width: 40px; height: 40px; justify-content: center; padding: 0; }
   .app-shell[data-sidebar="collapsed"] .rail-link svg { width: 18px; height: 18px; }
   .app-shell[data-sidebar="collapsed"] .rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -79,18 +151,35 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
   .rail-head { flex-direction: column; }
 }
 @media (max-width: 44rem) { .rail-head { display: contents; } }
-/* The person at the foot of the sidebar opens the account menu. */
-.account-menu { position: relative; margin-top: auto; padding-top: var(--space-2); box-shadow: inset 0 1px 0 var(--line); }
-.rail-avatar { width: 40px; height: 40px; padding: 0; border-color: transparent; background: transparent; box-shadow: none; border-radius: var(--radius-full); }
+/* The person at the foot of the sidebar (name, and the address under it) opens the account menu. */
+.account-menu { position: relative; }
+.rail-avatar { width: 100%; height: var(--control); justify-content: flex-start; gap: var(--space-2); padding: 0 var(--space-2); border-color: transparent; background: transparent; box-shadow: none; }
 .rail-avatar:hover:not(:disabled) { border-color: transparent; background: var(--surface-2); }
+.rail-avatar .avatar { width: 20px; height: 20px; font-size: 9px; }
+.current-user { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.current-user > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.current-user-name { color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; line-height: 18px; }
+.current-user-email { color: var(--text-3); font-size: var(--fs-label); font-weight: 400; line-height: 16px; }
 .account-popover {
-  position: absolute; z-index: 20; left: 0; right: 0; bottom: calc(100% + var(--space-1)); display: grid; gap: var(--space-3);
-  border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-2); padding: var(--space-3);
+  position: absolute; z-index: 20; left: 0; right: 0; bottom: calc(100% + var(--space-1)); display: grid;
+  border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-2); padding: var(--space-1);
 }
-.account-popover p { display: grid; gap: 2px; margin: 0; min-width: 0; }
-.account-popover strong, .account-popover span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.account-popover span { color: var(--text-3); font-size: var(--fs-small); }
-.account-popover button { width: 100%; }
+/* Who is signed in (Paper A6-a): the name, then the roles and the address on one line. */
+.account-popover p { display: grid; margin: 0; min-width: 0; padding: var(--space-2); }
+.account-popover strong { color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; line-height: 20px; }
+.account-popover strong, .account-popover p span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-popover p span { color: var(--text-3); font-size: var(--fs-small); line-height: 16px; }
+.account-popover .error-copy { padding-block: 0; }
+.account-item {
+  display: flex; align-items: center; justify-content: flex-start; gap: var(--space-2); width: 100%; height: var(--control); border: 0; border-radius: var(--radius);
+  background: transparent; box-shadow: none; padding: 0 var(--space-2); color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; line-height: 20px; text-align: left;
+}
+.account-item svg { flex: none; color: var(--text-3); }
+.account-item:hover:not(:disabled), .account-item:focus-visible { background: var(--surface-2); color: var(--text-1); }
+.account-item:hover:not(:disabled) svg, .account-item:focus-visible svg { color: var(--text-2); }
+.account-popover hr { height: 1px; margin: var(--space-1) 0; border: 0; background: var(--line); }
+/* A fingertip needs a taller row than a pointer. */
+@media (pointer: coarse) { .account-item { height: var(--touch); } }
 
 /* A panel is the white working surface: list, thread, details, settings. */
 .panel { border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); }
@@ -105,7 +194,13 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
 .inbox-shell > .panel + .panel { border-left: 1px solid var(--line); }
 .list-pane:focus { outline: none; }
 .list-pane { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
-.list-pane > header { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4) 0 var(--space-8); border-bottom: 1px solid var(--line); }
+.list-pane > header { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-3) var(--space-2) 0 var(--space-6); border-bottom: 1px solid var(--line); }
+/* The list header (.inbox-filters) uses the header's edges; the lines around it keep the rows' 32 px and 16 px. */
+.list-pane > header > :not(.list-head, .list-title) { margin-inline: var(--space-2); }
+/* At rest the list header and the open conversation's header end on one line (I12-a): the conversation header is at
+   least as tall as the list header's two rows. */
+.inbox-shell { --list-head-height: calc(var(--space-3) + 2 * var(--control) + var(--space-1) + var(--space-2) + 1px); }
+.inbox-shell .timeline-header { min-height: var(--list-head-height); }
 .list-title { display: flex; align-items: baseline; gap: var(--space-2); }
 .list-title h1 { font: 500 var(--fs-heading)/32px var(--font-display); letter-spacing: -0.015em; }
 .list-title > span { color: var(--text-3); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
@@ -121,22 +216,36 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
 /* The sheet is the panel: a page that is a panel itself draws no second card inside it. */
 .app-content > .panel { border-radius: 0; box-shadow: none; }
 .settings-page > header { max-width: 84rem; margin-bottom: var(--space-6); }
-.settings-layout { max-width: 84rem; display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); gap: var(--space-10); align-items: start; }
+/* The sheet holds the page alone: the menu is in the sidebar (settings-nav.tsx), or on a phone the page before it. */
+.settings-layout { max-width: 84rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+/* Settings in the sidebar: Back to app at the head (48px, as the workspace row it replaces), the menu under it. */
+.settings-rail-head { flex-direction: row; }
+.settings-exit { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); height: var(--control); padding: 0 var(--space-2); border-radius: var(--radius);
+  color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; line-height: 20px; text-decoration: none; }
+.settings-exit:hover { background: var(--surface-2); }
+.settings-exit svg { flex: none; width: 16px; height: 16px; }
+.settings-exit span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-exit kbd { flex: none; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--line); padding: 0 var(--space-1); color: var(--text-3); font: 500 var(--fs-label)/20px var(--font-mono); }
+.settings-rail .settings-nav { position: static; padding-top: var(--space-2); }
+/* The workspace, above the person: the foot is where Settings names who this browser acts as. */
+.settings-rail .sidebar-foot .workspace-name { flex: none; padding: var(--space-1) var(--space-2) 0; }
 /* A card puts its heading beside its controls only where both get room; the column it sits in decides, not the window. */
 .settings-sections { container-type: inline-size; }
 .settings-nav { position: sticky; top: 0; display: grid; gap: var(--space-4); }
 .settings-nav ul { display: grid; gap: 0; margin: var(--space-2) 0 0; padding: 0; list-style: none; }
-.settings-nav a { display: flex; align-items: center; min-height: var(--control, 32px); border-radius: var(--radius); padding: 0 var(--space-2); color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; text-decoration: none; }
+.settings-nav a { display: flex; align-items: center; min-height: var(--control); border-radius: var(--radius); padding: 0 var(--space-2); color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; text-decoration: none; }
 @media (pointer: coarse), (max-width: 30rem) { .settings-nav a { display: flex; align-items: center; min-height: var(--touch); } }
 .settings-nav a:hover { background: var(--surface-2); color: var(--text-1); }
-.settings-nav a[aria-current="page"] { background: var(--surface-3); color: var(--text-1); font-weight: 500; }
+.settings-nav a[aria-current="page"] { background: var(--surface-3); color: var(--text-1); font-weight: 500; box-shadow: inset 2px 0 var(--accent); }
 .settings-group-label { margin: 0; color: var(--text-3); font-size: var(--fs-label); font-weight: 500; }
 .settings-nav .settings-group-label { padding: 0 var(--space-2); }
-.settings-nav .settings-nav-sub { margin: 2px 0 0; padding-left: var(--space-3); }
+/* A tag or a dot after the label sits at the row's far end; on the phone's sideways row it follows the label. */
+.settings-nav-tag { margin-left: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0 var(--space-1); color: var(--text-3); font-size: var(--fs-label); font-weight: 400; }
+.settings-nav-dot { margin-left: auto; width: var(--space-2); height: var(--space-2); border-radius: var(--radius-full); background: var(--warn); flex: none; }
 .settings-sections > .settings-group-label { padding: var(--space-6) 0 var(--space-2); }
 .settings-sections > .settings-group-label:first-child, .settings-sections > .error-copy + .settings-group-label { padding-top: 0; }
 .settings-card h2 { scroll-margin-top: var(--space-6); }
-.settings-page > header h1 { font: 500 26px/32px var(--font-display); letter-spacing: -0.015em; }
+.settings-page > header h1 { font: 500 var(--fs-heading)/32px var(--font-display); letter-spacing: -0.015em; }
 .settings-page > header p { margin-top: var(--space-1); color: var(--text-2); font-size: var(--fs-ui); }
 .settings-page > .error-copy { margin-bottom: var(--space-4); }
 .settings-card { display: grid; grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr); gap: var(--space-4) var(--space-10); border-top: 1px solid var(--line); padding: var(--space-6) 0; }
@@ -179,8 +288,8 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
 .brand-lockup { display: flex; align-items: center; gap: var(--space-3); font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
 .cloud-sign-in { display: grid; gap: var(--space-3); margin-top: var(--space-6); }
 .cloud-sign-in h2 { font-size: 14px; font-weight: 600; }
-.workspace-choices { display: grid; gap: var(--space-2); }
-.workspace-choices button { justify-content: flex-start; --control: 44px; }
+/* The sign-in chooser (Paper A1-d): WorkspaceRows flush with the text, their hover reaching past it. */
+.workspace-choices { display: flex; flex-direction: column; margin-inline: calc(-1 * var(--space-2)); }
 
 /* Below 80 rem (1280 px, the most common laptop width keeps three columns) the sidebar leaves the thread too little room: Details opens as a drawer
    (inbox-page.tsx asks the same width). */
@@ -196,13 +305,6 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
 @media (min-width: 80rem) and (max-width: 89.99rem) {
   .inbox-shell { grid-template-columns: 288px minmax(0, 1fr) 240px; }
   .details-section { padding-inline: var(--space-4); }
-  .details-panel .property-row { --label: 64px; }
-}
-/* Every status tab stays in sight in the narrower list, on the rows' left edge: smaller words, tabs closer (each keeps
-   4 px of padding on both sides and a 32 px minimum width, so they still read apart and stay easy to hit). */
-@media (min-width: 64.01rem) and (max-width: 89.99rem) {
-  .list-pane .status-tabs { gap: 2px; }
-  .list-pane .status-tabs label { min-width: var(--control, 32px); justify-content: center; font-size: var(--fs-small); }
 }
 /* With the sidebar or rail beside it the thread of a 705–1439 px screen is narrow: the reply box keeps its tools and both send
    buttons on one row by giving up some padding and spacing. */
@@ -215,14 +317,21 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
 @media (min-width: 44.01rem) and (max-width: 64rem) {
   :root { --sidebar-width: 56px; }
   .app-sidebar { padding: var(--space-2) 0; }
-  .app-rail { align-items: center; }
+  .app-rail, .sidebar-foot { align-items: center; }
   .rail-links { align-items: center; gap: var(--space-1); }
+  .rail-head { justify-content: center; height: auto; margin-bottom: var(--space-2); padding: 0; }
+  .sidebar-scroll { overflow: visible; }
+  :is(.workspace-name, .sidebar-section) { display: none; }
+  :is(.quick-start-button, .sidebar-new) { width: 40px; height: 40px; }
+  :is(.quick-start-button, .sidebar-new)[data-tip]::after { left: calc(100% + var(--space-2)); right: auto; top: 50%; translate: 0 -50%; }
+  .current-user { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .rail-avatar { width: 40px; justify-content: center; padding: 0; }
+  .rail-brand { width: 40px; height: 40px; }
   .rail-link { position: relative; width: 40px; height: 40px; justify-content: center; padding: 0; }
   .rail-link svg { width: 20px; height: 20px; }
   .rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .rail-link[data-tip]::after { display: block; left: calc(100% + var(--space-2)); top: 50%; translate: 0 -50%; }
   .app-rail .rail-badge { position: absolute; top: 2px; right: 2px; width: auto; min-width: 16px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 700; padding: 0 4px; text-align: center; }
-  .account-menu { padding-top: var(--space-2); }
   .account-popover { left: calc(100% + var(--space-2)); right: auto; bottom: 0; width: 16rem; }
   /* The tooltips stand beside the rail: it never clips them. */
   .app-sidebar { overflow: visible; }
@@ -245,8 +354,22 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
   .settings-nav > div { display: contents; }
   .settings-nav .settings-group-label { display: none; }
   .settings-nav ul { display: flex; gap: var(--space-1); margin: 0; }
-  .settings-nav .settings-nav-parent, .settings-nav .settings-nav-sub { display: contents; }
   .settings-nav a { white-space: nowrap; border: 1px solid var(--line); padding: var(--space-1) var(--space-3); }
+}
+/* A tablet (44.01–64 rem): the rail has no room for the Settings menu's names, so it keeps Back to app as an arrow, as
+   a folded sidebar does, and each settings page shows its menu under its title as the row of links above (#405). The
+   current page is a chip with the orange mark under it. With a mouse the row wraps (a wheel does not scroll sideways);
+   by touch it slides, its edges faded. */
+@media (min-width: 44.01rem) and (max-width: 64rem) {
+  .settings-rail .sidebar-scroll { display: none; }
+  .settings-rail .settings-exit { flex: none; width: 40px; height: 40px; justify-content: center; padding: 0; }
+  .settings-rail .settings-exit :is(span, kbd) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .settings-layout > .settings-nav .settings-nav-tag { margin-left: var(--space-2); }
+  .settings-layout > .settings-nav a[aria-current="page"] { border-color: var(--line-strong); box-shadow: inset 0 -2px var(--accent); }
+}
+@media (min-width: 44.01rem) and (max-width: 64rem) and (pointer: fine) {
+  .settings-layout > .settings-nav { flex-wrap: wrap; overflow: visible; mask-image: none; padding-bottom: 0; }
+  .settings-layout > .settings-nav ul { display: contents; }
 }
 @media (max-width: 44rem) {
   /* The page scrolls; the top bar (its links and buttons are --touch tall) stays, and the identity bar under it.
@@ -254,8 +377,15 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
   :root { --sidebar-width: 0px; --top-bar: calc(var(--touch) + 2 * var(--space-2) + 1px); scroll-padding-top: calc(var(--top-bar) + 2.25rem); }
   .app-shell { height: auto; min-height: 100dvh; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .app-sidebar { display: contents; }
-  .app-rail { position: sticky; top: 0; z-index: 3; flex-direction: row; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
+  .app-rail { position: sticky; top: 0; z-index: 3; flex: none; flex-direction: row; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
   .rail-brand { flex: none; margin: 0 var(--space-2) 0 0; }
+  /* The phone's top bar holds the logo, Quick start, the pen, the places, Settings and the person: search is the icon
+     of the bar under it, and the lists and the invite are a tap away in the inbox's filters and in Settings. */
+  .sidebar-scroll, .sidebar-foot { display: contents; }
+  :is(.workspace-name, .sidebar-section, .sidebar-invite) { display: none; }
+  :is(.quick-start-button, .sidebar-new) { width: var(--touch); height: var(--touch); }
+  :is(.quick-start-button, .sidebar-new)[data-tip]::after { display: none; }
+  .current-user { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   /* Labelled links can be wider than a small tablet: scroll, never push the page. */
   .rail-links { flex: 1 1 auto; min-width: 0; flex-direction: row; gap: var(--space-1); padding-top: 0; overflow-x: auto; scrollbar-width: none; }
   .rail-links::-webkit-scrollbar { display: none; }
@@ -275,6 +405,12 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
   .app-rail { padding-inline: var(--space-2); }
   .rail-brand { margin-right: 0; }
   .rail-link { gap: var(--space-1); }
+  /* Inbox, Mentions, Help center and Reports touch edge to edge, each still 44 px to tap. */
+  .rail-links { gap: 0; }
+  /* The logo, Quick start and the pen give up a little width (still 44 px tall) so the places fit beside them. */
+  .app-rail { gap: 0; }
+  .rail-brand { width: 36px; }
+  :is(.quick-start-button, .sidebar-new) { width: var(--space-8); }
 }
 /* A short wide screen (a phone on its side): the reply box and what stands above it (a reply warning, a
    draft) scroll on their own instead of being cut below the pane. */
@@ -288,24 +424,38 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
 @media (max-width: 44rem) {
   .settings-layout > .settings-back { display: inline-flex; align-items: center; gap: var(--space-1); justify-self: start; min-height: var(--touch); color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; text-decoration: none; }
   .settings-nav:not(.settings-nav-index) { display: none; }
+  /* A channel's own way back to Channels is the one back link of its page. */
+  .settings-layout:has(.ch-back) > .settings-back { display: none; }
+  /* The way back sits above the page's title (the title is the page's header, the link is inside its layout). */
+  .settings-page:has(> .settings-layout > .settings-back) { display: flex; flex-direction: column; }
+  .settings-page:has(> .settings-layout > .settings-back) > .settings-layout { display: contents; }
+  .settings-page > .settings-layout > .settings-back { order: -1; align-self: flex-start; margin-bottom: var(--space-2); }
   .settings-nav-index { display: grid; gap: var(--space-4); overflow: visible; padding-bottom: 0; mask-image: none; }
   .settings-nav-index > div { display: block; }
   .settings-nav-index .settings-group-label { display: block; }
   .settings-nav-index ul { display: grid; gap: 0; margin: var(--space-2) 0 0; }
-  .settings-nav-index .settings-nav-parent { display: block; }
-  .settings-nav-index .settings-nav-sub { display: grid; padding-left: var(--space-3); }
   .settings-nav-index a { white-space: normal; border: 0; padding: 0 var(--space-2); }
 }
 @media (max-width: 44rem) {
   .app-main, .app-content, .app-sheet { overflow: visible; }
   .app-main { gap: 0; padding: 0; }
   .app-sheet { border-radius: 0; box-shadow: none; }
-  .account-menu { flex: none; margin: 0 0 0 auto; padding: 0; box-shadow: none; }
-  .rail-avatar, .rail-brand { width: var(--touch); height: var(--touch); }
+  .account-menu { flex: none; margin: 0 0 0 auto; }
+  .rail-avatar, .rail-brand { width: var(--touch); height: var(--touch); justify-content: center; padding: 0; }
   .account-popover { left: auto; right: 0; bottom: auto; top: calc(100% + var(--space-2)); width: 16rem; }
-  .identity-bar { position: sticky; top: var(--top-bar); z-index: 2; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
+  /* The top bar is the phone's identity bar: it stays under the row of places while the page scrolls. The row
+     already marks the page, so the bar names the workspace and the person instead. */
+  .app-topbar { position: sticky; top: var(--top-bar); z-index: 2; height: auto; min-height: 40px; padding: var(--space-1) var(--space-3); }
+  .topbar-title { display: none; }
+  /* Search is an icon here, a fingertip wide, before the workspace and the person. */
+  .topbar-search { flex: none; order: 2; width: var(--touch); height: var(--touch); justify-content: center; padding: 0; background: transparent; box-shadow: none; }
+  .topbar-search svg { width: 18px; height: 18px; }
+  .topbar-search-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .topbar-search kbd { display: none; }
+  .topbar-end { order: 1; justify-content: space-between; }
   .app-content > .inbox-shell { height: auto; }
-  .list-pane > header { padding-inline: var(--space-4); }
+  /* Rows start after a fingertip-wide checkbox here: the list header's lane moves with them. */
+  .list-pane > header { padding-inline: calc(var(--touch) - var(--space-2)) var(--space-2); }
   .inbox-shell { height: auto; grid-template-columns: 1fr; gap: 0; overflow: visible; }
   .panel { border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; }
   .inbox-shell > .panel + .panel { border-left: 0; }
@@ -315,7 +465,7 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
   .app-shell:has(.inbox-shell[data-view="thread"]) { height: 100dvh; min-height: 0; }
   .app-shell:has(.inbox-shell[data-view="thread"]) :is(.app-main, .app-sheet) { min-height: 0; overflow: hidden; }
   /* Nothing scrolls the page here, and app-main would be the bar's scroll container: it stays in the flow. */
-  .app-shell:has(.inbox-shell[data-view="thread"]) .identity-bar { position: static; }
+  .app-shell:has(.inbox-shell[data-view="thread"]) .app-topbar { position: static; }
   .app-shell:has(.inbox-shell[data-view="thread"]) .app-content { overflow: auto; }
   .app-content > .inbox-shell[data-view="thread"] { height: 100%; grid-template-rows: minmax(0, 1fr); }
   .inbox-shell[data-view="thread"] .composer { max-height: 60dvh; overflow-y: auto; }
@@ -324,7 +474,11 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
 }
 
 /* A page's way back is a text link with a full-height hit area (32 px; --touch on a phone through --control). */
-.page-back { display: inline-flex; align-items: center; min-height: var(--control, 32px); }
+.page-back { display: inline-flex; align-items: center; min-height: var(--control); }
 
 /* Serif is for page titles; an h2 in a settings header (AI empty state) is sans. */
 .settings-page header > h2 { font-family: var(--font-sans); letter-spacing: 0; }
+/* "Show all" under the groups of the sidebar reads as the links above it (sidebar-groups.tsx, a lazy part; a CSS file of its own would be listed in the first bundle). */
+.sidebar-section button.rail-link { width: 100%; justify-content: flex-start; border-color: transparent; background: none; box-shadow: none; text-align: left; }
+.sidebar-section button.rail-link:hover:not(:disabled) { border-color: transparent; background: var(--surface-2); }
+.sidebar-section button.rail-link > .view-mark { visibility: hidden; }

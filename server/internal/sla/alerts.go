@@ -8,14 +8,13 @@ import (
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/email"
+	"github.com/colliedesk/colliedesk/server/internal/mailgate"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/colliedesk/colliedesk/server/internal/workspacehost"
 )
 
-// Mailer hands one composed message to the mail relay (the shape of email.SMTPSender).
-type Mailer interface {
-	Send(ctx context.Context, from string, to []string, message []byte) error
-}
+// Mailer hands one composed message of a workspace to the mail relay; a sandbox sends none.
+type Mailer = mailgate.Mailer
 
 // Alerts sends the reminder and overdue emails of the response targets, each once.
 type Alerts struct {
@@ -80,7 +79,7 @@ func (a Alerts) send(ctx context.Context, alert store.SLAAlert, to string, now t
 		logger.Error("response alert cannot be composed", "workspace_id", alert.WorkspaceID, "error", err)
 		return "rejected"
 	}
-	switch err := a.Mailer.Send(ctx, a.From, []string{to}, message); {
+	switch err := a.Mailer.Send(ctx, alert.WorkspaceID, a.From, []string{to}, message); {
 	case err == nil:
 		return "sent"
 	case email.IsPermanent(err):

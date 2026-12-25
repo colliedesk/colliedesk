@@ -25,7 +25,7 @@ docker compose exec -T server /app/collie config set-secret smtp.password < rela
 | `smtp.password` (`SMTP_PASSWORD`) | empty | Password or API key for the login (a secret: `set-secret`). |
 | `smtp.starttls` (`SMTP_STARTTLS`) | `true` | Require STARTTLS before login. |
 | `email.from_policy` (`EMAIL_FROM_POLICY`) | `verified` | `verified`: send as the support address only after its domain is verified ([verify the domain](../user/email-channel.md#send-from-your-own-domain)). `any`: always send as the support address. |
-| `mail_from.domain` (`MAIL_FROM_DOMAIN`) | empty | Domain used to send for workspaces whose domain is not verified, for example `mail.example.com`. |
+| `mail_from.domain` (`MAIL_FROM_DOMAIN`) | empty | Domain used to send for workspaces whose domain is not verified, for example `mail.example.com`. Customers see it in the sender's address, so pick a name of yours that you are happy to show them. |
 | `mail_from.inbound_secret` (`MAIL_FROM_INBOUND_SECRET`) | empty | Secret (32+ characters) for the forwarder of `MAIL_FROM_DOMAIN` (step 4). |
 | `hosted_mail.domain` (`HOSTED_MAIL_DOMAIN`) | empty | Hosted cloud only. Turns on `support@<workspace slug>.<this domain>` for every workspace. Needs `MAIL_FROM_INBOUND_SECRET`. Leave empty when you self-host. |
 | `resend.api_key` (`RESEND_API_KEY`) | empty | Resend API key. When set, domain verification uses the DNS records Resend lists (DKIM and SPF) instead of one TXT record. Needs a key that can add and verify domains. |
@@ -39,6 +39,10 @@ domain the relay is allowed to send for.
 
 The relay must be allowed to send for the From domain. Set up SPF and DKIM for that domain with
 your relay provider, or receiving servers will mark replies as spam.
+
+Invites are emailed from `noreply@<mail_from.domain>` the same way ([Invite your team](../user/invites.md)).
+Without `smtp.host` or `mail_from.domain` the server cannot email invites, and the app gives the links to pass
+on by hand.
 
 Mail the server writes by itself (import notices, the weekly [results](../user/results.md) email to
 admins) leaves from `noreply@<mail_from.domain>` through the same relay, so it needs `smtp.host` and
@@ -59,6 +63,17 @@ the reason, and the composer shows a notice. Fix the cause, then select **Retry 
 Rotate the secret with **Rotate inbound secret**. The old secret stops working immediately, so
 update your forwarder at the same time. **Disconnect email** asks first, then stops inbound mail and
 outgoing replies. Conversations and messages stay.
+
+Colliedesk checks every 15 minutes whether a busy address went quiet and shows the warning on the channel
+([when no email arrives](../user/email-channel.md#when-no-email-arrives)). It emails the people who can
+change channels only when the server has an SMTP relay and `MAIL_FROM_DOMAIN`. A server that cannot send
+mail shows its "cannot send" notice on the channel instead of this warning, and shows the warning once
+outgoing email works.
+
+A help center's [Submit a request and My requests](../user/help-center-requests.md) pages need the same
+two settings: every request waits for a confirmation email, and My requests signs in by email, both sent
+from `noreply@<MAIL_FROM_DOMAIN>`. Without an SMTP relay and `MAIL_FROM_DOMAIN` they cannot be turned on
+(`request_form_needs_email`), and the Freshdesk import leaves them off.
 
 When the policy is `verified`, also [verify the domain](../user/email-channel.md#send-from-your-own-domain).
 
@@ -161,6 +176,57 @@ message to the sender. The wrapper maps the responses:
    `Authentication-Results` (often the server host name).
 
 The secret is passed in a private header file, never on the command line.
+
+### Knowledge base address
+
+Mail to `kb@<workspace slug>.<hosted_mail.domain>` becomes a draft article
+([save a mail as a draft article](../user/knowledge-base.md#save-a-mail-as-a-draft-article)). The server
+offers this address only when both are set:
+
+- `hosted_mail.domain`, so each workspace has addresses under that domain;
+- `email.trusted_authserv_id`, because a sender is proven only by your receiving server's
+  `Authentication-Results` result. Without a trusted server no sender is proven, so the address is off.
+
+Colliedesk reads only the topmost `Authentication-Results` header with that name. Make sure your
+receiving server removes any `Authentication-Results` header that arrives with its own name before it
+adds its result. Otherwise a sender can write one and pass as a teammate.
+
+Two settings cap how many mails to the address make drafts in a sliding hour, so a looping
+auto-reply or a script cannot fill a knowledge base:
+
+| Setting | Default | What it caps |
+|---|---|---|
+| `kb_email.max_per_sender_per_hour` | 20 | Drafts from one member's mail |
+| `kb_email.max_per_workspace_per_hour` | 100 | Drafts from all the workspace's mail |
+
+Each is a whole number from 1 to 10000; set it in the operator console (Limits) or with
+`collie config set kb_email.max_per_sender_per_hour=40`. A change applies to the next mail. Mail over a
+cap is dropped with `sender_hourly_cap` or `workspace_hourly_cap` (the sender's cap is checked first),
+nothing is stored or sent back, and the workspace sees it on **Settings → Channels → Email** for 7
+days. Only mail that made a draft counts; a duplicate `Message-ID` still answers its draft.
+
+### AI that sends replies by itself
+
+AI sends a reply by itself (Auto on reply drafts, [docs/user/ai.md](../user/ai.md)) only to mail whose
+sender your receiving server vouched for: a DMARC pass for the From domain, or a DKIM signature of exactly
+that domain, in the `Authentication-Results` of `email.trusted_authserv_id`. A bare SPF pass is not enough.
+Without `email.trusted_authserv_id`, a workspace can raise drafts to Auto only once it connects a Gmail
+inbox (Gmail's own verdict); otherwise Settings shows Auto locked with this reason, and the API answers 409
+`sender_check_missing`. Mail stored before the server kept this verdict is never answered by AI.
+
+The `kb` name is reserved: a new mailbox never gets `kb@` as its forwarding address. A mailbox that
+already has it keeps its mail, and that workspace has no knowledge base address.
+
+The receiving server must write its own `Authentication-Results` header above the ones the message
+already carries, or remove those. Colliedesk reads the topmost header with the trusted name. A server
+that passes a sender's header through unchanged and writes none of its own lets that sender's header
+count.
+
+A dropped mail answers `200` with `"status": "dropped"` and a `reason`: `sender_not_verified`,
+`sender_not_member`, `sender_not_permitted`, `no_collection`, `invalid_content` or `plan_limit`.
+The server logs `knowledge base email dropped` with the workspace, the reason and the sender's
+domain. A draft answers `"status": "created"` with its `article_id`; the same `Message-ID` again
+answers `"status": "duplicate"` with the same id.
 
 ## 4. Receive replies and bounces for MAIL_FROM_DOMAIN (shared relay)
 
@@ -281,6 +347,26 @@ naming `MAILBOX_TOKEN_KEYS`; the connection is kept, so fixing the keys is enoug
 
 A server with Gmail and no SMTP relay works for workspaces that connected Gmail; for the others,
 replies are marked **Delivery failed** until a relay is set.
+
+### Read Gmail inboxes (optional)
+
+With `google.read_mailbox=true` (operator console → Mailboxes → Google → **Read the Gmail inbox**, or
+`collie config set google.read_mailbox=true`), connecting Gmail also asks for `.../auth/gmail.readonly`,
+and the server reads each connected inbox about once a minute for new mail, which then arrives like
+forwarded mail (a message that arrives both ways is kept once). Off (the default), the consent and
+sending stay exactly as above.
+
+`gmail.readonly` is a **restricted** scope. Before turning this on for people outside your Google
+Workspace:
+
+1. Add `.../auth/gmail.readonly` to the consent screen's **Data access** and submit the app for Google's
+   verification again: a demo video showing the OAuth client id in the consent address bar and an inbox
+   message arriving in Colliedesk.
+2. Pass Google's security assessment (CASA) by an approved assessor, renewed every year.
+
+An **Internal** app (Google Workspace) needs neither, so you can turn it on for your own domain first.
+Connections made before the switch send only: each admin sees **Connect Gmail again** to allow reading.
+Turning the switch off stops reading at once and changes nothing stored.
 
 ## Send replies through Microsoft 365
 

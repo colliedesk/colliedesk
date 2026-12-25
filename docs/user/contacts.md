@@ -11,8 +11,8 @@ contact in a workspace.
   listed under **Customers** above the conversations; select one.
 - The address `/contacts/<id>` opens the page directly, so it can be bookmarked or shared with a teammate.
 
-The page shows the name, the email address, the company when one is known (for example from a
-Freshdesk company), and when the customer was added. Below that, **Conversations** lists every
+The page shows the name, the email address, the company when one is known (set here, or from a
+Freshdesk company), and the day the customer was added (**Customer since**; point at it for the time). The top bar names the page **Customers**. Below that, **Conversations** lists every
 conversation with the customer: any status, imported ones included (marked **Imported**), the most
 recently active first, 25 to a page. Select one to open it in the inbox.
 
@@ -20,6 +20,14 @@ recently active first, 25 to a page. Select one to open it in the inbox.
 
 Select **Rename**, change the name and select **Save name**. The team sees the new name everywhere,
 and later emails address the customer by it. The email address does not change. Rename again to undo.
+
+## Set the company of a customer
+
+Select **Add company** (or **Change**), write the company's name (at most 200 characters) and select
+**Save company**. **Remove company** clears it, and an import or a sync does not write it back.
+
+[Time by company](results.md#time-by-company) and the inbox's company filter group customers by this name;
+upper and lower case, and spaces around it, count as the same.
 
 ## Merge two contacts of the same person
 
@@ -57,15 +65,15 @@ that rule looks at the kept contact's address: a conversation whose customer wro
 address is a first email to the kept address, so it waits for a verified sending domain or a plan.
 The refusal says so and names the address the reply would go to.
 
-## Through the API and MCP
+The [export](export.md) keeps every merge, undone or not.
+
+## For developers and AI agents
 
 - `GET /api/v1/contacts/{id}`: the contact, `conversation_count`, `merged_into` and `merges`.
 - `GET /api/v1/conversations?contact={id}`: the history, a page at a time.
 - `GET /api/v1/contacts?search=...&limit=...`: find contacts; a merged contact is left out, and a search
   that matches it returns the contact it was merged into.
-- `PATCH /api/v1/contacts/{id}` renames, `POST /api/v1/contacts/{id}/merges` merges, and
+- `PATCH /api/v1/contacts/{id}` renames and sets the company (`organization`), `POST /api/v1/contacts/{id}/merges` merges, and
   `DELETE /api/v1/contacts/{id}/merges/{mergeId}` undoes a merge.
 - MCP tools: `colliedesk_contact_get`, `colliedesk_contacts_find`, `colliedesk_contact_update`,
-  `colliedesk_contact_merge` and `colliedesk_contact_unmerge` (see [MCP](mcp.md)).
-
-The [export](export.md) keeps every merge, undone or not.
+  and `colliedesk_contact_merge`, which undoes a merge given its `merge_id` (see [MCP](mcp.md)).

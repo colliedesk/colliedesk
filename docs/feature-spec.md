@@ -20,11 +20,13 @@ International from day one. Target customers are in the US, EU, UK and Australia
 - No country-specific defaults (currency, phone format, timezone, holidays) in code.
 - Data residency: hosted regions will be US and EU; nothing in the design may assume one region.
 
-## Clean-room rule
+## Learning from other projects
 
-Feature ideas may come from public product descriptions of other helpdesks (Freshdesk, Zendesk,
-Help Scout). Code must not. Nobody working on this repository may open, copy, translate or
-paraphrase the source code of another helpdesk, especially a copyleft-licensed one. Everything here is written from this spec.
+Feature ideas may come from other helpdesks (Freshdesk, Zendesk, Help Scout, open-source ones):
+their product descriptions and, for open-source ones, their source code. Ideas only: never copy,
+translate or port code line by line from a copyleft-licensed project or from code under a
+non-open-source license. Everything here is written from this spec. The rule is in AGENTS.md
+("Learning from other projects").
 
 ## Authentication (modelled on T3 Code's environment auth)
 
@@ -35,11 +37,13 @@ it must keep its MIT notice in `THIRD-PARTY-NOTICES.md`.
 1. **No passwords.** Nobody sets or types a password in Colliedesk.
 2. **Bootstrap like `t3 pair`.** `collie create-workspace --name <n> --admin-email <e>` prints a
    one-time pairing URL. `collie pair --workspace <slug> --email <e>` prints a fresh one for an
-   existing agent (new device or lost session). Links are single use, expire after 15 minutes and
+   existing agent (new device or lost session). Links are single use, expire after 15 minutes (an invite of someone
+   with no account: 7 days) and
    are stored only as a SHA-256 hash; the raw link is shown once, at creation.
 3. **Invites carry roles.** Someone with `team:invite` creates an invite link that gives one or more
    roles, each holding only permissions they hold themselves; the person gets them on joining, added
-   to any they hold. The invite list shows metadata (who, roles, expiry, used or not), never the secret.
+   to any they hold. Up to 50 people are invited at once; Colliedesk emails each their link, or the
+   inviter passes the links on. The invite list shows metadata (who, roles, expiry, used or not), never the secret.
 4. **Sessions.** Redeeming a link creates a session: an HttpOnly, Secure, SameSite=Lax cookie for
    browsers, or a bearer token for API and CLI clients. Sessions are stored hashed with a label
    (browser/OS), created and last-seen times, 30-day sliding expiry, and can be revoked. A
@@ -87,8 +91,9 @@ it must keep its MIT notice in `THIRD-PARTY-NOTICES.md`.
 | Automation | Rules on conversation events (assign, tag, set status), macros (saved replies + actions) | later |
 | SLA | First-response and resolution targets, business hours, breach alerts | later |
 | Time tracking | Time entries per conversation, CSV export (MSP need) | later |
-| CSAT and reports | Rating after resolve; response/resolution times, volume per agent | later |
-| Live chat widget | Embeddable website chat into the same inbox | later |
+| CSAT | Rating after resolve, one click by email, on the conversation and per agent in Reports (`docs/user/satisfaction.md`) | 1.x |
+| Reports per agent | Response/resolution times, volume per agent and tag ([#121](https://github.com/colliedesk/colliedesk/issues/121)) | later |
+| Live chat widget | Embeddable website chat into the same inbox: Answer live on a help chat, replies into the open chat, email when the visitor leaves (`docs/user/help-chat.md`) | shipped |
 | MCP + Agent Skills | Agents (Claude, Codex) work the queue through MCP with tokens that hold the permissions their person chose: `/mcp` serves read and triage tools (`docs/user/mcp.md`); every inbox action available to them later | 1.0 (MCP read and triage tools), AI included (skills, drafts) |
 | Billing | 14-day free trial, then a Polar subscription; an expired workspace is locked (sign in, pay, export only) | cloud only |
 

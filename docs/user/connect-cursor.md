@@ -56,9 +56,12 @@ with your name, your workspace, your roles, the token's permissions and the tool
 open conversations nobody owns: tag billing questions with `billing` and leave a note with a
 summary."
 
+To try it where nothing reaches a customer, connect it to the [sandbox](sandbox.md) with a token made there.
+
 ## What the agent can do
 
-Colliedesk has 246 tools. The agent acts as you, with the permissions you gave the token,
+Colliedesk has 307 tools; the address lists the 63 daily inbox ones, and
+`?toolsets=` adds more ([Toolsets](mcp.md#toolsets)). The agent acts as you, with the permissions you gave the token,
 never more than you hold now. A tool it has the permissions for runs at once; any other is refused
 with the permission it lacks. See [Roles and permissions](roles-and-permissions.md).
 
@@ -67,7 +70,7 @@ Every tool and what it needs: [Connect an AI agent (MCP)](mcp.md#tools).
 ## Remove it
 
 Delete the `colliedesk` entry from `~/.cursor/mcp.json`, or turn it off in **Cursor Settings →
-MCP**. Then revoke the token in **Settings → AI & agents → Sessions**: it stops working at once, wherever it was
+MCP**. Then revoke the token in **Settings → AI & agents → External AI agents** (its **⋯** menu, **Revoke**): it stops working at once, wherever it was
 copied.
 
 ## Other hosts

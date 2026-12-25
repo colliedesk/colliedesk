@@ -7,7 +7,7 @@ vi.stubGlobal('fetch', fetchMock);
 afterEach(() => { fetchMock.mockReset(); forgetPermissions(); });
 
 const me = (permissions: string[]) => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'kb@example.com', display_name: '', roles: rolesOf('agent'), timezone_override: null },
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'kb@example.com', display_name: '', roles: rolesOf('agent'), timezone_override: null, public_name: null },
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'acme', name: 'Acme', timezone: 'UTC' }, timezone: 'UTC', token: null, permissions, plan: null,
 });
 const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
@@ -80,4 +80,18 @@ test('signing out forgets the remembered permissions', async () => {
   await api.me();
   forgetPermissions();
   expect(localStorage.getItem('colliedesk:permissions')).toBeNull();
+});
+
+// A page that goes away while its read still waits for the session cancels that read: it never reaches the network,
+// even when the wait ends later (the session becomes known, or is dropped at sign-out).
+test('a read cancelled while it waits for the session is never sent', async () => {
+  forgetPermissions();
+  fetchMock.mockImplementation(async () => answer({ items: [], next_cursor: null }));
+  const leaving = new AbortController();
+  const read = api.conversations('status=open', leaving.signal).catch((error: unknown) => error);
+  leaving.abort();
+  forgetPermissions();
+  const outcome = await read;
+  expect((outcome as Error).name).toBe('AbortError');
+  expect(paths()).not.toContain('/api/v1/conversations?status=open');
 });

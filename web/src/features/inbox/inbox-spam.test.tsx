@@ -3,8 +3,9 @@ import { beforeAll, expect, test, vi } from 'vitest';
 import type { Conversation } from '../../api/schemas';
 import { InboxPage } from './inbox-page';
 import { presenceViewPart } from './presence-part';
+import { bulkBarPart } from './bulk-bar-part';
 
-const row = (id: string, subject: string, status: Conversation['status'] = 'open'): Conversation => ({ latest_reply_number: 0,
+const row = (id: string, subject: string, status: Conversation['status'] = 'open'): Conversation => ({ latest_reply_number: 0, help_center: null,
   id, contact_id: '22222222-2222-4222-8222-222222222222', contact_name: 'RankBoost Team', subject, status, priority: 'normal',
   assignee_id: null, tags: [], channel: 'email', origin: null, created_at: '2026-11-06T02:05:00Z', updated_at: '2026-11-06T02:05:00Z',
 });
@@ -17,6 +18,8 @@ const bar = () => within(screen.getByRole('group', { name: /bulk actions/i }));
 beforeAll(async () => {
   presenceViewPart.preload();
   await import('./presence-view');
+  // The bulk bar's chunk, which the inbox asks for once its list has rows.
+  await bulkBarPart.ready();
 });
 
 test('Spam in the bulk bar files the selection in Spam, names what happens next, and Undo takes it back', async () => {
@@ -51,8 +54,8 @@ test('the Spam view says what Spam does, and its bulk bar offers Not spam and no
   const onSpam = vi.fn().mockResolvedValue({ updated: 2, senders: [sender] });
   const spam = [{ ...pills, status: 'spam' as const }, { ...wallet, status: 'spam' as const }];
   render(<InboxPage conversations={spam} query={{ status: 'spam' }} onQuery={vi.fn()} onSpam={onSpam} onBulkUpdate={vi.fn()} />);
-  expect(screen.getByRole('radio', { name: 'Spam' })).toBeChecked();
-  expect(screen.getByText(/no notification, no clock, not in Results/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Status: Spam' })).toBeInTheDocument();
+  expect(screen.getByText(/no notification, no clock, not in Reports/)).toBeInTheDocument();
   pick(/rank #1/i);
   expect(bar().queryByRole('button', { name: 'Resolve' })).not.toBeInTheDocument();
   expect(bar().queryByLabelText('Set status', { selector: 'summary' })).not.toBeInTheDocument();

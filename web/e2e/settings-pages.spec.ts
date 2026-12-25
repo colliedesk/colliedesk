@@ -22,7 +22,7 @@ test('on a wide screen the settings menu opens each page at its own address, and
   await expect(page).toHaveURL(`${baseURL}/settings/account`);
   await expect(page.getByRole('heading', { level: 1, name: 'Account' })).toBeVisible();
   const menu = page.getByRole('navigation', { name: 'Settings sections' });
-  for (const [label, path, title] of [['General', '/settings/general', 'General'], ['Members', '/settings/members', 'Members'], ['Channels', '/settings/channels', 'Channels'],
+  for (const [label, path, title] of [['General', '/settings/general', 'General'], ['Members', '/settings/members', 'Members'], ['Channels', '/settings/channels', 'Channels'], ['Help chat', '/settings/help-chat', 'Help chat'],
     ['Response targets', '/settings/targets', 'Response targets'], ['AI & agents', '/settings/ai', 'AI & agents'], ['Saved replies', '/settings/saved-replies', 'Saved replies'],
     ['Data', '/settings/data', 'Data'], ['Account', '/settings/account', 'Account']]) {
     await menu.getByRole('link', { name: label, exact: true }).click();
@@ -86,7 +86,7 @@ test.describe('on a 390 px phone', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Members' })).toBeVisible();
     // The menu is not on this page: focus goes to the page's title instead of the top of the document.
     await expect(page.getByRole('heading', { level: 1, name: 'Members' })).toBeFocused();
-    await expect(page.getByRole('region', { name: 'Invites' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Team' })).toBeVisible();
     await expect(menu).toBeHidden();
     expect(await noSidewaysScroll(page), 'Members fits the phone').toBe(true);
 

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { ChannelsRoute } from './channels-route';
 import { permissionsOf, rolesOf } from '../../../test-roles';
@@ -21,17 +21,19 @@ const mocks = vi.hoisted(() => {
     email: vi.fn(), emailSecret: vi.fn(), emailVerifyDomain: vi.fn(), emailConnectGmail: vi.fn(), emailDisconnectGmail: vi.fn(),
     emailConnectMicrosoft: vi.fn(), emailDisconnectMicrosoft: vi.fn(), emailTestMessage: vi.fn() };
   const aiApi = { channel: vi.fn(), setChannel: vi.fn(), settings: vi.fn() };
-  return { api, channelsApi, aiApi, InvalidRequestError, ConflictError, PlanLimitError, UnauthorizedError };
+  const helpCentersApi = { list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() };
+  return { api, channelsApi, aiApi, helpCentersApi, InvalidRequestError, ConflictError, PlanLimitError, UnauthorizedError };
 });
 vi.mock('../../../api/client', () => ({ api: mocks.api, InvalidRequestError: mocks.InvalidRequestError, ConflictError: mocks.ConflictError, PlanLimitError: mocks.PlanLimitError, UnauthorizedError: mocks.UnauthorizedError }));
 vi.mock('../../../api/channels', () => ({ channelsApi: mocks.channelsApi }));
 vi.mock('../../../api/ai', () => ({ aiApi: mocks.aiApi }));
-const { api, channelsApi, aiApi } = mocks;
+vi.mock('../../kb/help-centers-api', async (importOriginal) => ({ ...(await importOriginal<object>()), helpCentersApi: mocks.helpCentersApi }));
+const { api, channelsApi, aiApi, helpCentersApi } = mocks;
 
 const EMAIL = '44444444-4444-4444-8444-444444444444';
 const FORM = '55555555-5555-4555-8555-555555555555';
 const me = (role: 'admin' | 'agent') => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null }, permissions: permissionsOf(role),
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null, public_name: null }, permissions: permissionsOf(role),
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC' }, timezone: 'UTC', plan: null,
 });
 const channel = (type: 'email' | 'web_form', change: Record<string, unknown> = {}) => ({
@@ -61,7 +63,7 @@ const withChannel = {
     admin_consent_url: null, large_attachment_bytes: 3145728, server_credentials_refused: false, connection: null,
   },
 };
-const webFormConfig = { enabled: true, allowed_origins: ['https://example.com'], submit_path: '/api/v1/public/forms/beta-desk' };
+const webFormConfig = { enabled: true, allowed_origins: ['https://example.com'], submit_path: '/api/v1/public/forms/beta-desk', request_suggestions: true };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -78,7 +80,7 @@ function show(path: string, search: ChannelsSearch = {}, navigate = vi.fn()) {
   return navigate;
 }
 
-test('an empty workspace offers each type to connect, email first, and Live chat as not available yet', async () => {
+test('an empty workspace offers each type to connect, email first, and the help chat answers live', async () => {
   channelsApi.list.mockResolvedValue({ items: [], types: types(0, 0) });
   show('');
   const empty = await screen.findByRole('region', { name: 'No channel yet' });
@@ -86,7 +88,8 @@ test('an empty workspace offers each type to connect, email first, and Live chat
   expect(links[0]).toHaveTextContent('Connect your support email');
   expect(links[0]).toHaveAttribute('href', '/settings/channels/new/email');
   expect(within(empty).getByRole('link', { name: /Add a web form/ })).toHaveAttribute('href', '/settings/channels/new/web_form');
-  expect(within(empty).getByText('Live chat').closest('[aria-disabled="true"]')).toHaveTextContent('Not available yet');
+  // Live chat shipped in the help chat (#124): nothing is listed as not available yet.
+  expect(within(empty).queryByText('Not available yet')).toBeNull();
   // A type this server does not list as available (here Zalo OA) is not offered.
   expect(within(empty).queryByText(/Zalo/)).toBeNull();
 });
@@ -110,6 +113,25 @@ test('a channel that needs attention says why with a link to fix it; one that is
   expect(within(notice.closest('.notice') as HTMLElement).getByRole('link', { name: 'Fix it' })).toHaveAttribute('href', `/settings/channels/${EMAIL}`);
   expect(screen.getByRole('switch', { name: 'Web form' })).not.toBeChecked();
   expect(screen.getAllByText('Off').length).toBeGreaterThan(0);
+});
+
+test('a quiet email address says what the server worded, and a plain line when it worded nothing', async () => {
+  const long = 'customer-success-and-onboarding-team-international@very-long-company-name-example.com';
+  const said = `No email has arrived at ${long} since Mon 14 Dec 09:15 NZDT. Check that forwarding to inbound-4f9a8c1d2e7b@mail.colliedesk.example is still on. This clears by itself when the next email arrives.`;
+  channelsApi.list.mockResolvedValue({ items: [channel('email', { status: { state: 'needs_attention', reason_code: 'no_recent_mail', message: said } })], types: types(1, 0) });
+  show('');
+  const notice = (await screen.findByText('Needs attention:')).closest('.notice') as HTMLElement;
+  expect(notice).toHaveTextContent(`Email: ${said}`);
+  channelsApi.list.mockResolvedValue({ items: [channel('email', { status: { state: 'needs_attention', reason_code: 'no_recent_mail', message: null } })], types: types(1, 0) });
+  show('');
+  expect((await screen.findAllByText(/No email has arrived for a day or more/)).length).toBeGreaterThan(0);
+});
+
+test('the page of a quiet email channel shows the same words', async () => {
+  const said = 'No email has arrived at support@example.com since Mon 14 Dec 09:15 UTC. Check that forwarding to a@b.example is still on. This clears by itself when the next email arrives.';
+  channelsApi.get.mockResolvedValue({ ...channel('email', { status: { state: 'needs_attention', reason_code: 'no_recent_mail', message: said } }), config: withChannel.channel });
+  show(EMAIL);
+  expect(await screen.findByText(said)).toBeInTheDocument();
 });
 
 test('a channel set up but with nothing received yet reads Waiting for first message, never Working, and says how to test it', async () => {
@@ -159,14 +181,15 @@ test('turning a channel on needs no question', async () => {
   expect(screen.queryByRole('alertdialog')).toBeNull();
 });
 
-test('Add channel lists every type, a type already added too, and only Live chat is not available yet', async () => {
-  channelsApi.list.mockResolvedValue({ items: [channel('email'), channel('web_form')], types: types() });
+test('Add channel lists every type, a type already added too, and its help chat card says it chats live', async () => {
+  channelsApi.list.mockResolvedValue({ items: [channel('email'), channel('web_form')], types: [...types(), { type: 'help_chat', available: true, count: 0, default_channel_id: null }] });
   const navigate = show('');
   const add = await screen.findByRole('button', { name: 'Add channel' });
   expect(add).toBeEnabled();
   fireEvent.click(add);
   const dialog = screen.getByRole('dialog', { name: 'Add channel' });
-  expect(within(dialog).getByText('Live chat').closest('[aria-disabled="true"]')).toHaveTextContent('Not available yet');
+  expect(within(dialog).queryByText('Not available yet')).toBeNull();
+  expect(within(dialog).getByText(/Talk to a person chats live/)).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('button', { name: /support email/i }));
   expect(navigate).toHaveBeenCalledWith('/settings/channels/new/email');
 });
@@ -183,7 +206,7 @@ test('the channel name explains in plain words what the default channel does', a
   channelsApi.get.mockResolvedValue({ ...channel('email'), config: withChannel.channel });
   show(EMAIL);
   const name = await screen.findByRole('textbox', { name: 'Name' });
-  expect(name).toHaveAccessibleDescription(/^A channel is an email address or web form where conversations come in and go out\. /);
+  expect(name).toHaveAccessibleDescription(/^Shown in the inbox and in Settings\. A channel is an email address or web form where conversations come in and go out\. /);
   const sentences = (name.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
     .split(/(?<=\.) /).filter((sentence) => /channel/.test(sentence));
   expect(sentences).toHaveLength(2);
@@ -219,7 +242,7 @@ test('a name another channel has is refused at the name, with a link to that cha
   show(FORM);
   const name = await screen.findByRole('textbox', { name: 'Name' });
   fireEvent.change(name, { target: { value: 'Careers' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(name).toHaveAttribute('aria-invalid', 'true'));
   // The refusal takes the focus to the field it is about, from the button that sent it.
   expect(name).toHaveFocus();
@@ -262,7 +285,7 @@ test('adding a web form creates it on, with its allowed origins, and opens it', 
   const origins = await screen.findByRole('textbox', { name: /Allowed origins/i });
   expect(screen.queryByRole('checkbox')).toBeNull();
   fireEvent.change(origins, { target: { value: 'https://example.com' } });
-  fireEvent.click(screen.getByRole('button', { name: /save web form/i }));
+  fireEvent.click(await screen.findByRole('button', { name: /save web form/i }));
   await waitFor(() => expect(channelsApi.create).toHaveBeenCalledWith({ type: 'web_form', enabled: true, config: { allowed_origins: ['https://example.com'] } }, expect.any(String)));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/settings/channels/${FORM}`, true));
 });
@@ -358,7 +381,7 @@ test('saving the sender name sends only the trimmed name to this channel, never 
   show(EMAIL, { tab: 'replies' });
   const field = await screen.findByRole('textbox', { name: 'Sender name' });
   fireEvent.change(field, { target: { value: ' Colliedesk Support ' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save sender name' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(channelsApi.update).toHaveBeenCalledWith(EMAIL, { config: { sender_name: 'Colliedesk Support' } }));
 });
 
@@ -368,38 +391,73 @@ test('a web form that lists no website says so in plain words', async () => {
   expect(await screen.findByText('No website can send messages through this form yet. Add your website address below.')).toBeInTheDocument();
 });
 
-test('a help chat whose AI chat cannot answer says why the help center shows no chat', async () => {
-  channelsApi.get.mockResolvedValue({ ...channel('web_form', { type: 'help_chat', name: 'Help chat', status: { state: 'needs_attention', reason_code: 'ai_chat_off', message: null } }),
-    config: { channel_id: FORM, enabled: true, greeting: 'Hi!', suggestions: [], instructions: '', widget_origins: [] } });
-  show(FORM);
-  expect(await screen.findByText('Your help center shows no chat: the AI chat is off in Settings → Built-in AI, or this server no longer offers its model.')).toBeInTheDocument();
+const CHAT = '88888888-8888-4888-8888-888888888888';
+// A help chat is set up on Settings → Help chat (#405): every address of one here opens that page, on that channel.
+test('a help chat channel page, its type page and its add page open Settings → Help chat', async () => {
+  const chat = channel('web_form', { id: CHAT, type: 'help_chat', name: 'Help chat' });
+  channelsApi.list.mockResolvedValue({ items: [chat], types: [...types(0, 0), { type: 'help_chat', available: true, count: 1, default_channel_id: CHAT }] });
+  channelsApi.get.mockResolvedValue({ ...chat, config: { channel_id: CHAT, enabled: true, greeting: 'Hi!', suggestions: [], instructions: '', widget_origins: [], live: false } });
+  const navigate = show(CHAT, { tab: 'setup' });
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/settings/help-chat?channel=${CHAT}`, true));
+  cleanup();
+  for (const path of ['type/help_chat', 'new/help_chat']) {
+    const go = show(path);
+    await waitFor(() => expect(go).toHaveBeenCalledWith('/settings/help-chat', true));
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+    cleanup();
+  }
 });
 
-// Every channel type has its place under Channels in the nav: a help chat's page marks Help chat.
-test('a help chat channel marks Help chat under Channels in the nav', async () => {
-  const chat = channel('web_form', { type: 'help_chat', name: 'Help chat' });
-  channelsApi.list.mockResolvedValue({ items: [chat], types: types(0, 0) });
-  channelsApi.get.mockResolvedValue({ ...chat, config: { channel_id: FORM, enabled: true, greeting: 'Hi!', suggestions: [], instructions: '', widget_origins: [] } });
-  show(FORM);
-  const group = await screen.findByRole('list', { name: 'Channels' });
-  await waitFor(() => expect(within(group).getByRole('link', { name: 'Help chat' })).toHaveAttribute('aria-current', 'page'));
-  expect(within(group).getByRole('link', { name: 'Help chat' })).toHaveAttribute('href', '/settings/channels/type/help_chat');
+test('a help chat that needs attention says customers see no chat, with the way to turn it on in Help chat; Configure opens it there', async () => {
+  const chat = channel('web_form', { id: CHAT, type: 'help_chat', name: 'Help chat', status: { state: 'needs_attention', reason_code: 'ai_chat_off', message: null } });
+  channelsApi.list.mockResolvedValue({ items: [chat], types: [...types(0, 0), { type: 'help_chat', available: true, count: 1, default_channel_id: CHAT }] });
+  show('');
+  const notice = (await screen.findByText(/Customers see no chat: AI chat is off\./)).closest('.notice') as HTMLElement;
+  expect(within(notice).getByRole('link', { name: 'Turn on in Help chat' })).toHaveAttribute('href', `/settings/help-chat?channel=${CHAT}`);
+  expect(notice.textContent).not.toContain('Built-in AI');
+  expect(screen.getByRole('link', { name: 'Configure Help chat' })).toHaveAttribute('href', `/settings/help-chat?channel=${CHAT}`);
 });
 
 test('the web form save shows Saved after it succeeds', async () => {
   channelsApi.get.mockResolvedValue({ ...channel('web_form'), config: webFormConfig });
   channelsApi.update.mockResolvedValue({ ...channel('web_form'), config: webFormConfig });
   show(FORM);
-  fireEvent.click(await screen.findByRole('button', { name: /save web form/i }));
+  fireEvent.change(await screen.findByRole('textbox', { name: /Allowed origins/i }), { target: { value: 'https://changed.example.com' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
   await waitFor(() => expect(screen.getByText('Saved')).toHaveAttribute('role', 'status'));
+});
+
+test('the Embed tab switches the form\'s article suggestions on the click', async () => {
+  channelsApi.get.mockResolvedValue({ ...channel('web_form'), config: { ...webFormConfig, channel_id: FORM } });
+  channelsApi.update.mockResolvedValue({ ...channel('web_form'), config: { ...webFormConfig, channel_id: FORM, request_suggestions: false } });
+  show(FORM);
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Suggest articles before a message is sent' }));
+  await waitFor(() => expect(channelsApi.update).toHaveBeenCalledWith(FORM, { config: { request_suggestions: false } }));
 });
 
 test('a refused web form save shows the server message, not the generic failure', async () => {
   channelsApi.get.mockResolvedValue({ ...channel('web_form'), config: webFormConfig });
   channelsApi.update.mockRejectedValue(new mocks.InvalidRequestError('Invalid origin "*": use an exact origin such as https://example.com.'));
   show(FORM);
-  fireEvent.click(await screen.findByRole('button', { name: /save web form/i }));
-  await waitFor(() => expect(screen.getByText(/Invalid origin "\*": use an exact origin/)).toBeInTheDocument());
+  fireEvent.change(await screen.findByRole('textbox', { name: /Allowed origins/i }), { target: { value: 'https://changed.example.com' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+  // The field says it (an alert beside it), and so does the bar.
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Invalid origin "\*": use an exact origin/);
+  expect(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByText(/Invalid origin "\*": use an exact origin/)).toBeInTheDocument();
+});
+
+test('the web form save holds the bar on Saving… until the server answers, so a second press sends nothing', async () => {
+  channelsApi.get.mockResolvedValue({ ...channel('web_form'), config: webFormConfig });
+  let finish: () => void = () => {};
+  channelsApi.update.mockReturnValue(new Promise((resolve) => { finish = () => resolve({ ...channel('web_form'), config: webFormConfig }); }));
+  show(FORM);
+  fireEvent.change(await screen.findByRole('textbox', { name: /Allowed origins/i }), { target: { value: 'https://changed.example.com' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+  const saving = await screen.findByRole('button', { name: 'Saving…' });
+  expect(saving).toBeDisabled();
+  expect(channelsApi.update).toHaveBeenCalledTimes(1);
+  finish();
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Saving…' })).toBeNull());
 });
 
 test('the Embed tab saves only the origins: the switch alone turns the form on or off', async () => {
@@ -409,7 +467,7 @@ test('the Embed tab saves only the origins: the switch alone turns the form on o
   expect(await screen.findByRole('textbox', { name: /Allowed origins/i })).toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: /Accept/i })).toBeNull();
   fireEvent.change(screen.getByRole('textbox', { name: /Allowed origins/i }), { target: { value: 'https://example.com\nhttps://shop.example.com' } });
-  fireEvent.click(screen.getByRole('button', { name: /save web form/i }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
   await waitFor(() => expect(channelsApi.update).toHaveBeenCalledWith(FORM, { config: { allowed_origins: ['https://example.com', 'https://shop.example.com'] } }));
 });
 
@@ -615,7 +673,7 @@ test('a web form is added with the name given, and a name another form has is re
   const name = await screen.findByRole('textbox', { name: 'Name' });
   fireEvent.change(name, { target: { value: 'Careers' } });
   fireEvent.change(screen.getByRole('textbox', { name: /Allowed origins/i }), { target: { value: 'https://example.com' } });
-  fireEvent.click(screen.getByRole('button', { name: /save web form/i }));
+  fireEvent.click(await screen.findByRole('button', { name: /save web form/i }));
   await waitFor(() => expect(name).toHaveAttribute('aria-invalid', 'true'));
   expect(name).toHaveAccessibleDescription(/Another web form is called Careers/);
   expect(name).toHaveFocus();
@@ -623,7 +681,7 @@ test('a web form is added with the name given, and a name another form has is re
   fireEvent.change(name, { target: { value: ' Shop form ' } });
   expect(screen.queryByText('Another web form is called Careers.')).toBeNull();
   expect(name).not.toHaveAttribute('aria-invalid');
-  fireEvent.click(screen.getByRole('button', { name: /save web form/i }));
+  fireEvent.click(await screen.findByRole('button', { name: /save web form/i }));
   await waitFor(() => expect(channelsApi.create).toHaveBeenLastCalledWith({ type: 'web_form', name: 'Shop form', enabled: true, config: { allowed_origins: ['https://example.com'] } }, expect.any(String)));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/settings/channels/${FORM}`, true));
 });
@@ -638,7 +696,7 @@ test('the refusal of a name goes once the name is changed, and is not left besid
   show(EMAIL);
   const name = await screen.findByRole('textbox', { name: 'Name' });
   fireEvent.change(name, { target: { value: 'Billing' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('Another email channel is called Billing.')).toBeInTheDocument();
   fireEvent.change(name, { target: { value: 'Zed' } });
   expect(screen.queryByText('Another email channel is called Billing.')).toBeNull();
@@ -773,11 +831,11 @@ test('the Connection tab opens the conversation its test message started, as the
   await waitFor(() => expect(navigate).toHaveBeenCalledWith('/conversations/66666666-6666-4666-8666-666666666666'));
 });
 
-const aiSlot = (slot: 'triage' | 'draft' | 'intake', change: Record<string, unknown> = {}) => ({ slot, source: 'server', provider_id: null, model: 'claude-haiku-5-5', fallback_model: null, effort: 'low',
+const aiSlot = (slot: 'triage' | 'draft' | 'intake' | 'chat', change: Record<string, unknown> = {}) => ({ slot, source: 'server', provider_id: null, model: 'claude-haiku-5-5', fallback_model: null, effort: 'low',
   enabled: true, default_level: slot === 'triage' ? 'suggest' : 'off', automatic: false, auto_parts: [], active: true, off_reason: null, consented_by: null,
   consented_at: null, updated_by: null, updated_at: null, ...change });
 const aiSettings = (slots = [aiSlot('triage'), aiSlot('draft')]) => ({ server: null, server_off: null, providers: [], slots, events: [], provider_limit: 5, can_store_keys: true,
-  allow_private_base_urls: false, automatic: { per_day: 300, per_minute: 30, used_today: 0, paused_until: null, draft_per_day: 100, drafts_today: 0, drafts_paused_until: null, drafts_reserved_until: null, intake_per_day: 300, intake_today: 0, intake_paused_until: null },
+  allow_private_base_urls: false, automatic: { per_day: 300, per_minute: 30, used_today: 0, paused_until: null, draft_per_day: 100, drafts_today: 0, drafts_paused_until: null, drafts_reserved_until: null, intake_per_day: 300, intake_today: 0, intake_paused_until: null, lookup_per_day: 200, lookups_today: 0 },
   allowance: null, auto_triage: { applied: 0, undone: 0 }, auto_draft_estimate: { customer_messages: 12, draft_cost_micro_usd: null }, channels: [], source_consents: [] });
 const levelItem = (slot: 'triage' | 'draft', change: Record<string, unknown> = {}) => ({ slot, level: null, effective_level: slot === 'triage' ? 'suggest' : 'off',
   source: 'workspace', off_reason: null, options: null, ...change });
@@ -855,7 +913,7 @@ test('a channel of a type the web app has no screens for still opens: its name a
 const ZALO = '77777777-7777-4777-8777-777777777777';
 const zaloConfig = { oa_id: '4318002291772207', app_id: '1188200455', staff_user_ids: [], groups: {}, webhook_path: '/api/v1/channels/zalo/webhook', site_verification: null, verification_prefix_path: '/api/v1/channels/zalo/', verification_prefix_url: null, webhook_url: null,
   credentials: ['app_secret', 'oa_secret_key', 'access_token', 'refresh_token'].map((name) => ({ name, hint: null, set_at: null })) };
-const zalo = (change: Record<string, unknown> = {}) => ({ ...channel('email', { id: ZALO, type: 'zalo', name: 'Hảo Đạt OA', summary: 'OA 4318…2207 · 0 groups linked', capabilities: ['threads'], is_default: true, processing_paused_at: null, ...change }),
+const zalo = (change: Record<string, unknown> = {}) => ({ ...channel('email', { id: ZALO, type: 'zalo', name: 'Bếp Mây OA', summary: 'OA 4318…2207 · 0 groups linked', capabilities: ['threads'], is_default: true, processing_paused_at: null, ...change }),
   config: zaloConfig, settings: {}, effective_settings: {} });
 
 test('a channel that can pause is paused from its page after a question, and only then', async () => {
@@ -865,7 +923,7 @@ test('a channel that can pause is paused from its page after a question, and onl
   channelsApi.update.mockResolvedValue(zalo({ processing_paused_at: '2026-10-31T07:05:00Z' }));
   show(ZALO);
   fireEvent.click(await screen.findByRole('button', { name: 'Pause processing' }));
-  const ask = screen.getByRole('alertdialog', { name: 'Pause processing on Hảo Đạt OA?' });
+  const ask = screen.getByRole('alertdialog', { name: 'Pause processing on Bếp Mây OA?' });
   expect(within(ask).getByRole('button', { name: 'Cancel' })).toHaveFocus();
   fireEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
   expect(channelsApi.update).not.toHaveBeenCalled();
@@ -930,4 +988,60 @@ test('a paused channel counts what it keeps again while its page is open, and an
   } finally {
     vi.useRealTimers();
   }
+});
+
+test('a channel tab left with text typed in it keeps the text and the bar: the panel stays, hidden, and comes back as it was', async () => {
+  channelsApi.get.mockResolvedValue({ ...channel('web_form', { enabled: false }), config: { ...webFormConfig, enabled: false } });
+  channelsApi.events.mockResolvedValue({ items: [], next_cursor: null });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const page = (tab: 'embed' | 'history') => <QueryClientProvider client={client}><ChannelsRoute path={FORM} search={{ tab }} navigate={vi.fn()} /></QueryClientProvider>;
+  const view = render(page('embed'));
+  fireEvent.change(await screen.findByRole('textbox', { name: /Allowed origins/i }), { target: { value: 'https://typed.example.com' } });
+  expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeInTheDocument();
+  view.rerender(page('history'));
+  expect(screen.queryByRole('textbox', { name: /Allowed origins/i })).toBeNull();
+  expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeInTheDocument();
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+  view.rerender(page('embed'));
+  expect(screen.getByRole('textbox', { name: /Allowed origins/i })).toHaveValue('https://typed.example.com');
+});
+
+
+const PRIMARY_CENTER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const HARDWARE_CENTER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const helpCenter = (id: string, name: string, primary: boolean) => ({
+  id, name, handle: primary ? null : 'hardware', primary, enabled: true, title: name, locale: 'en', require_approval: false, show_tags: false, show_author: false, request_form: false, request_suggestions: true,
+  content_version: 1, updated_at: null, url: primary ? 'https://desk.example.com/help/beta-desk' : 'https://desk.example.com/help/beta-desk/hardware',
+});
+
+test('a web form of a workspace with two help centers chooses the one it serves; the primary is sent as null', async () => {
+  helpCentersApi.list.mockResolvedValue({ help_centers: [helpCenter(PRIMARY_CENTER, 'Main answers', true), helpCenter(HARDWARE_CENTER, 'Hardware', false)], limit: 20 });
+  channelsApi.get.mockResolvedValue({ ...channel('web_form', { help_center_id: null, help_center_name: 'Main answers' }), config: webFormConfig });
+  channelsApi.update.mockResolvedValue({ ...channel('web_form', { help_center_id: HARDWARE_CENTER, help_center_name: 'Hardware' }), config: webFormConfig });
+  show(FORM);
+  const select = await screen.findByRole('combobox', { name: 'Help center' });
+  expect(select).toHaveDisplayValue('Main answers');
+  expect(select).toHaveAccessibleDescription(/^Conversations it opens are marked with this help center\./);
+  expect(screen.getByRole('button', { name: 'About Help center' })).toHaveAccessibleDescription('A help chat answers only from the articles of the help center it serves.');
+  expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual(['Main answers', 'Hardware']);
+  fireEvent.change(select, { target: { value: HARDWARE_CENTER } });
+  await waitFor(() => expect(channelsApi.update).toHaveBeenCalledWith(FORM, { help_center_id: HARDWARE_CENTER }));
+  fireEvent.change(select, { target: { value: PRIMARY_CENTER } });
+  await waitFor(() => expect(channelsApi.update).toHaveBeenCalledWith(FORM, { help_center_id: null }));
+});
+
+test('a workspace with one help center, and a channel that serves none, have no help center to choose', async () => {
+  helpCentersApi.list.mockResolvedValue({ help_centers: [helpCenter(PRIMARY_CENTER, 'Main answers', true)], limit: 20 });
+  channelsApi.get.mockResolvedValue({ ...channel('web_form', { help_center_id: null, help_center_name: 'Main answers' }), config: webFormConfig });
+  show(FORM);
+  await screen.findByRole('textbox', { name: 'Name' });
+  await waitFor(() => expect(helpCentersApi.list).toHaveBeenCalled());
+  expect(screen.queryByRole('combobox', { name: 'Help center' })).toBeNull();
+  cleanup();
+  helpCentersApi.list.mockClear();
+  channelsApi.get.mockResolvedValue({ ...channel('email', { help_center_id: null, help_center_name: null }), config: withChannel.channel });
+  show(EMAIL);
+  await screen.findByRole('textbox', { name: 'Name' });
+  expect(screen.queryByRole('combobox', { name: 'Help center' })).toBeNull();
+  expect(helpCentersApi.list).not.toHaveBeenCalled();
 });

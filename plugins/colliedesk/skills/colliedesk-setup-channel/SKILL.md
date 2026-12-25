@@ -28,15 +28,19 @@ the person with the channel working or a short list of what only they can do.
    code that service gives them, so they need no DNS change; then give them the webhook address.
 4. When your token may not change channels, give the person the steps from the channel's page
    instead of a dead end.
-5. Check the channel's state at the end and report it as Colliedesk gives it.
+5. A help chat goes live in one step, which also turns on AI chat and the help center when they are
+   off. Test an answer first, and tell the person that customers' questions will then go to the AI
+   provider and that the help center's published articles go online. Pausing turns only the chat off.
+6. Check the channel's state at the end and report it as Colliedesk gives it.
 
 ## Before you start
 
 1. Call `colliedesk_whoami` and work only with the tools in its `tools_you_can_use`; stop and tell
    the person when it says the workspace is locked. A tool's description says how to call it.
 2. Read the pages under Reference: they say how the feature works today.
-3. When a page describes something your tools do not offer, the person's server is older than the
-   page: trust `tools_you_can_use` and tell the person what their server does not have yet.
+3. When a page describes something your tools do not offer, look in whoami's `toolsets`: when an
+   available toolset holds it, tell the person to add that toolset as `how_to_add` says. Otherwise
+   their server is older than the page: tell them what it does not have yet.
 4. Without web access, `colliedesk_docs_search` with the page's name returns the same guide from
    the person's server.
 

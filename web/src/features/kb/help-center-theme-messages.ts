@@ -1,10 +1,11 @@
-import type { ColorField } from './theme-api';
+import type { ColorField, SocialKey } from './theme-api';
 
 // The strings of the help center's brand settings. They live apart from kbMessages so the article pages
 // and the reply box pickers, which share kbMessages, do not carry them.
 export const themeMessages = {
   heading: 'Brand',
-  intro: 'Logo, colors, fonts and links of the public pages. The preview shows the result before you save.',
+  intro: 'Logo, colors, fonts and links of the public pages.',
+  introTip: 'The preview shows the result before you save.',
   loadFailed: 'The brand settings could not be loaded.',
   adminsOnly: 'Only admins can change the brand.',
   brand: 'Logo and icon',
@@ -24,11 +25,33 @@ export const themeMessages = {
   chooseImage: 'Choose an image; a video cannot be a logo or icon.',
   logoAlt: 'Logo text',
   logoAltHelp: 'What the logo says, for screen readers. Empty uses the help center title.',
+  header: 'Header',
+  // The note under Header names the help center's primary language; until it is known, it says the rule alone.
+  headerNote: (language?: string) => (language ? `Used on ${language} pages; other languages keep theirs.` : 'Other languages keep their own word.'),
+  homeLabel: 'Home label',
+  solutionsLabel: 'Solutions label',
+  defaultLabel: (word: string) => `Default (${word})`,
+  tabLabelTooLong: 'Not in the preview yet: use at most 40 characters.',
   links: 'Links',
   website: 'Your website',
   websiteHelp: 'Linked from the top of every page. An address starting with https:// or http://.',
   contact: 'Contact link',
   contactHelp: 'Shown in the footer: an https:// address, or mailto: and one email address.',
+  showContact: 'Show a contact link',
+  contactOff: 'Hidden on every page. The phone number still shows.',
+  contactDefault: (address: string) => `Empty uses ${address}.`,
+  contactNoDefault: 'Empty: no link. Connect email to use its address.',
+  contactNoDefaultTip: 'Pages link your default email channel\'s support address.',
+  openChannels: 'Open email channels',
+  contactOffValue: 'Off',
+  // Topics: the number of articles beside each topic and section of the Home and Solutions pages.
+  topics: 'Topics',
+  showCounts: 'Show the number of articles beside each topic',
+  countsHelp: 'Also beside sections; home cards end with “View all 12”.',
+  countsValue: 'Article counts',
+  on: 'On',
+  off: 'Off',
+  contactDefaultValue: (address: string) => `${address} (default)`,
   phone: 'Phone number',
   phoneHelp: 'Shown in the footer: digits, spaces and + - ( ).',
   shapeHints: {
@@ -37,7 +60,8 @@ export const themeMessages = {
     contact_phone: 'Not in the preview yet: use digits, spaces and + - ( ).',
   },
   colors: 'Colors',
-  colorsHelp: 'Empty uses the default. With any color set, the pages stay light even for readers who use dark mode.',
+  colorsHelp: 'Empty uses the default.',
+  colorsTip: 'With any color set, the pages stay light even for readers who use dark mode.',
   colorNames: {
     primary: 'Primary color', header: 'Header color', header_text: 'Header text color', background: 'Background color',
     text: 'Text color', link: 'Link color', footer: 'Footer color',
@@ -57,8 +81,11 @@ export const themeMessages = {
   fontsHelp: 'Serif comes with the help center, so every accent matches.',
   advanced: 'Advanced',
   customCSS: 'Custom CSS',
-  customCSSHelp: 'Added after the brand on every public page, for details the fields above do not cover. '
+  customCSSHelp: 'For details the fields above do not cover.',
+  customCSSTip: 'It is added after the brand on every public page. '
     + 'Nothing may load from elsewhere: url(), @import and @font-face are refused. The contrast checks above do not cover it, so check the preview.',
+  customCSSGuide: 'https://colliedesk.com/docs/knowledge-base#custom-css',
+  learnMore: 'Learn more',
   customCSSPending: (reason: string) => `Not in the preview yet: ${reason}`,
   customCSSSize: (bytes: number, max: number) => `${bytes.toLocaleString('en-US')} of ${max.toLocaleString('en-US')} bytes`,
   previewCustomCSS: 'The preview keeps the last custom CSS it could show.',
@@ -79,4 +106,33 @@ export const themeMessages = {
   previewLoading: 'Loading the preview…',
   previewUpdating: 'Updating…',
   previewFailed: 'The preview could not be shown.',
+  // The header's and footer's links and the social accounts.
+  footer: 'Footer',
+  linkLists: {
+    header_links: { title: 'Header links', note: 'After Home and Solutions, in this order.', limit: 'Up to 5 header links.', add: 'Add header link', placeholder: 'Pricing' },
+    footer_links: { title: 'Footer links', note: 'Below the contact link, in this order.', limit: 'Up to 10 footer links.', add: 'Add footer link', placeholder: 'Privacy' },
+  },
+  linkCount: (count: number, max: number) => `${count} of ${max}`,
+  linkName: (place: number) => `Link ${place}`,
+  removeLink: (place: number) => `Remove link ${place}`,
+  removeTip: 'Remove',
+  linkAdded: (place: number) => `Link ${place} added.`,
+  linkRemoved: (name: string) => `${name} removed.`,
+  linkLabel: 'Label',
+  linkAddress: 'Address',
+  linkNotInPreview: 'Not in the preview: needs a label and an https:// address.',
+  linkLabelTooLong: 'Not in the preview: use at most 40 characters.',
+  social: 'Social accounts',
+  socialHelp: 'Full addresses, such as https://x.com/acme.',
+  socialNames: { x: 'X', linkedin: 'LinkedIn', facebook: 'Facebook', youtube: 'YouTube', github: 'GitHub', instagram: 'Instagram' } satisfies Record<SocialKey, string>,
+  socialPlaceholders: {
+    x: 'https://x.com/…', linkedin: 'https://linkedin.com/…', facebook: 'https://facebook.com/…',
+    youtube: 'https://youtube.com/…', github: 'https://github.com/…', instagram: 'https://instagram.com/…',
+  } satisfies Record<SocialKey, string>,
+  // The same words as the server's refusal (domain.socialHostMessage).
+  socialHosts: {
+    x: 'An X address is on x.com or twitter.com.', linkedin: 'A LinkedIn address is on linkedin.com.',
+    facebook: 'A Facebook address is on facebook.com or fb.com.', youtube: 'A YouTube address is on youtube.com or youtu.be.',
+    github: 'A GitHub address is on github.com.', instagram: 'An Instagram address is on instagram.com.',
+  } satisfies Record<SocialKey, string>,
 };

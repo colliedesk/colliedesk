@@ -6,6 +6,9 @@
    no action is ever below the window or inside an area that has to be scrolled to reach it. */
 .kb-frame { display: flex; flex-direction: column; gap: var(--space-3); height: 100%; min-height: 0; padding: var(--space-3) var(--space-6) var(--space-4) var(--space-4); }
 .kb-frame > * { flex: none; min-width: 0; }
+/* Settings holds a .settings-card, which puts its heading beside its fields only where its container gives both
+   room (layout.css); this page is that container, so on a phone the card folds to one column. */
+.kb-settings-page { container-type: inline-size; }
 .kb-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-width: 0; }
 /* The page title, set like the other pages' titles (IBM Plex Serif). */
 .kb-page-title { font: 500 24px/1.1 var(--font-display); letter-spacing: -0.02em; }
@@ -46,33 +49,55 @@
 .kb-list { min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); }
 .kb-list > * { flex: none; }
 .kb-list > .kb-collection-head { border-bottom: 1px solid var(--line); padding: var(--space-3); }
-.kb-list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); border-bottom: 1px solid var(--line); padding: var(--space-3); }
+.kb-list-tools { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); border-bottom: 1px solid var(--line); padding: var(--space-3); }
+/* Filters, Columns and Views open over the list from the toolbar; the export is a plain download link. */
+.kb-list-popover { width: min(100%, 20rem); gap: var(--space-1); padding: var(--space-2); }
+.kb-filter-dates { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-2); }
+/* The group title is a grid item here (a floated legend is): it takes a row of its own above From and To. */
+.kb-filter-dates > legend { grid-column: 1 / -1; }
+.kb-filter-date { display: grid; gap: 2px; padding: 0 var(--space-2); color: var(--text-2); font-size: var(--fs-label); }
+.kb-filter-date input { width: 100%; min-width: 0; }
+label.kb-filter-select { padding: var(--space-2) var(--space-2) var(--space-1); color: var(--text-3); font-size: var(--fs-label); font-weight: 500; }
+select.kb-filter-select { width: calc(100% - 2 * var(--space-2)); margin: 0 var(--space-2); }
+.kb-filter-clear { justify-self: start; margin: var(--space-1) var(--space-2); }
+.kb-export { font-size: var(--fs-small); }
 .kb-list-tools .kb-search { flex: 1 1 15rem; }
 .kb-list-tools .segmented legend { padding: 0; }
 .kb-phone-collections { display: none; }
-.kb-cols-head, .kb-article-item { display: grid; grid-template-columns: minmax(0, 1fr) 10rem 8rem 2.5rem; align-items: center; gap: var(--space-4); }
+.kb-cols-head, .kb-article-item { display: grid; grid-template-columns: var(--kb-grid, minmax(0, 1fr) 7.5rem 8rem 8rem 8rem 2.5rem); align-items: center; gap: var(--space-4); }
 .kb-cols-head { border-bottom: 1px solid var(--line); padding: var(--space-2) 0 var(--space-2) var(--space-4); color: var(--text-3); font-size: var(--fs-label); font-weight: 500; }
 .kb-list-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+/* The head keeps the same scroll-bar gutter as the rows below it, so its labels sit over their cells. */
+.kb-cols-head { overflow: hidden; scrollbar-gutter: stable; }
 .kb-list-note { padding: var(--space-4); }
 .kb-article-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .kb-article-list[aria-busy="true"] { opacity: 0.6; transition: opacity var(--dur) var(--ease); }
 .kb-article-item { border-bottom: 1px solid var(--line); transition: background-color var(--dur-fast) var(--ease); }
 .kb-article-item:hover { background: var(--surface-2); }
-.kb-article-row { grid-column: 1 / 4; display: grid; grid-template-columns: subgrid; align-items: center; min-height: 56px; padding: var(--space-3) 0 var(--space-3) var(--space-4); color: var(--text-1); text-decoration: none; }
+.kb-article-row { grid-column: 1 / span var(--kb-span, 5); display: grid; grid-template-columns: subgrid; align-items: center; min-height: 56px; padding: var(--space-3) 0 var(--space-3) var(--space-4); color: var(--text-1); text-decoration: none; }
 .kb-article-main { display: grid; gap: 2px; min-width: 0; }
 .kb-article-title { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .kb-article-meta { color: var(--text-3); font-size: var(--fs-label); }
 .kb-article-status, .kb-article-when { display: grid; gap: 2px; min-width: 0; }
+.kb-article-cell { min-width: 0; overflow: hidden; color: var(--text-2); font-size: var(--fs-label); text-overflow: ellipsis; white-space: nowrap; }
+.kb-article-cell[data-column="created"], .kb-article-cell[data-column="votes"] { font-variant-numeric: tabular-nums; }
 .kb-article-status small, .kb-article-when small { overflow: hidden; color: var(--text-3); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .kb-article-when { color: var(--text-3); font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
 .kb-article-open { display: grid; place-items: center; width: 32px; height: 32px; color: var(--text-3); }
 span.kb-article-open { opacity: 0.35; }
 .kb-article-open svg { width: 16px; height: 16px; }
 .kb-more-row { padding: var(--space-3) var(--space-4); }
-/* Move up and Move down: a column of their own while a collection's list is its order. */
-.kb-list[data-order="true"] :is(.kb-cols-head, .kb-article-item) { grid-template-columns: minmax(0, 1fr) 10rem 8rem 2.5rem 4.5rem; }
+/* Move up and Move down, while a collection's list is its order: on a desktop they stand one above the other
+   beside the open button, in its track, so the order view keeps the room of the columns. */
+.kb-list[data-order="true"] :is(.kb-cols-head, .kb-article-item) { grid-template-columns: var(--kb-grid, minmax(0, 1fr) 7.5rem 8rem 8rem 8rem 4.5rem); }
 .kb-order { display: flex; justify-content: flex-end; gap: 2px; padding-right: var(--space-2); }
-.kb-order-gap { width: var(--control, 32px); flex: none; }
+.kb-order-gap { width: var(--control); height: var(--control); flex: none; }
+@media (min-width: 44.01rem) {
+  .kb-article-tail { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); padding-right: var(--space-2); }
+  /* Two 26 px buttons and their gap stay inside the 56 px row. */
+  .kb-article-tail .kb-order { --control: 26px; flex-direction: column; padding-right: 0; }
+  .kb-article-tail .kb-order .icon-button { height: var(--control); }
+}
 .kb-order button[aria-disabled="true"] { opacity: 0.5; cursor: progress; }
 .kb-order[data-text="true"] { display: contents; }
 .kb-order[data-text="true"] svg { width: 16px; height: 16px; }
@@ -116,6 +141,7 @@ span.kb-article-open { opacity: 0.35; }
 }
 .kb-menu-item button:hover:not(:disabled), .kb-menu-item button:focus-visible { background: var(--surface-2); border-color: transparent; }
 .kb-menu-item svg { width: 16px; height: 16px; flex: none; }
+.kb-menu-swatch { width: 16px; height: 16px; flex: none; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line-strong); }
 .kb-menu-text { display: flex; flex: 1; align-items: baseline; gap: var(--space-2); min-width: 0; }
 .kb-menu-text small { margin-left: auto; color: var(--text-3); font-size: var(--fs-label); font-weight: 400; }
 .kb-menu[data-describe="true"] .kb-menu-item button { align-items: flex-start; padding: var(--space-2); }
@@ -138,7 +164,7 @@ span.kb-article-open { opacity: 0.35; }
 }
 .kb-toast button { border-color: transparent; background: transparent; box-shadow: none; color: var(--text-inverse); text-decoration: underline; text-underline-offset: 2px; }
 .kb-toast button:hover:not(:disabled) { background: rgb(127 127 127 / 0.2); border-color: transparent; color: var(--text-inverse); }
-.kb-toast .kb-toast-close { width: var(--control, 32px); padding: 0; text-decoration: none; }
+.kb-toast .kb-toast-close { width: var(--control); padding: 0; text-decoration: none; }
 .kb-toast svg { width: 14px; height: 14px; }
 
 /* Phone: the page scrolls as one, page actions are in reach, menus and dialogs are sheets from the bottom,
@@ -169,9 +195,10 @@ span.kb-article-open { opacity: 0.35; }
   .kb-list-scroll { overflow: visible; }
   .kb-article-item { grid-template-columns: minmax(0, 1fr); }
   .kb-list[data-order="true"] .kb-article-item { grid-template-columns: minmax(0, 1fr) auto; }
+  .kb-article-tail { display: contents; }
   .kb-order .icon-button, .kb-order-gap { width: var(--touch); height: var(--touch); }
   .kb-article-row { grid-column: 1; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); padding: var(--space-3) var(--space-4); }
-  .kb-article-when, .kb-article-open { display: none; }
+  .kb-article-when, .kb-article-open, .kb-article-cell { display: none; }
   .kb-collection-head .button-row > * { flex: 1 1 auto; }
   .kb-tree-link { min-height: var(--touch); }
   .dialog-backdrop.kb-backdrop { align-items: end; padding: 0; }
@@ -204,7 +231,7 @@ span.kb-article-open { opacity: 0.35; }
 
 /* A link that looks like a button (New article). */
 .button-link {
-  display: inline-flex; align-items: center; justify-content: center; min-height: var(--control, 32px); border: 1px solid var(--line-control);
+  display: inline-flex; align-items: center; justify-content: center; min-height: var(--control); border: 1px solid var(--line-control);
   border-radius: var(--radius); box-shadow: var(--shadow-1); padding: 0 var(--space-3); font-size: var(--fs-small); font-weight: 500; text-decoration: none;
   white-space: nowrap; transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
@@ -214,7 +241,7 @@ span.kb-article-open { opacity: 0.35; }
 .kb-tree, .kb-tree ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .kb-tree ul { margin-top: 2px; padding-left: var(--space-3); border-left: 1px solid var(--line); margin-left: var(--space-2); }
 .kb-tree-link {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--control, 32px); border-radius: var(--radius-sm);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--control); border-radius: var(--radius-sm);
   padding: var(--space-1) var(--space-2); color: var(--text-2); font-size: var(--fs-small); text-decoration: none;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
@@ -232,6 +259,26 @@ span.kb-article-open { opacity: 0.35; }
 .badge[data-status="draft"] { background: var(--note-bg); color: var(--note-text); box-shadow: inset 0 0 0 1px var(--note-line); }
 .badge[data-status="published"] { background: var(--ok-soft); color: var(--ok); }
 .kb-article-meta .badge, .kb-status .badge { font-size: var(--fs-label); }
+.kb-visibility-box [role="radiogroup"] { display: grid; gap: var(--space-2); }
+.kb-visibility-option { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: var(--space-2); cursor: pointer; }
+.kb-visibility-option input { margin-top: 3px; }
+.kb-visibility-option span { display: grid; gap: 2px; font-size: var(--fs-small); }
+.kb-visibility-option small { font-size: var(--fs-label); }
+/* Signed-in customers: its tip right after the name yet outside every <label> (inside, "About …" would join the radio's
+   name). The input, then its name (a <label for>) with the tip, then its line (a second <label for>, still a click
+   target). Same look as .kb-visibility-option. */
+.kb-visibility-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-2); row-gap: 2px; align-items: start; font-size: var(--fs-small); }
+.kb-visibility-row > input { grid-row: span 2; margin-top: 3px; }
+.kb-visibility-name { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.kb-visibility-name > label, .kb-visibility-row > label { cursor: pointer; }
+.kb-visibility-row > label { grid-column: 2; font-size: var(--fs-label); }
+.kb-visibility-box .warning-note { display: grid; gap: var(--space-1); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.kb-visibility-box .warning-note a { justify-self: start; }
+.kb-visibility-box .kb-side-status { overflow-wrap: anywhere; }
+/* Collection settings: the same warning under the field. */
+.field > .warning-note { margin-top: var(--space-1); font-size: var(--fs-small); overflow-wrap: anywhere; }
+/* A badge's words never wrap inside the badge; a narrow row moves the badge under the title instead. */
+.badge[data-visibility] { white-space: nowrap; }
 
 /* Editor: every article action is in the bar at the top (Save, ⋯); the side column only holds information
    and settings and fits the window. The text and the preview scroll inside the card. */
@@ -243,7 +290,7 @@ span.kb-article-open { opacity: 0.35; }
 .kb-art-bar .kb-crumbs { flex: 1; overflow: hidden; }
 .kb-art-state { display: flex; align-items: center; gap: var(--space-2); color: var(--text-2); font-size: var(--fs-label); white-space: nowrap; }
 .kb-art-acts { display: flex; align-items: center; gap: var(--space-2); }
-.kb-more-button { width: var(--control, 32px); padding: 0; }
+.kb-more-button { width: var(--control); padding: 0; }
 .kb-more-button svg { width: 16px; height: 16px; }
 .kb-editor-notes { display: grid; gap: var(--space-2); }
 .kb-conflict { display: grid; gap: var(--space-2); }
@@ -252,7 +299,7 @@ span.kb-article-open { opacity: 0.35; }
 .kb-editor-main > * { flex: none; }
 .kb-title-field input { width: 100%; --control: 44px; border-color: var(--line); background: var(--surface-1); font: 500 24px/1.2 var(--font-display); letter-spacing: -0.02em; }
 .kb-editor-card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); }
-.kb-editor-head { flex: none; display: flex; align-items: center; gap: var(--space-2); border-bottom: 1px solid var(--line); padding: var(--space-2) var(--space-3); }
+.kb-editor-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); border-bottom: 1px solid var(--line); padding: var(--space-2) var(--space-3); }
 .kb-tabs { display: inline-flex; gap: 2px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-0); padding: 2px; }
 .kb-tabs button { --control: 26px; min-height: 26px; border-color: transparent; border-radius: var(--radius-sm); background: transparent; box-shadow: none; color: var(--text-2); padding: 0 var(--space-3); }
 .kb-tabs button[aria-selected="true"] { background: var(--surface-1); color: var(--text-1); box-shadow: var(--shadow-1), 0 0 0 1px var(--line); }
@@ -269,6 +316,17 @@ span.kb-article-open { opacity: 0.35; }
 .kb-side-box .field label { color: var(--text-2); font-size: var(--fs-small); font-weight: 500; }
 .kb-side-box .field small { font-size: var(--fs-label); }
 .kb-side-box .button-link { justify-self: start; }
+/* "Forwarded mail" in the Sources box: label column + value, values wrap anywhere (long address, long date). */
+.kb-source-mail { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); margin: 0; font-size: var(--fs-small); }
+.kb-source-mail dt { color: var(--text-3); }
+.kb-source-mail dd { min-width: 0; margin: 0; color: var(--text-1); overflow-wrap: anywhere; }
+.kb-source-mail .kb-source-address { display: block; color: var(--text-2); }
+.kb-source-mail .kb-source-hidden { color: var(--text-3); }
+.kb-tag-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.kb-tag-chips li { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); padding: 0 2px 0 var(--space-2); color: var(--text-2); font-size: var(--fs-small); }
+.kb-tag-chips li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-tag-chips button { min-width: 24px; min-height: 24px; border: 0; background: none; color: var(--text-3); cursor: pointer; }
+.kb-tag-chips button:hover { color: var(--text-1); }
 .kb-side-status { display: grid; gap: 4px; color: var(--text-2); font-size: var(--fs-small); }
 /* Collections: the home select marked Home, a row with × for each other collection, then "Also list in…". */
 .kb-collections-field { gap: var(--space-2); }
@@ -323,7 +381,20 @@ span.kb-article-open { opacity: 0.35; }
 .kb-html-warning { border: 1px solid var(--note-line); border-radius: var(--radius-sm); background: var(--note-bg); color: var(--note-text); padding: var(--space-2) var(--space-3); font-size: var(--fs-small); }
 .kb-preview blockquote { margin-inline: 0; border-left: 3px solid var(--line-strong); padding-left: var(--space-4); color: var(--text-2); }
 .kb-preview pre { overflow-x: auto; border-radius: var(--radius); background: var(--surface-2); padding: var(--space-3); }
-.kb-preview pre code { background: none; padding: 0; }
+.kb-preview pre code { background: none; padding: 0; user-select: all; -webkit-user-select: all; }
+/* Callouts in the help center's colors (server/internal/helpcenter/static/site.css). */
+.kb-preview .callout { --callout: #0969da; border: 1px solid var(--line); border-left: 4px solid var(--callout); border-radius: 0 var(--radius) var(--radius) 0; padding: var(--space-3) var(--space-4); }
+.kb-preview .callout > * + * { margin-top: var(--space-2); }
+.kb-preview .callout-label { font-weight: 600; color: var(--callout); }
+.kb-preview .callout-tip { --callout: #1a7f37; }
+.kb-preview .callout-important { --callout: #8250df; }
+.kb-preview .callout-warning { --callout: #9a6700; }
+.kb-preview .callout-caution { --callout: #cf222e; }
+:root[data-theme="dark"] .kb-preview .callout-note { --callout: #4493f8; }
+:root[data-theme="dark"] .kb-preview .callout-tip { --callout: #3fb950; }
+:root[data-theme="dark"] .kb-preview .callout-important { --callout: #ab7df8; }
+:root[data-theme="dark"] .kb-preview .callout-warning { --callout: #d29922; }
+:root[data-theme="dark"] .kb-preview .callout-caution { --callout: #f85149; }
 .kb-preview code { background: var(--surface-2); }
 .kb-preview table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: var(--fs-ui); }
 .kb-preview th, .kb-preview td { border: 1px solid var(--line-strong); padding: var(--space-1) var(--space-3); text-align: left; }
@@ -342,7 +413,7 @@ span.kb-article-open { opacity: 0.35; }
   .kb-tree-link, .kb-article-row, .button-link, .kb-article-list[aria-busy="true"] { transition: none; }
 }
 @media (forced-colors: active) {
-  .kb-tree-link[aria-current="page"], .kb-tabs button[aria-selected="true"] { outline: 2px solid Highlight; }
+  .kb-tree-link[aria-current="page"], .kb-tabs button[aria-selected="true"], .kb-editor-kind button[aria-pressed="true"] { outline: 2px solid Highlight; }
 }
 .kb-external-image { display: inline-block; border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); color: var(--text-2); font-size: var(--fs-small); }
 
@@ -393,6 +464,8 @@ span.kb-article-open { opacity: 0.35; }
 .media-picture-empty { display: block; width: 100%; height: 100%; background: var(--surface-3); }
 /* A video without a poster reads as a player still: dark, with its play mark. */
 .media-picture[data-kind="video"][data-empty="true"] .media-picture-empty { background: #262626; }
+/* A file has no picture: a page with its type, on the plain surface. */
+.media-file-glyph { display: grid; place-items: center; align-content: center; gap: 4px; width: 100%; height: 100%; color: var(--text-2); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; }
 .media-play { position: absolute; left: 6px; bottom: 6px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 999px; background: rgb(0 0 0 / 0.72); color: #fff; }
 .media-duration { position: absolute; right: 6px; bottom: 6px; border-radius: var(--radius-sm); background: rgb(0 0 0 / 0.72); color: #fff; padding: 3px 5px; font-size: 11px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
 .media-caption { display: grid; align-content: start; gap: 2px; min-width: 0; }
@@ -461,6 +534,12 @@ span.kb-article-open { opacity: 0.35; }
 .media-action-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 36px; gap: var(--space-2); }
 .media-action-row > * { min-width: 0; gap: var(--space-1); padding: 0 var(--space-1); font-size: var(--fs-label); }
 .media-action-row .media-trash-button { padding: 0; }
+.media-earlier h3 { margin: 0 0 var(--space-1); font-size: var(--fs-label); color: var(--text-2); }
+.media-earlier ul { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.media-earlier li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+.media-earlier img { width: 40px; height: 40px; object-fit: cover; border-radius: var(--radius); background: var(--surface-2); }
+.media-earlier li > span { display: grid; min-width: 0; font-size: var(--fs-small); }
+.media-earlier strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-problem { display: grid; gap: var(--space-1); margin-top: var(--space-2); font-size: var(--fs-small); }
 .media-tabs { display: flex; gap: 2px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-0); padding: 2px; }
 .media-tabs button { flex: 1; --control: 28px; min-height: 28px; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2); }
@@ -494,7 +573,7 @@ span.kb-article-open { opacity: 0.35; }
 .media-notice button { margin-left: auto; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-inverse); text-decoration: underline; }
 .media-notice button + button { margin-left: 0; }
 .media-notice button:hover:not(:disabled) { background: rgb(127 127 127 / 0.2); border-color: transparent; color: var(--text-inverse); }
-.media-notice-close { width: var(--control, 32px); padding: 0; text-decoration: none; }
+.media-notice-close { width: var(--control); padding: 0; text-decoration: none; }
 .media-replace .kb-dialog-body input { width: 100%; }
 .media-replace-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .media-replace-list button { display: flex; width: 100%; min-width: 0; align-items: center; gap: var(--space-2); justify-content: flex-start; text-align: left; }
@@ -533,7 +612,6 @@ span.kb-article-open { opacity: 0.35; }
 .media-thumbs img, .media-thumbs .media-picture-empty { width: 96px; height: 64px; border-radius: var(--radius-sm); background: var(--surface-2); object-fit: cover; }
 .media-thumbs span { overflow: hidden; color: var(--text-2); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .media-thumbs-more { align-self: center; color: var(--text-3); font-size: var(--fs-label); }
-.media-page input[type="checkbox"] { accent-color: var(--accent); }
 
 @media (max-width: 80rem) {
   .media-work { grid-template-columns: minmax(0, 1fr) 340px; }
@@ -671,6 +749,9 @@ span.kb-article-open { opacity: 0.35; }
    shows a translation beside its original. */
 .kb-languages-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; display: grid; align-content: start; gap: var(--space-4); }
 .kb-languages, .kb-language-articles { display: grid; gap: var(--space-3); max-width: 56rem; }
+/* A language's articles: the title, the status and the way to the translation (the article list's own columns
+   come from gridOf; this list has none to choose). */
+.kb-language-articles { --kb-grid: minmax(0, 1fr) 7.5rem 8rem; --kb-span: 3; }
 .kb-language-primary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
 .kb-language-list { display: grid; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
 .kb-language-row { display: grid; grid-template-columns: minmax(10rem, 1.4fr) minmax(10rem, 1.2fr) auto auto; align-items: center; gap: var(--space-3);
@@ -714,11 +795,11 @@ span.kb-article-open { opacity: 0.35; }
 /* ── Design pass (Paper "19 Help center", H1-a … H5-b). Values from the design's own nodes; tokens only. ──
    The page: 32 px top, 40 px sides, content at most 1020 px wide. Title and the page's actions on one row,
    the section tabs under them on a hairline, then the work area. */
-.kb-articles-page, .media-page, .kb-languages-page { gap: var(--space-6); padding: var(--space-8) 40px var(--space-6); }
+.kb-articles-page, .media-page, .kb-languages-page, .kb-settings-page { gap: var(--space-6); padding: var(--space-8) 40px var(--space-6); }
 /* The design's content width; one variable so a shared layout width can replace it in one place. */
 .kb-frame { --kb-content-max: 1020px; }
 /* Not the visually hidden live regions (.sr-only): a full width made them overflow the page on a phone. */
-:is(.kb-articles-page, .media-page, .kb-languages-page) > :not(.sr-only) { width: 100%; max-width: var(--kb-content-max); }
+:is(.kb-articles-page, .media-page, .kb-languages-page, .kb-settings-page) > :not(.sr-only) { width: 100%; max-width: var(--kb-content-max); }
 .kb-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title actions" "tabs tabs"; align-items: start; gap: var(--space-6) var(--space-4); }
 .kb-head .kb-page-title { grid-area: title; font: 500 26px/32px var(--font-display); letter-spacing: -0.015em; }
 .kb-head .kb-head-actions { grid-area: actions; margin-left: 0; }
@@ -735,7 +816,7 @@ span.kb-article-open { opacity: 0.35; }
 .kb-collections-head h2 { color: var(--text-3); font-size: var(--fs-label); font-weight: 600; line-height: 16px; }
 .kb-tree, .kb-tree ul { gap: var(--space-1); }
 .kb-tree ul { margin: var(--space-1) 0 0; padding-left: var(--space-4); border-left: 0; }
-.kb-tree-link { min-height: var(--control, 32px); border-radius: var(--radius); padding: 0 var(--space-2); color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; }
+.kb-tree-link { min-height: var(--control); border-radius: var(--radius); padding: 0 var(--space-2); color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; }
 .kb-tree-link:hover { background: var(--surface-2); }
 .kb-tree-link[aria-current="page"] { background: var(--surface-3); font-weight: 500; box-shadow: none; }
 .kb-tree-count { width: 24px; text-align: right; }
@@ -759,7 +840,7 @@ span.kb-article-open { opacity: 0.35; }
 .kb-frame .kb-search input:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-1); }
 .kb-frame .segmented { border: 0; background: var(--surface-2); gap: 0; }
 /* 32 px to click (rule: controls >= 32 px with a mouse); the design draws 28. */
-.kb-frame .segmented label { min-height: 32px; padding: 0 var(--space-3); }
+.kb-frame .segmented label { min-height: 28px; padding: 0 var(--space-3); }
 .kb-frame .segmented label:has(input:checked) { box-shadow: var(--shadow-1); }
 .kb-cols-head { min-height: 36px; border-bottom: 1px solid var(--line); background: var(--surface-1); padding: 0 0 0 var(--space-4); color: var(--text-3); font-weight: 600; line-height: 16px; }
 .kb-list-scroll { background: var(--surface-1); }
@@ -776,13 +857,13 @@ span.kb-article-open { opacity: 0.35; }
 .kb-article-status .kb-dot-status { color: var(--text-1); font-size: var(--fs-small); line-height: 20px; }
 .kb-article-status .kb-dot-status::before { display: none; }
 .kb-article-status .kb-dot-status[data-status="draft"] { color: var(--text-2); }
-.kb-article-status small { font-size: var(--fs-label); }
+.kb-article-status small { overflow: visible; font-size: var(--fs-label); text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 .kb-article-when { font-size: var(--fs-small); }
 .kb-article-open { color: var(--text-3); }
 .kb-article-open svg, .kb-order svg { width: 14px; height: 14px; }
+/* The tracks come from the columns the person chose (--kb-grid, set by gridOf in list-columns.tsx); a fixed
+   grid here would leave the rows and the head on different tracks. */
 @media (min-width: 44.01rem) {
-  .kb-cols-head, .kb-article-item { grid-template-columns: minmax(0, 1fr) 7.5rem 8rem 2.5rem; }
-  .kb-list[data-order="true"] :is(.kb-cols-head, .kb-article-item) { grid-template-columns: minmax(0, 1fr) 7.5rem 8rem 2.5rem 4.5rem; }
   .kb-article-row { padding: var(--space-2) 0 var(--space-2) var(--space-4); }
   /* One card for the column head and the rows: the head rounds the top, the scroller the bottom. */
   .kb-cols-head { border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-1); }
@@ -817,8 +898,10 @@ span.kb-article-open { opacity: 0.35; }
   .kb-editor-notes { padding: var(--space-3) var(--space-4) 0; }
 }
 .kb-tabs { gap: 0; border: 0; background: var(--surface-2); }
-.kb-tabs button { --control: 32px; min-height: 32px; font-size: var(--fs-small); font-weight: 500; }
+.kb-tabs button { --control: 28px; min-height: 28px; font-size: var(--fs-small); font-weight: 500; }
 .kb-tabs button[aria-selected="true"] { box-shadow: var(--shadow-1); }
+/* The editor type is a pair of pressed buttons that look like the tabs beside them. */
+.kb-editor-kind button[aria-pressed="true"] { background: var(--surface-1); color: var(--text-1); box-shadow: var(--shadow-1); }
 
 /* H1-c: version history. 600 px; each version a row on a hairline, its restore button at the right. */
 .kb-history { width: min(600px, 100%); }
@@ -907,9 +990,8 @@ span.kb-article-open { opacity: 0.35; }
 
 /* Phone and touch: the design pass above is sized for a mouse; fingers keep 44 px and the page its phone margins. */
 @media (max-width: 44rem) {
-  .kb-articles-page, .media-page, .kb-languages-page { gap: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-6); }
+  .kb-articles-page, .media-page, .kb-languages-page, .kb-settings-page { gap: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-6); }
   .kb-head { gap: var(--space-3); }
-  .kb-sections a { min-height: var(--touch); }
   .kb-frame .segmented label, .kb-tabs button { min-height: var(--touch); }
   .kb-list-tools .kb-search { flex: 1 1 100%; }
   .media-toolbar .media-search { flex: 1 1 100%; }
@@ -919,22 +1001,23 @@ span.kb-article-open { opacity: 0.35; }
 }
 
 /* The article list follows its own width, not the window's: beside the collections on a tablet it is far
-   narrower than the window says. Under 36rem the Updated column goes; under 28rem a row is the title with its
+   narrower than the window says. Under 36rem only the first chosen column stays; under 28rem a row is the title with its
    status beside it, like on a phone (the open and order buttons stay). */
 .kb-list { container: kb-list / inline-size; }
 /* A phone keeps its own rules (above); these are for a list beside the collections. */
 @media (min-width: 44.01rem) {
 @container kb-list (max-width: 36rem) {
-  .kb-cols-head > :nth-child(3), .kb-article-when { display: none; }
-  .kb-cols-head, .kb-article-item { grid-template-columns: minmax(0, 1fr) 7.5rem 2.5rem; }
-  .kb-list[data-order="true"] :is(.kb-cols-head, .kb-article-item) { grid-template-columns: minmax(0, 1fr) 7.5rem 2.5rem 4.5rem; }
-  .kb-article-row { grid-column: 1 / 3; }
+  .kb-cols-head > [data-extra], .kb-article-row > [data-extra] { display: none; }
+  .kb-cols-head, .kb-article-item { grid-template-columns: var(--kb-grid-narrow, minmax(0, 1fr) 7.5rem 2.5rem); }
+  .kb-list[data-order="true"] :is(.kb-cols-head, .kb-article-item) { grid-template-columns: var(--kb-grid-narrow, minmax(0, 1fr) 7.5rem 4.5rem); }
+  .kb-article-row { grid-column: 1 / span var(--kb-span-narrow, 2); }
 }
 @container kb-list (max-width: 28rem) {
   .kb-cols-head { display: none; }
   .kb-cols-head + .kb-list-scroll { margin-top: 0; border-radius: var(--radius-lg); }
+  .kb-article-cell { display: none; }
   .kb-article-item { grid-template-columns: minmax(0, 1fr) 2.5rem; }
-  .kb-list[data-order="true"] .kb-article-item { grid-template-columns: minmax(0, 1fr) 2.5rem 4.5rem; }
+  .kb-list[data-order="true"] .kb-article-item { grid-template-columns: minmax(0, 1fr) 4.5rem; }
   .kb-article-row { grid-column: 1; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); padding: var(--space-3) 0 var(--space-3) var(--space-4); }
   /* The status reads on one line under the title: "Published · public". */
   .kb-article-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
@@ -944,8 +1027,8 @@ span.kb-article-open { opacity: 0.35; }
 
 /* ── rv3 review: hit areas, a few contrasts and edges. ── */
 /* KB-02 … KB-04, KB-06: links and small controls are 32 px to click with a mouse, 44 px with a finger. */
-:is(.kb-language-counts .link-action, .kb-language-visible, .kb-back, .kb-crumbs a, .media-review, .media-select-all, .kb-history .link-button, .kb-translation-list li > a) { display: inline-flex; align-items: center; min-height: var(--control, 32px); }
-.media-tabs button { --control: 32px; min-height: 32px; }
+:is(.kb-language-counts .link-action, .kb-language-visible, .kb-back, .kb-crumbs a, .media-review, .media-select-all, .kb-history .link-button, .kb-translation-list li > a) { display: inline-flex; align-items: center; min-height: var(--control); }
+.media-tabs button { --control: 28px; min-height: 28px; }
 @media (pointer: coarse), (max-width: 44rem) {
   :is(.kb-language-counts .link-action, .kb-language-visible, .kb-back, .kb-crumbs a, .media-review, .media-select-all, .kb-history .link-button, .kb-translation-list li > a, .media-tabs button) { min-height: var(--touch); }
 }
@@ -974,4 +1057,98 @@ span.kb-article-open { opacity: 0.35; }
 @media (max-width: 44rem) {
   .kb-article-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
   .kb-article-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+}
+
+/* Unpublished changes of a published article: the bar over the editor and Compare with published. */
+.kb-draft-bar { display: grid; gap: var(--space-2); }
+.kb-draft-bar p { margin: 0; }
+.kb-diff { display: grid; margin: 0; padding: 0; list-style: none; font-family: var(--font-mono); font-size: var(--fs-small); }
+.kb-diff li { min-height: 1.5em; border-left: 3px solid transparent; padding: 0 var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.kb-diff li[data-change="removed"] { border-left-color: var(--danger); background: var(--danger-soft); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 60%, transparent); }
+.kb-diff li[data-change="added"] { border-left-color: var(--ok); background: var(--ok-soft); }
+.kb-diff-label { margin-right: var(--space-2); color: var(--text-2); font-family: var(--font-sans); font-weight: 600; text-decoration: none; }
+.kb-article-status .kb-changes-mark { color: var(--text-1); font-weight: 500; }
+.kb-outdated-mark { color: var(--warn); font-size: var(--fs-small); font-weight: 500; }
+.kb-conflicts-box[data-open] { border-color: var(--warn); }
+.kb-conflict-list { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; font-size: var(--fs-small); }
+.kb-conflict-list li { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.kb-conflict-list li[data-cleared] { color: var(--text-2); }
+.kb-conflict-reason { color: var(--text-2); }
+.kb-vote-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-small); }
+.kb-vote-list li { display: grid; gap: 2px; }
+/* Each list sits under its own line (replies under "Used in", requests under "Led to"), indented on a hairline. */
+.kb-stats-replies { display: grid; gap: var(--space-1); margin: 0; padding: 0 0 0 var(--space-3); border-left: 1px solid var(--line); list-style: none; font-size: var(--fs-small); }
+.kb-stats-replies li { display: grid; overflow-wrap: anywhere; }
+/* How a request came (Help chat, Email), on its own line under the conversation. */
+.kb-stats-replies .kb-stats-via { color: var(--text-3); font-size: var(--fs-label); line-height: 16px; }
+@media (max-width: 44rem), (pointer: coarse) {
+  .kb-stats-replies a { display: inline-flex; align-items: flex-end; min-height: var(--touch); }
+}
+.kb-vote-line { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
+.kb-vote-answer { font-weight: 600; color: var(--text-2); }
+.kb-vote-missing { color: var(--text-2); overflow-wrap: anywhere; }
+.kb-vote-history { display: grid; gap: 4px; }
+.kb-vote-history h4 { color: var(--text-3); font-size: var(--fs-label); font-weight: 600; }
+.kb-vote-history ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+
+/* Attachments: the files listed under an article's or translation's text. A file dragged over the strip outlines it. */
+.kb-attachments { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px dashed var(--line-control); border-radius: var(--radius); background: var(--surface-1); }
+.kb-attachments[data-dragging] { border-color: var(--accent); background: var(--accent-soft); }
+.kb-attachments-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.kb-attachments-head h2 { margin: 0; font-size: var(--fs-ui); }
+.kb-attachments-choose { cursor: pointer; }
+.kb-attachments-choose:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.kb-attachments p { margin: 0; }
+.kb-attachment-list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.kb-attachment-list li { display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-2); min-height: var(--touch); }
+.kb-attachment-list .media-file-glyph { height: 2rem; font-size: 0.625rem; }
+.kb-attachment-list .media-file-glyph svg { width: 20px; height: 20px; }
+.kb-attachment-text { display: grid; min-width: 0; }
+.kb-attachment-text a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-attachment-text small { color: var(--text-3); font-size: var(--fs-label); }
+
+/* Bulk selection: a tick box at the start of each row, outside the row link, and the bar of actions above the list. */
+.kb-article-item { position: relative; }
+.kb-article-select { position: absolute; left: var(--space-4); top: 50%; translate: 0 -50%; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.kb-list[data-select="true"] :is(.kb-article-row, .kb-cols-head) { padding-left: calc(var(--space-4) + 16px + var(--space-3)); }
+.kb-article-item[data-selected="true"] { background: var(--surface-2); }
+.kb-bulk-bar { flex-wrap: wrap; row-gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); background: var(--surface-1); }
+.kb-bulk-bar .bulk-actions { margin-left: auto; }
+.kb-bulk-new-tag { display: flex; gap: var(--space-2); padding: var(--space-2); border-top: 1px solid var(--line); }
+.kb-bulk-new-tag input { flex: 1; min-width: 0; }
+
+/* Shown on: one checkbox per help center, under its legend. */
+.kb-shown-on { display: grid; gap: 0; margin: 0; border: 0; padding: 0; min-width: 0; }
+.kb-shown-on legend { padding: 0; margin-bottom: var(--space-1); }
+
+/* The knowledge base tabs are one row that scrolls sideways inside the page whenever it is wider than its place, at
+   every width: eight tabs, a five-digit article count and the Reviews badge come within ~40 px of the room at 768,
+   and a classic scrollbar or a zoom leaves less. Where the row fits nothing changes on screen. The line under the
+   tabs is an inset shadow, so the current tab's underline covers it inside the scroll box; scroll-padding-inline
+   stops scrollIntoView and focus scrolling a tab clear of the 24 px fade. Last in the file: same weight as .kb-head
+   .kb-sections above. */
+.kb-head .kb-sections {
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  border-bottom: 0; box-shadow: inset 0 -1px var(--line);
+  scroll-padding-inline: var(--space-6);
+}
+.kb-head .kb-sections::-webkit-scrollbar { display: none; }
+.kb-head .kb-sections a { position: relative; flex-shrink: 0; margin-bottom: 0; }
+/* The badge's sr-only words are absolute: pinned inside the positioned tab, they add no width to the row (no
+   false fade) nor to the page (no 1 px sideways scroll). */
+.kb-head .kb-sections .sr-only { left: 0; top: 0; }
+/* overflow-y: hidden would cut the 2 px ring and its gap: inside the scroll box the ring is inset, as in lists. */
+.kb-head .kb-sections a:focus-visible { outline-offset: -2px; }
+/* The edge that hides tabs fades (useScrollEdges sets data-more-start / data-more-end), with the masks and width
+   of .seg-tabs.fade-* (components.css); the line under the tabs fades with them: the row goes on. */
+.kb-head .kb-sections[data-more-end] { mask-image: linear-gradient(to right, #000 calc(100% - var(--space-6)), transparent); }
+.kb-head .kb-sections[data-more-start] { mask-image: linear-gradient(to right, transparent, #000 var(--space-6)); }
+.kb-head .kb-sections[data-more-start][data-more-end] { mask-image: linear-gradient(to right, transparent, #000 var(--space-6), #000 calc(100% - var(--space-6)), transparent); }
+/* Not decided yet (kb-ui.tsx): Reviews and every tab after it keep their place unseen (and inert); the row neither
+   scrolls nor fades until then, so it never fades over empty space. */
+.kb-head .kb-sections[data-pending] { overflow-x: hidden; }
+.kb-head .kb-sections a[data-pending] { visibility: hidden; }
+/* On a phone every tab is a 44 px target, a short one (Gaps, Media) in width too. */
+@media (max-width: 44rem) {
+  .kb-head .kb-sections a { min-width: var(--touch); min-height: var(--touch); justify-content: center; }
 }
