@@ -1,0 +1,57 @@
+/* #124 live chat in the app: the list mark, the line under a conversation's title, the hand-off summary card and the
+   chat bubbles. Tokens only; part of the presence-view chunk, never the first CSS (docs/internals/design.md). */
+
+/* The list mark: words and an icon, never a fill, never the orange. */
+.live-mark { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-right: var(--space-1); vertical-align: -2px; color: var(--text-2); font-size: var(--fs-label); font-weight: 500; line-height: 16px; white-space: nowrap; }
+.live-mark svg { width: 12px; height: 12px; flex: none; }
+.live-mark[data-state="waiting"] { color: var(--text-1); font-weight: 600; }
+
+/* The line under the title. */
+.live-line { display: flex; align-items: flex-start; gap: var(--space-2); margin: var(--space-2) 0 0; color: var(--text-2); font-size: var(--fs-small); line-height: 18px; overflow-wrap: anywhere; }
+.live-line svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
+.live-line[data-urgent] { color: var(--text-1); font-weight: 600; }
+.live-dots { display: inline-flex; gap: 2px; align-items: center; height: 18px; flex: none; }
+.live-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+
+/* The hand-off summary: a private-note card above the customer's words. */
+.handoff-summary dl { display: grid; gap: var(--space-1); margin: 0; }
+.handoff-summary dt { color: var(--text-3); font-size: var(--fs-label); font-weight: 500; margin-top: var(--space-2); }
+.handoff-summary dt:first-child { margin-top: 0; }
+.handoff-summary dd { margin: 0; overflow-wrap: anywhere; }
+.handoff-summary dd ul { margin: 0; padding-left: var(--space-4); }
+.handoff-summary .asked { margin: var(--space-2) 0 0; color: var(--text-3); font-size: var(--fs-small); }
+.handoff-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-2); }
+.handoff-foot .message-event-row, .handoff-one .message-event-row { width: auto; }
+.handoff-turns { max-height: 24rem; overflow-y: auto; margin: var(--space-2) 0 0; padding: var(--space-2) 0 0; list-style: none; border-top: 1px solid var(--line); display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
+.handoff-turns b { display: block; font-weight: 600; font-size: var(--fs-small); }
+.handoff-turns .handoff-since { color: var(--text-3); font-size: var(--fs-label); }
+.handoff-one .handoff-turns { padding-inline: var(--space-2); }
+
+/* Chat bubbles: the customer left on the card ring, the team right on --accent-soft; grouped by sender within a minute. */
+.chat-group { display: grid; justify-items: start; gap: 2px; min-width: 0; }
+.chat-group[data-side="team"] { justify-items: end; }
+.chat-group-meta { display: flex; align-items: center; gap: var(--space-2); margin-bottom: 2px; color: var(--text-3); font-size: var(--fs-label); min-width: 0; }
+.chat-group-meta strong { color: var(--text-1); font-size: var(--fs-small); font-weight: 600; overflow-wrap: anywhere; }
+.chat-line { display: flex; align-items: flex-start; gap: var(--space-1); max-width: min(75%, 34rem); min-width: 0; }
+.chat-group[data-side="team"] .chat-line { flex-direction: row-reverse; }
+.chat-bubble { min-width: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-sm);
+  background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--line); line-height: 20px; overflow-wrap: anywhere; }
+.chat-bubble > :first-child { margin-top: 0; }
+.chat-bubble > :last-child { margin-bottom: 0; }
+.chat-group[data-side="team"] .chat-bubble { border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg); background: var(--accent-soft); box-shadow: none; }
+.chat-group .message-envelope { margin-top: 2px; }
+/* A bubble's menu shows on hover or focus; a finger always sees it. */
+.chat-line > :not(.chat-bubble) { opacity: 0; }
+.chat-line:hover > :not(.chat-bubble), .chat-line:focus-within > :not(.chat-bubble) { opacity: 1; }
+@media (max-width: 44rem) { .chat-line { max-width: 85%; } }
+
+/* Touch: links in the summary card get 44 px; on a phone the card's foot stacks, one 44 px target per line; Retry under
+   a delivery is at least 44 wide. */
+@media (pointer: coarse), (max-width: 44rem) {
+  .chat-line > :not(.chat-bubble) { opacity: 1; }
+  .handoff-summary a { display: inline-block; padding-block: 12px; margin-block: -12px; }
+  .handoff-foot { flex-direction: column; align-items: flex-start; gap: 0; }
+  .handoff-foot > * { display: inline-flex; align-items: center; min-height: var(--touch); padding-block: 0; margin-block: 0; }
+  .handoff-summary dd li + li { margin-top: var(--space-3); }
+  .message-envelope .link-action { min-width: var(--touch); text-align: center; }
+}

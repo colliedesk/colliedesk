@@ -12,8 +12,8 @@ import { DataRoute } from './data-route';
 // Settings is one page per sidebar item (#528). Each page here is drawn with what the server answers, and
 // holds the sections that were on the one long Settings page before.
 const api = vi.hoisted(() => ({
-  me: vi.fn(), sessions: vi.fn(), invites: vi.fn(), emailChannel: vi.fn(), agents: vi.fn(), updateAgent: vi.fn(),
-  createInvite: vi.fn(), revokeInvite: vi.fn(), revokeSession: vi.fn(), updateWorkspaceTimezone: vi.fn(), updateWorkspaceName: vi.fn(), updateAgentTimezone: vi.fn(),
+  me: vi.fn(), sessions: vi.fn(), emailChannel: vi.fn(), agents: vi.fn(), updateAgent: vi.fn(),
+  revokeSession: vi.fn(), updateWorkspaceTimezone: vi.fn(), updateWorkspaceName: vi.fn(), updateAgentTimezone: vi.fn(),
   saveEmailChannel: vi.fn(), saveEmailSenderName: vi.fn(), updateWorkspaceSlug: vi.fn(), rotateEmailSecret: vi.fn(), verifyEmailDomain: vi.fn(), disconnectEmailChannel: vi.fn(),
   exportWorkspace: vi.fn(), config: vi.fn(), webForm: vi.fn(), saveWebForm: vi.fn(),
   setSetupGuideHidden: vi.fn(), savedReplies: vi.fn(), createSavedReply: vi.fn(), updateSavedReply: vi.fn(), deleteSavedReply: vi.fn(),
@@ -24,19 +24,22 @@ const errors = vi.hoisted(() => {
   return { PlanLimitError: class extends Error {}, InvalidRequestError, ConflictError: class extends InvalidRequestError {}, UnauthorizedError: class extends Error {}, ChangedElsewhereError: class extends InvalidRequestError {} };
 });
 vi.mock('../../api/client', () => ({ api, ...errors }));
+const invitesApi = vi.hoisted(() => ({ list: vi.fn(), bulk: vi.fn(), create: vi.fn(), resend: vi.fn(), revoke: vi.fn(), opened: vi.fn() }));
+vi.mock('../../api/invites', () => ({ invitesApi }));
+const inviteList = (items: unknown[] = []) => ({ items, can_email: true, seats_left: null });
 const numberSeries = vi.hoisted(() => ({ list: vi.fn(), set: vi.fn() }));
 vi.mock('../../api/number-series', async (actual) => ({ ...(await actual<typeof import('../../api/number-series')>()), numberSeriesApi: numberSeries }));
 const imports = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock('../../api/imports', async (actual) => ({ ...(await actual<typeof import('../../api/imports')>()), importsApi: imports }));
 
 const me = (role: 'admin' | 'agent') => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null }, permissions: permissionsOf(role),
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null, public_name: null }, permissions: permissionsOf(role),
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta-desk', name: 'Beta Desk', timezone: 'UTC' },
   timezone: 'UTC', plan: null,
 });
 
 const teammate = (id: string, email: string, overrides = {}) => ({
-  id, email, display_name: '', roles: rolesOf('agent'), manageable: true, timezone_override: null, deactivated_at: null, last_active_at: null, open_conversations: 0, ...overrides,
+  id, email, display_name: '', roles: rolesOf('agent'), manageable: true, timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0, ...overrides,
 });
 const SAM = '11111111-1111-4111-8111-111111111111';
 const ANN = '33333333-3333-4333-8333-333333333333';
@@ -52,7 +55,7 @@ function show(role: 'admin' | 'agent', sessions: unknown[] = [], Page: Page = Ac
   api.sessions.mockResolvedValue({ items: sessions });
   api.roles.mockResolvedValue({ items: builtInRoles });
   api.savedReplies.mockResolvedValue({ items: [] });
-  api.invites.mockResolvedValue({ items: [] });
+  invitesApi.list.mockResolvedValue(inviteList());
   imports.list.mockResolvedValue({ items: [] });
   numberSeries.list.mockResolvedValue({ items: [{ series: 'default', format: '#{n}', next: 32, start: 1, start_year: null, updated_at: '2026-10-31T00:00:00Z' }] });
   render(<QueryClientProvider client={client}><Page /></QueryClientProvider>);
@@ -115,7 +118,8 @@ test('a narrow role sees only what it may read, and Settings asks for nothing el
   draw(AccountRoute);
   await screen.findByRole('heading', { name: 'Sessions' });
   await new Promise((resolve) => { setTimeout(resolve, 50); });
-  for (const name of ['agents', 'invites', 'savedReplies', 'roles'] as const) expect(api[name], name).not.toHaveBeenCalled();
+  for (const name of ['agents', 'savedReplies', 'roles'] as const) expect(api[name], name).not.toHaveBeenCalled();
+  expect(invitesApi.list).not.toHaveBeenCalled();
   for (const name of ['Team', 'Invites', 'Saved replies', 'Help center']) expect(screen.queryByRole('heading', { name, level: 2 }), name).not.toBeInTheDocument();
   const nav = screen.getByRole('navigation', { name: 'Settings sections' });
   for (const name of ['Members', 'Saved replies', 'Channels', 'AI & agents', 'Data']) expect(within(nav).queryByRole('link', { name }), name).not.toBeInTheDocument();
@@ -222,15 +226,15 @@ test('each tab of Members opens its own section: invites, the reserved groups, a
 test('a typed invite email and the picked roles stay while another tab of Members is open', async () => {
   const Tabbed = () => { const [tab, setTab] = useState<MembersTab>('invites'); return <MembersRoute tab={tab} onTab={setTab} />; };
   show('admin', [], () => <Tabbed />);
-  fireEvent.change(await screen.findByRole('textbox', { name: 'Invite email' }), { target: { value: 'half-typed@example.com' } });
-  fireEvent.click(await screen.findByRole('button', { name: 'Roles: Agent' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Email addresses' }), { target: { value: 'half-typed@example.com' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Roles Agent' }));
   fireEvent.click(within(document.getElementById('invite-roles')!).getByRole('checkbox', { name: /Admin/ }));
-  expect(screen.getByRole('button', { name: /^Roles: .*Admin/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Roles .*Admin/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: /^People/ }));
-  expect(screen.queryByRole('textbox', { name: 'Invite email' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('textbox', { name: 'Email addresses' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('tab', { name: /^Invites/ }));
-  expect(await screen.findByRole('textbox', { name: 'Invite email' })).toHaveValue('half-typed@example.com');
-  expect(screen.getByRole('button', { name: /^Roles: .*Admin/ })).toBeInTheDocument();
+  expect(await screen.findByRole('textbox', { name: 'Email addresses' })).toHaveValue('half-typed@example.com');
+  expect(screen.getByRole('button', { name: /^Roles .*Admin/ })).toBeInTheDocument();
 });
 
 // The note says which roles exist, so it waits for the roles instead of saying one thing and then another.
@@ -244,11 +248,13 @@ test('the note under People is not drawn until the roles are known', async () =>
 });
 
 test('choosing a tab of Members tells the address, and the Invites tab counts the pending invites', async () => {
-  api.invites.mockResolvedValue({ items: [] });
   const choose = vi.fn();
   show('admin', [], members('people', choose));
-  api.invites.mockResolvedValue({ items: [{ id: 'i1', email: 'kim@example.com', roles: rolesOf('agent'), created_by_email: 'sam@example.com', created_at: '2026-10-28T07:00:00Z', expires_at: '2099-01-01T00:00:00Z', used_at: null, revoked_at: null }] });
-  fireEvent.click(await screen.findByRole('tab', { name: /^Advanced/ }));
+  invitesApi.list.mockResolvedValue(inviteList([pendingKim, { ...pendingKim, id: '55555555-5555-4555-8555-555555555555', state: 'joined', used_at: '2026-10-28T08:00:00Z' }]));
+  cleanup();
+  draw(members('people', choose));
+  expect(await screen.findByRole('tab', { name: 'Invites 1' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: /^Advanced/ }));
   expect(choose).toHaveBeenCalledWith('advanced', 'click');
 });
 
@@ -269,29 +275,30 @@ test('an agent sees the team but no controls', async () => {
   expect(within(team).queryAllByRole('button').filter((button) => !button.classList.contains('help-tip-button'))).toEqual([]);
 });
 
-test('a burst of Create invite presses sends one invite under one key, and the button waits for it', async () => {
+test('a burst of Send presses sends one batch under one key, and the button says it is sending', async () => {
   show('admin', [], members('invites'));
   let answer!: (value: unknown) => void;
-  api.createInvite.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
-  fireEvent.change(await screen.findByRole('textbox', { name: 'Invite email' }), { target: { value: 'new@example.com' } });
-  await screen.findByRole('button', { name: 'Roles: Agent' });
-  const create = screen.getByRole('button', { name: 'Create invite' });
-  fireEvent.click(create); fireEvent.click(create); fireEvent.click(create);
-  await waitFor(() => expect(api.createInvite).toHaveBeenCalled());
+  invitesApi.bulk.mockReset();
+  invitesApi.bulk.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Email addresses' }), { target: { value: 'new@example.com' } });
+  await screen.findByRole('button', { name: 'Roles Agent' });
+  const send = screen.getByRole('button', { name: 'Send 1 invite' });
+  fireEvent.click(send); fireEvent.click(send); fireEvent.click(send);
+  await waitFor(() => expect(invitesApi.bulk).toHaveBeenCalled());
   await new Promise((resolve) => { setTimeout(resolve, 20); });
-  expect(api.createInvite).toHaveBeenCalledTimes(1);
-  expect(api.createInvite).toHaveBeenCalledWith('new@example.com', [agentRoleRef.id], expect.stringMatching(/^[\x21-\x7e]{1,200}$/));
-  await waitFor(() => expect(create).toBeDisabled());
-  answer({ invite: { id: 'i1', email: 'new@example.com', roles: rolesOf('agent'), created_by_email: 'sam@example.com', created_at: '2026-10-28T07:00:00Z', expires_at: '2026-11-04T07:00:00Z', used_at: null, revoked_at: null }, url: 'https://desk.example.com/invite#t' });
-  await waitFor(() => expect(create).toBeEnabled());
+  expect(invitesApi.bulk).toHaveBeenCalledTimes(1);
+  expect(invitesApi.bulk).toHaveBeenCalledWith({ emails: ['new@example.com'], role_ids: [agentRoleRef.id], delivery: 'email' }, expect.stringMatching(/^[\x21-\x7e]{1,200}$/));
+  expect(screen.getByRole('button', { name: 'Sending…' })).toHaveAttribute('aria-disabled', 'true');
+  answer({ delivery: 'email', items: [], seats_left: null });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Send invites' })).not.toHaveAttribute('aria-disabled'));
 });
 
 // Esc closes the role picker wherever the focus is in the invite form: on the Roles button that opened it as well as inside it.
-test('Esc with focus on the Roles button closes the picker and keeps the typed email', async () => {
+test('Esc with focus on the Roles button closes the picker and keeps the typed addresses', async () => {
   show('admin', [], members('invites'));
-  const email = await screen.findByRole('textbox', { name: 'Invite email' });
+  const email = await screen.findByRole('textbox', { name: 'Email addresses' });
   fireEvent.change(email, { target: { value: 'half-typed@example.com' } });
-  const roles = await screen.findByRole('button', { name: 'Roles: Agent' });
+  const roles = await screen.findByRole('button', { name: 'Roles Agent' });
   fireEvent.click(roles);
   expect(roles).toHaveAttribute('aria-expanded', 'true');
   roles.focus();
@@ -303,7 +310,7 @@ test('Esc with focus on the Roles button closes the picker and keeps the typed e
 
 test('Esc inside the open role picker closes it and puts the focus back on the Roles button', async () => {
   show('admin', [], members('invites'));
-  const roles = await screen.findByRole('button', { name: 'Roles: Agent' });
+  const roles = await screen.findByRole('button', { name: 'Roles Agent' });
   fireEvent.click(roles);
   const box = within(document.getElementById('invite-roles')!).getAllByRole('checkbox')[0];
   box.focus();
@@ -313,11 +320,12 @@ test('Esc inside the open role picker closes it and puts the focus back on the R
 });
 
 // Revoking an invite is its own permission (team:revoke), apart from creating one.
+const pendingKim = { id: '44444444-4444-4444-8444-444444444444', email: 'kim@example.com', roles: rolesOf('agent'), created_by_email: 'sam@example.com',
+  created_at: '2026-10-28T07:00:00Z', expires_at: '2099-01-01T00:00:00Z', used_at: null, revoked_at: null, state: 'sent', sent_at: '2026-10-28T07:00:00Z', opened_at: null, send_error: null };
+
 test('Members offers Revoke on a pending invite only to a person who may revoke invites', async () => {
-  const pending = { id: '44444444-4444-4444-8444-444444444444', email: 'kim@example.com', roles: rolesOf('agent'), created_by_email: 'sam@example.com',
-    created_at: '2026-10-28T07:00:00Z', expires_at: '2099-01-01T00:00:00Z', used_at: null, revoked_at: null };
   show('admin', [], members('invites'));
-  api.invites.mockResolvedValue({ items: [pending] });
+  invitesApi.list.mockResolvedValue(inviteList([pendingKim]));
   cleanup();
   draw(members('invites'));
   const invites = await screen.findByRole('region', { name: 'Invites' });
@@ -329,75 +337,9 @@ test('Members offers Revoke on a pending invite only to a person who may revoke 
   draw(members('invites'));
   const without = await screen.findByRole('region', { name: 'Invites' });
   await within(without).findByText('kim@example.com');
-  expect(within(without).getByRole('button', { name: 'Create invite' })).toBeInTheDocument();
+  expect(within(without).getByRole('button', { name: 'Send invites' })).toBeInTheDocument();
   fireEvent.click(within(without).getByRole('button', { name: 'Actions for kim@example.com' }));
   expect(screen.queryByRole('menuitem', { name: 'Revoke' })).not.toBeInTheDocument();
-});
-
-// The server does not email an invite: its link is shown once. A new link is a new invite for the same address and roles.
-// The old pending link is revoked after it when the person may revoke; the page says exactly what is true when it is not.
-const pendingKim = { id: '44444444-4444-4444-8444-444444444444', email: 'kim@example.com', roles: rolesOf('agent'), created_by_email: 'sam@example.com',
-  created_at: '2026-10-28T07:00:00Z', expires_at: '2099-01-01T00:00:00Z', used_at: null, revoked_at: null };
-const freshLink = { invite: { ...pendingKim, id: '55555555-5555-4555-8555-555555555555' }, url: 'https://desk.example.com/invite#fresh' };
-
-async function openNewLink(invite: object, change: { revoke?: 'ok' | 'refused'; without?: string } = {}) {
-  show('admin', [], members('invites'));
-  api.invites.mockResolvedValue({ items: [invite] });
-  api.createInvite.mockResolvedValue(freshLink);
-  api.revokeInvite.mockReset();
-  if (change.revoke === 'refused') api.revokeInvite.mockRejectedValue(new Error('refused')); else api.revokeInvite.mockResolvedValue(undefined);
-  if (change.without) api.me.mockResolvedValue({ ...me('admin'), permissions: permissionsOf('admin').filter((name) => name !== change.without) });
-  cleanup();
-  draw(members('invites'));
-  const invites = await screen.findByRole('region', { name: 'Invites' });
-  await within(invites).findByText('kim@example.com');
-  fireEvent.click(within(invites).getByRole('button', { name: 'Actions for kim@example.com' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'New invite link' }));
-  return invites;
-}
-
-test('New invite link makes an invite for the same address and roles, shows its link once, focuses it and revokes the old one', async () => {
-  const invites = await openNewLink(pendingKim);
-  await waitFor(() => expect(api.createInvite).toHaveBeenCalledWith('kim@example.com', [agentRoleRef.id], expect.stringMatching(/^[\x21-\x7e]{1,200}$/)));
-  const link = await within(invites).findByRole('textbox', { name: 'One-time invite link' });
-  expect(link).toHaveValue('https://desk.example.com/invite#fresh');
-  await waitFor(() => expect(link).toHaveFocus());
-  await waitFor(() => expect(api.revokeInvite).toHaveBeenCalled());
-  expect(api.revokeInvite.mock.calls[0][0]).toBe(pendingKim.id);
-  expect(await within(invites).findByText('New invite link made for kim@example.com.')).toHaveAttribute('role', 'status');
-});
-
-test('when the old invite cannot be revoked after the new link was made, the page says the old link still works', async () => {
-  const invites = await openNewLink(pendingKim, { revoke: 'refused' });
-  expect(await within(invites).findByRole('alert')).toHaveTextContent('New link made. The old link still works: revoke it.');
-  expect(within(invites).getByRole('textbox', { name: 'One-time invite link' })).toHaveValue('https://desk.example.com/invite#fresh');
-  expect(screen.queryByText('The settings action failed. Try again.')).toBeNull();
-  // The old invite is still listed, and can still be revoked from its menu.
-  expect(within(invites).getAllByText('kim@example.com').length).toBeGreaterThanOrEqual(1);
-});
-
-test('a person who may invite but not revoke is told the earlier link still works', async () => {
-  const invites = await openNewLink(pendingKim, { without: 'team:revoke' });
-  await within(invites).findByRole('textbox', { name: 'One-time invite link' });
-  expect(within(invites).getByText('New link made. The earlier link still works until it expires, or until someone who may revoke invites revokes it.')).toHaveAttribute('role', 'status');
-  expect(api.revokeInvite).not.toHaveBeenCalled();
-});
-
-// A pending invite already holds its address's seat, so only an expired one can meet a full plan.
-test('a new link for an expired invite that the plan has no seat for is refused with the server\'s words, and nothing is revoked', async () => {
-  const expired = { ...pendingKim, expires_at: '2026-10-29T07:00:00Z' };
-  show('admin', [], members('invites'));
-  api.invites.mockResolvedValue({ items: [expired] });
-  api.revokeInvite.mockReset();
-  api.createInvite.mockRejectedValue(new errors.PlanLimitError('Your plan has no seat left.'));
-  cleanup();
-  draw(members('invites'));
-  const invites = await screen.findByRole('region', { name: 'Invites' });
-  await within(invites).findByText('kim@example.com');
-  fireEvent.click(within(invites).getByRole('button', { name: 'Actions for kim@example.com' }));
-  fireEvent.click(screen.getByRole('menuitem', { name: 'New invite link' }));
-  expect(await within(invites).findByRole('alert')).toHaveTextContent('Your plan has no seat left.');
-  expect(api.revokeInvite).not.toHaveBeenCalled();
 });
 
 // Saved replies: shared by the whole team.

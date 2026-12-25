@@ -74,3 +74,27 @@ func TestAttributionPropertiesNameOnlyTheValuesGiven(t *testing.T) {
 		t.Fatalf("properties=%v, want utm_source, utm_content and fbclid only", got)
 	}
 }
+
+func TestParseAttributionKeepsTheLandingPathOnlyWhenItIsAPath(t *testing.T) {
+	now := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	longest := "/" + strings.Repeat("a", 200)
+	// "//x.y" matches and is kept: the value is only ever a path string to count, never opened as a URL.
+	for _, path := range []string{"/vs/zendesk", "/", "/migrate/freshdesk-to-colliedesk", "/docs/x.y_z-1", "//x.y", longest} {
+		if got := ParseAttribution(map[string]string{"landing_path": path}, now); got != (Attribution{LandingPath: path}) {
+			t.Errorf("landing_path %q gave %+v, want it kept", path, got)
+		}
+	}
+	dropped := []string{"", "/VS/Zendesk", "vs/zendesk", "/vs/zendesk?q=1", "/vs/zendesk#top", "/a b", "/a%20b", "https://x.com/vs", "/tikt\u00f6k", longest + "a"}
+	for _, path := range dropped {
+		if got := ParseAttribution(map[string]string{"landing_path": path}, now); got != (Attribution{}) {
+			t.Errorf("landing_path %q gave %+v, want it dropped", path, got)
+		}
+	}
+}
+
+func TestAttributionPropertiesNameTheLandingPath(t *testing.T) {
+	got := Attribution{LandingPath: "/vs/zendesk"}.Properties()
+	if len(got) != 1 || got["landing_path"] != "/vs/zendesk" {
+		t.Fatalf("properties=%v, want landing_path=/vs/zendesk only", got)
+	}
+}

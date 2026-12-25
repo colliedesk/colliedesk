@@ -11,7 +11,7 @@ import { ForwardStep, RepliesStep, useRefetchOnActivity } from './setup-steps';
 import { setupMessages as m } from './setup-messages';
 import { markSetupReturn } from '../setup-return';
 import { mailboxReturn } from '../../features/settings/gmail-return';
-import { addressSaved, clockTime, nextStep, readMemory, repliesThrough, stepStates, steps, testReplied, writeMemory } from './setup-state';
+import { addressSaved, clockTime, forwardingSetAside, nextStep, readMemory, repliesThrough, stepStates, steps, testReplied, writeMemory } from './setup-state';
 import type { SetupMemory, StepID, StepState } from './setup-state';
 import { settingsMessages } from '../../features/settings/settings-messages';
 import { HelpTip } from '../../ui/help-tip';
@@ -20,7 +20,7 @@ import './email-setup.css';
 // EmailSetup connects a support address in four steps on one page: the address, forwarding its mail here,
 // how replies leave, and a test message. Each step's state is read from the server; a step opens again
 // after it is done, and leaving the page loses nothing.
-export function EmailSetup({ channel, named = false, step, canManage, timezone, navigate, create, returnTo }: SetupProps) {
+export function EmailSetup({ channel, named = false, step, canManage, timezone, navigate, create, returnTo, onSetAside }: SetupProps) {
   const client = useQueryClient();
   const id = channel?.id;
   const settings = useQuery({ queryKey: ['email-channel', id], queryFn: () => channelsApi.email(id!), enabled: Boolean(id) });
@@ -43,9 +43,15 @@ export function EmailSetup({ channel, named = false, step, canManage, timezone, 
   // A link may name the step to open (the inbox's Move your mail opens forwarding), done or not; coming back
   // from a provider's sign-in opens the replies step first.
   const linked = steps.find((item) => item === step);
+  // A test message sent before any forwarding marks step 2 done, yet no customer mail comes through the mailbox:
+  // forwarding is what is left first, unless the person skipped it.
+  const customerMailMissing = data?.mail_through_mailbox === false;
+  const left = customerMailMissing && conversation && !memory.skipped?.includes('forward') ? 'forward' : nextStep(states) ?? null;
   useEffect(() => {
-    if (ready && chosen === undefined) setChosen(id ? (returned ? 'replies' : linked ?? nextStep(states) ?? null) : 'address');
-  }, [ready, chosen, id, linked, states, returned]);
+    if (ready && chosen === undefined) setChosen(id ? (returned ? 'replies' : linked ?? left) : 'address');
+  }, [ready, chosen, id, linked, left, returned]);
+  const aside = forwardingSetAside(channel, data, memory);
+  useEffect(() => { onSetAside?.(aside); }, [onSetAside, aside]);
   const open = chosen === undefined ? (id ? undefined : 'address') : chosen;
   const advance = (from: StepID) => setChosen(nextStep(states, from) ?? steps.slice(steps.indexOf(from) + 1).find((step) => states[step] !== 'done') ?? null);
   const skip = (step: StepID) => {
@@ -53,21 +59,23 @@ export function EmailSetup({ channel, named = false, step, canManage, timezone, 
     advance(step);
   };
   // Also after a test message marked step 2 done: it updates once customer mail comes through the mailbox.
-  useRefetchOnActivity(id ?? '', Boolean(id) && open === 'forward' && (states.forward !== 'done' || data?.mail_through_mailbox === false));
+  useRefetchOnActivity(id ?? '', Boolean(id) && open === 'forward' && (states.forward !== 'done' || customerMailMissing));
   const refresh = () => Promise.all(['email-channel', 'channel', 'channels'].map((key) => client.invalidateQueries({ queryKey: key === 'channel' ? [key, id] : [key] })));
   const address = data?.channel?.support_address;
-  const finished = steps.every((step) => states[step] === 'done');
+  const finished = !customerMailMissing && steps.every((step) => states[step] === 'done');
+  const testMessage = (secondary: boolean) => id && <TestMessage channelID={id} ready={addressSaved(data)} forwarding={states.forward === 'done'} secondary={secondary} navigate={navigate}
+    onSent={(sent) => remember({ testConversation: sent })} />;
   const body: Record<StepID, () => ReactNode> = {
     address: () => <AddressForm canManage={canManage} named={named} initial={addressSaved(data) ? address : ''}
       save={({ name, address: value }) => (id ? channelsApi.update(id, { config: { support_address: value } }).then(refresh)
         : create({ ...(name ? { name } : {}), config: { support_address: value } }))}
       onSaved={() => { if (id) setChosen('forward'); }} />,
     forward: () => channel && data && <ForwardStep channel={channel} settings={data} canManage={canManage} timezone={timezone} provider={memory.provider}
-      onProvider={(provider) => remember({ provider })} onContinue={() => advance('forward')} onSkip={() => skip('forward')} />,
+      onProvider={(provider) => remember({ provider })} onContinue={() => advance('forward')} onSkip={() => skip('forward')} tryIt={testMessage(true)} />,
     replies: () => id && data && <RepliesStep channelID={id} settings={data} canManage={canManage} timezone={timezone} provider={memory.provider ?? (data.hosted_address ? 'gmail' : 'other')} done={states.replies === 'done'}
       returned={returned} onContinue={() => advance('replies')} onSkip={() => skip('replies')} beforeLeave={() => markSetupReturn(id, returnTo)} />,
     test: () => id && data && <div className="setup-body">
-      <TestMessage channelID={id} ready={addressSaved(data)} forwarding={states.forward === 'done'} navigate={navigate} onSent={(sent) => remember({ testConversation: sent })} />
+      {testMessage(false)}
       {conversation && (states.test === 'done'
         ? <p className="setup-live setup-live-ok">{m.testDelivered}</p>
         : <p className="muted-copy">{m.testWaiting} <a href={`/conversations/${encodeURIComponent(conversation)}`}>{m.testOpen}</a> <HelpTip label={m.test} text={m.testWaitingWhy} /></p>)}

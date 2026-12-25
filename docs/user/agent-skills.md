@@ -5,7 +5,8 @@ never do, and link the pages of these docs that explain the feature. Colliedesk 
 the open [Agent Skills](https://agentskills.io) format, so Claude Code, Codex, Cursor, VS Code and Claude
 load the same files. They work through the Colliedesk MCP server: connect your host first
 ([Claude Code](connect-claude-code.md), [Codex](connect-codex.md), [Cursor](connect-cursor.md),
-[VS Code](connect-vscode.md), [Claude Desktop](connect-claude-desktop.md)).
+[VS Code](connect-vscode.md), [Claude Desktop](connect-claude-desktop.md)). To try an agent without touching real customers, connect it to
+the [sandbox](sandbox.md) with a token made there.
 
 | Skill | What it is for |
 |---|---|

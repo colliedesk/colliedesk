@@ -15,22 +15,21 @@ import { keepContentScroll } from './lib/content-scroll';
 import { PermissionsContext } from './lib/permissions-context';
 import type { TokenPermission } from './api/schemas';
 import { useIntakeSummary } from './features/review/use-intake-summary';
-import { RedeemRoute } from './features/auth/redeem-route';
-import { HandoffSignIn } from './features/auth/handoff-sign-in';
 import { clearCheckoutIntent, readCheckoutIntent, rememberCheckoutIntent, signInCheckoutIntent } from './features/settings/checkout-intent';
 import { parsePlanIntent, signInPlanIntent } from './features/settings/plan-intent';
 import { rememberSignupAttribution } from './lib/signup-attribution';
 import type { PlanIntent } from './features/settings/plan-intent';
-import { NavItemContent, SettingsNavLinkContext } from './features/settings/settings-nav';
+import { NavItemContent, SettingsNavLinkContext } from './features/settings/settings-nav-link';
 import { aiViews, conversationFieldsTitle, membersTabOf, movedAddress, settingsAddress } from './features/settings/settings-anchors';
 import type { MembersTab } from './features/settings/settings-anchors';
 import { confirmDiscardUnsavedSettings } from './features/settings/unsaved-probe';
-import type { NavItem } from './features/settings/settings-nav';
+import type { NavItem } from './features/settings/settings-nav-link';
 import type { ReactNode } from 'react';
 import { AppShell } from './features/shell/app-shell';
 import { askInbox } from './features/shell/inbox-intents';
 import type { InboxIntent } from './features/shell/inbox-intents';
 import { useSidebarData } from './features/shell/use-sidebar-data';
+import { inboxIsCurrent } from './features/shell/sidebar-items';
 import { paletteEntries } from './features/shell/palette-entries';
 import { preloadQuickStart, QuickStart } from './features/onboarding/quick-start';
 import { SeatPausedScreen } from './features/shell/seat-paused-screen';
@@ -38,13 +37,18 @@ import { PlanNotices } from './features/shell/plan-notices';
 import { messages } from './messages';
 import { AtIcon, BookIcon, ChartIcon, ChatIcon, InboxIcon, SettingsIcon, UserIcon } from './ui/icons';
 import { mentionMessages } from './features/inbox/mention-messages';
+import { mentionsListPart } from './features/inbox/mentions-list-part';
 import { customersPageName } from './features/contacts/contact-page-name';
 import { autofixPart } from './features/autofix/autofix-part';
-import { autofixPreviewOn } from './features/autofix/autofix-preview';
+import { autofixPreviewOn, turnAutofixPreviewOnAfterGitHub } from './features/autofix/autofix-preview';
 import { kbPart } from './features/kb/kb-part';
+import { knowledgeSearchFrom } from './features/kb/knowledge-search';
 import { channelsRoutePart, preloadChannelsPage } from './features/settings/channels/channels-preload';
 import { preloadSetupStep, setupFlowPart } from './features/onboarding/setup-flow-part';
 import { lazyPart, Part, PartUnavailable } from './ui/lazy-part';
+import { SignInLoading } from './features/auth/sign-in-loading';
+import { backtestPart } from './features/backtest/backtest-part';
+import type { BacktestSearch } from './features/backtest/backtest-route';
 import type { LazyPart } from './ui/lazy-part';
 import { LogoMark } from './ui/logo';
 import { resetProductAnalytics, useProductAnalytics } from './lib/product-analytics';
@@ -61,6 +65,8 @@ const billingRoutePart = lazyPart(() => import('./features/settings/billing-rout
 const dataRoutePart = lazyPart(() => import('./features/settings/data-route'));
 const rolesRoutePart = lazyPart(() => import('./features/settings/roles/roles-route'));
 const targetsRoutePart = lazyPart(() => import('./features/settings/targets/targets-route'));
+// Settings → Rules is its own chunk: the editor and its words load only when the page opens.
+const rulesRoutePart = lazyPart(() => import('./features/settings/rules/rules-route'));
 const aiRoutePart = lazyPart(() => import('./features/settings/ai-route'));
 // Results is its own chunk too: the rail link starts loading it on hover and focus.
 const resultsRoutePart = lazyPart(() => import('./features/results/results-route'));
@@ -68,18 +74,25 @@ const resultsSharePart = lazyPart(() => import('./features/results/results-share
 // Review (the intake queue of chat channels) is its own chunk; only workspaces with a chat channel open it.
 const reviewRoutePart = lazyPart(() => import('./features/review/review-route'));
 const lockedRoutePart = lazyPart(() => import('./features/shell/locked-route'));
-const trialSurveyPart = lazyPart(() => import('./features/shell/trial-survey'));
 // A trial offer link is opened once by a few admins: its page loads from its own chunk.
 const trialOfferPart = lazyPart(() => import('./features/auth/trial-offer-page'));
 // The consent page carries help tips, so it loads with its own chunk, not with the first screen.
 const oauthConsentPart = lazyPart(() => import('./features/auth/oauth-consent'));
+// The sign-in page (a pairing or invite link, the sign-in form, a hand-off) is a chunk of its own.
+const signInPart = lazyPart(() => import('./features/auth/sign-in-part'));
 
 // pageChunk is the loader of a route whose page is a lazy part. Moving inside the app, it waits for the page's
 // chunk, so the router keeps the current page on screen, Settings nav included, until the next one can show:
 // the screen never goes blank as a reload would (routes-never-blank.test.tsx holds every route to it). On the
 // first load there is no page to keep: it only starts the chunk, and the rail and the page's frame show at once.
 let pageOnScreen = false;
-const pageChunk = (part: LazyPart<unknown>) => () => (pageOnScreen ? part.ready() : part.preload());
+// The address lets a page whose chunk is gone after a deploy load the app again there (ui/lazy-part.tsx); a loader
+// run ahead of a click (the router's intent preload) passes ahead, so a failure there reloads nothing yet.
+interface PageNavigation { location: { href: string }; preload: boolean }
+const pageChunk = (part: LazyPart<unknown>) => ({ location, preload }: PageNavigation) => {
+  const ready = part.ready({ target: location.href, ahead: preload });
+  return pageOnScreen || preload ? ready : undefined;
+};
 
 function AppLayout() {
   const path = useRouterState({ select: (state) => state.location.pathname });
@@ -94,10 +107,14 @@ function AppLayout() {
   // The public page of a results share link has no session and no rail.
   // The consent page of an AI app's OAuth sign-in has no rail either: it checks its own session. So does the
   // page of a trial offer link, which a locked workspace must reach past its locked screen.
-  const onSignIn = path === '/sign-in' || path === '/r' || path === '/oauth/authorize' || path === '/trial-offer';
+  // The page being opened or the one on screen (the deepest match, which changes in the same render as the page):
+  // while the next page's chunk loads the router keeps the sign-in page, and a frame changed under it would draw it
+  // again, signing in a second time (#267).
+  const shown = useRouterState({ select: (state) => state.matches.at(-1)?.routeId });
+  const onSignIn = [path, shown].some((at) => at === '/sign-in' || at === '/r' || at === '/oauth/authorize' || at === '/trial-offer');
   // The setup flow fills the screen with one step at a time: no rail, its own header names the workspace. Only
   // its own addresses do: a deeper one is not found, and the router matches it to a step page all the same.
-  const inSetup = /^\/setup(\/[^/]+)?\/?$/.test(path);
+  const inSetup = /^\/setup(\/about)?(\/[^/]+)?\/?$/.test(path);
   // An address that matches no page is no rail destination either.
   const notFound = useRouterState({ select: (state) => state.matches.at(-1)?.routeId === rootRouteId });
   const me = useQuery({ queryKey: ['me'], queryFn: api.me, enabled: !onSignIn });
@@ -122,10 +139,12 @@ function AppLayout() {
   useQuery({ queryKey: ['billing'], queryFn: api.billing, enabled: locked && !paused && can(me.data, 'billing:read') });
   // New, newly assigned and changed conversations are picked up on every signed-in page, not only in the inbox.
   const readsInbox = can(me.data, 'conversations:read');
-  useInboxActivity(!onSignIn && readsInbox && !signedOut && !locked, me.data?.agent?.id);
+  const openConversation = useCallback((id: string) => router.history.push(`/conversations/${id}`), [router]);
+  useInboxActivity(!onSignIn && readsInbox && !signedOut && !locked, me.data?.agent?.id, openConversation);
   // The server's config enables it unless telemetry is off; otherwise the library is never loaded.
   // On a sign-in page the analytics library waits for the sign-in form, so a slow connection loads the form first.
-  useProductAnalytics(config.data?.product_analytics, me.data, onSignIn ? signInFormReady : undefined);
+  // It starts once the session has answered: a sandbox sends nothing, not even its first page.
+  useProductAnalytics(me.isLoading ? undefined : config.data?.product_analytics, me.data, onSignIn ? signInFormReady : undefined);
   // Fixes is in the Autofix chunk, loaded only where the server runs Autofix and this browser turned its preview on.
   const fixes = autofixPreviewOn() && config.data?.autofix?.available === true && Boolean(me.data) && !signedOut && !locked;
   // Cards of chat channels waiting in Review; the link shows only where a chat channel collects messages.
@@ -137,7 +156,10 @@ function AppLayout() {
   const sidebar = useSidebarData(me.data, !onSignIn && !signedOut && !locked, inInbox ? inboxQueryFromSearch(search) : undefined);
   // Quick start in the sidebar head reads where setup stands on every page. A guide the session hid is not asked for;
   // until the session answers it is assumed wanted, so the steps go out with the session, not after it.
-  const readsSetup = !onSignIn && !signedOut && !locked && me.data?.setup_guide_hidden !== true;
+  const sandbox = me.data?.workspace?.sandbox;
+  // Not locked and not a sandbox: setup and invites are offered.
+  const plain = !locked && !sandbox;
+  const readsSetup = !onSignIn && !signedOut && !locked && me.data?.setup_guide_hidden !== true && !sandbox;
   const setup = useQuery({ queryKey: ['setup'], queryFn: api.setupProgress, enabled: readsSetup });
   useEffect(() => { if (readsSetup) preloadQuickStart(); }, [readsSetup]);
   // New conversation (the sidebar's pen and the palette's action) opens the inbox where it is not on screen and asks it.
@@ -161,7 +183,7 @@ function AppLayout() {
   if (signedOut && config.data?.cloud_sign_in.enabled) return <Navigate to="/sign-in" search={signedOutByPerson() ? { signed_out: true } : {}} replace />;
   if (signedOut && config.isPending) return <div className="app-main" />;
   // Signed out or locked, the setup flow gets the same screens as any page, in the frame of every page.
-  if (inSetup && !signedOut && !locked && !notFound) return <Outlet />;
+  if (inSetup && !signedOut && !locked && !notFound) return sandbox ? <Navigate to="/" replace /> : <Outlet />;
   // Plan and billing is a page inside Settings, so Settings stays the current rail destination there.
   const inSettings = path.startsWith('/settings');
   const inReview = path.startsWith('/review');
@@ -175,6 +197,8 @@ function AppLayout() {
   // Knowledge opens on what the session reads of it: the articles, the media or the help center's settings.
   const knowledge = me.data ? knowledgeHome(me.data) : '/knowledge';
   const inboxOpen = sidebar.inboxOpen ?? 0;
+  // One place is marked at a time: a channel or saved view on screen, or else the Inbox around them.
+  const inboxCurrent = inboxIsCurrent(sidebar.views, sidebar.channels);
   const mentionsUnread = sidebar.mentionsUnread ?? 0;
   // The page the top bar names: the area the sidebar marks current.
   const page = inSettings ? { title: messages.settings, icon: <SettingsIcon /> } : inReview ? { title: messages.review, icon: <ChatIcon /> }
@@ -184,28 +208,28 @@ function AppLayout() {
   // Starting one picks a contact and the channel it leaves through, so it needs those reads as well.
   const mayStart = (['messages:send', 'channels:read', 'contacts:read'] as const).every(shows);
   // Where each desk runs on its own host and the identity provider proves who the person is, the account menu
-  // offers their other workspaces.
+  // offers Switch workspace…, and Create a workspace where APP_ORIGIN signs new teams up.
   const cloud = config.data?.cloud_sign_in;
   const workspaceSwitch = config.data?.workspace_hosts && cloud?.enabled && cloud.publishable_key
-    ? { publishableKey: cloud.publishable_key, appOrigin: config.data.app_origin } : undefined;
+    ? { publishableKey: cloud.publishable_key, appOrigin: config.data.app_origin, signup: config.data.signup.enabled } : undefined;
   const onNewConversation = locked || !mayStart || !shows('conversations:read') ? undefined : () => askTheInbox('new-conversation');
   // The top bar's search: the same places and actions as the sidebar, and the inbox's own searches.
   const palette = me.data && !locked ? { ...paletteEntries(me.data, { inboxOpen, mentionsUnread, onNewConversation }), onNavigate: (href: string) => router.history.push(href) } : undefined;
   return <SettingsNavLinkContext.Provider value={settingsRouterLink}><AppShell me={me.data} appVersion={config.data?.version} signedOut={signedOut}
     page={page} views={locked ? undefined : sidebar.views} channels={locked ? undefined : sidebar.channels}
     palette={palette} onNewConversation={onNewConversation}
-    quickStart={me.data && !locked ? <QuickStart key={String(me.data.setup_guide_hidden)} progress={setup.data} me={me.data} /> : undefined}
-    canInvite={!locked && can(me.data, 'team:invite')}
-    notice={me.data && <><PlanNotices me={me.data} onBillingPage={inBilling} />
-      {/* The survey only ever asks a cloud trial admin, so no other session loads its chunk. */}
-      {config.data?.product_analytics.realm === 'cloud' && can(me.data, 'billing:manage') && me.data.plan?.plan === 'trial'
-        && <Part part={trialSurveyPart} render={({ TrialSurvey }) => <TrialSurvey me={me.data} analytics={config.data?.product_analytics} />} />}</>} lockedScreen={locked && me.data ? (paused && me.data.plan ? <SeatPausedScreen plan={messages.plans[me.data.plan.plan]} isAdmin={can(me.data, 'billing:manage')} onSignOut={() => { if (confirmDiscardUnsavedSettings()) signOut.mutate(); }} /> : <Part part={lockedRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ LockedRoute }) => <LockedRoute me={me.data} />} />) : undefined}
+    quickStart={me.data && plain ? <QuickStart key={String(me.data.setup_guide_hidden)} progress={setup.data} me={me.data} /> : undefined}
+    canInvite={plain && can(me.data, 'team:invite')}
+    notice={me.data && <PlanNotices me={me.data} onBillingPage={inBilling} analytics={config.data?.product_analytics} />} lockedScreen={locked && me.data ? (paused && me.data.plan ? <SeatPausedScreen plan={messages.plans[me.data.plan.plan]} isAdmin={can(me.data, 'billing:manage')} onSignOut={() => { if (confirmDiscardUnsavedSettings()) signOut.mutate(); }} /> : <Part part={lockedRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ LockedRoute }) => <LockedRoute me={me.data} />} />) : undefined}
     onSignOut={() => { if (confirmDiscardUnsavedSettings()) signOut.mutate(); }} signOutFailed={signOut.isError} signingOut={signOut.isPending} workspaceSwitch={workspaceSwitch}
     settingsExit={inSettings && !phone && !locked && !closed && !notFound ? { href: keeper ? beforeSettings(keeper) : '/', onBack: backToApp } : undefined}
     brand={<Link to="/" className="rail-brand" aria-label={messages.brand}><LogoMark /></Link>}
     links={locked ? undefined : <>
       {shows('conversations:read') && <Link to="/" className="rail-link" data-tip={messages.inbox} aria-label={inboxOpen > 0 ? messages.inboxOpenCount(inboxOpen) : messages.inbox}
-        aria-current={inSettings || inReview || inKnowledge || inResults || inFixes || inMentions || notFound ? undefined : 'page'}><InboxIcon /><span className="rail-label" aria-hidden="true">{messages.inbox}</span>
+        aria-current={inSettings || inReview || inKnowledge || inResults || inFixes || inMentions || notFound || !inboxCurrent ? undefined : 'page'}
+        // The router marks a link current on any address under it; while a channel or view is the place on screen, only
+        // the bare inbox address marks Inbox.
+        activeOptions={inboxCurrent ? undefined : { exact: true }}><InboxIcon /><span className="rail-label" aria-hidden="true">{messages.inbox}</span>
         {inboxOpen > 0 && <span className="rail-badge" aria-hidden="true">{inboxOpen > 999 ? '999+' : inboxOpen}</span>}</Link>}
       {shows('messages:read') && <Link to="/mentions" className="rail-link" data-tip={mentionMessages.mentions}
         aria-label={mentionsUnread > 0 ? mentionMessages.mentionsUnread(mentionsUnread) : mentionMessages.mentions} aria-current={inMentions ? 'page' : undefined}>
@@ -252,22 +276,24 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({ component: AppLa
 const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', validateSearch: inboxQueryFromSearch, component: InboxRoute });
 const conversationRoute = createRoute({ getParentRoute: () => rootRoute, path: '/conversations/$conversationId', validateSearch: inboxQueryFromSearch, component: InboxRoute });
 // Mentions: the notes that asked the person, in the inbox's list column; a row opens its conversation beside it.
-const mentionsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/mentions', component: () => <InboxRoute list="mentions" /> });
-const mentionRoute = createRoute({ getParentRoute: () => rootRoute, path: '/mentions/$conversationId', component: () => <InboxRoute list="mentions" /> });
+const mentionsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/mentions', loader: pageChunk(mentionsListPart), component: () => <InboxRoute list="mentions" /> });
+const mentionRoute = createRoute({ getParentRoute: () => rootRoute, path: '/mentions/$conversationId', loader: pageChunk(mentionsListPart), component: () => <InboxRoute list="mentions" /> });
 // The customer page is its own chunk (contact-part.tsx), so the inbox bundle does not carry it.
 const contactRoute = createRoute({ getParentRoute: () => rootRoute, path: '/contacts/$contactId', loader: pageChunk(contactPart),
   component: () => <ContactsPart render={(chunk) => <chunk.ContactRoute />} failed={<main className="settings-page"><PartUnavailable /></main>} /> });
 // The knowledge base is its own chunk (features/kb/kb-chunk.ts); its filters are in the address.
+// A page with the knowledge base tabs: moving inside the app, its loader also asks what the Reviews tab needs, with
+// the chunk, so the row draws once with no tab moving (kb-ui.tsx); the first load waits for nothing, as pageChunk.
+function kbHeadPage({ context: { queryClient }, ...navigation }: PageNavigation & { context: RouterContext }) {
+  const ready = pageChunk(kbPart)(navigation);
+  return ready && queryClient ? ready.then(() => import('./features/kb/kb-chunk')).then((kb) => kb.prefetchReviewsTab(queryClient), () => undefined) : ready;
+}
 const kbFailed = <main className="settings-page"><PartUnavailable /></main>;
 const knowledgeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge',
-  loader: pageChunk(kbPart),
-  validateSearch: (search: Record<string, unknown>): { collection?: string; q?: string; status?: 'draft' | 'published' } => ({
-    ...(typeof search.collection === 'string' && search.collection !== '' ? { collection: search.collection } : {}),
-    ...(typeof search.q === 'string' && search.q !== '' ? { q: search.q } : {}),
-    ...(search.status === 'draft' || search.status === 'published' ? { status: search.status } : {}),
-  }),
+  loader: kbHeadPage,
+  validateSearch: knowledgeSearchFrom,
   component: function Knowledge() {
     const search = knowledgeRoute.useSearch();
     return <Part part={kbPart} failed={kbFailed} render={({ KnowledgeRoute }) => <KnowledgeRoute search={search} />} />;
@@ -284,7 +310,7 @@ const mediaSearch = (search: Record<string, unknown>): { q?: string; kind?: 'ima
 const mediaRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/media',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   validateSearch: mediaSearch,
   component: function Media() {
     const search = mediaRoute.useSearch();
@@ -294,23 +320,27 @@ const mediaRoute = createRoute({
 const unusedMediaRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/media/unused',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   component: () => <Part part={kbPart} failed={kbFailed} render={({ MediaRoute }) => <MediaRoute view="unused" search={{}} />} />,
 });
 const mediaTrashRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/media/trash',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   component: () => <Part part={kbPart} failed={kbFailed} render={({ MediaRoute }) => <MediaRoute view="trash" search={{}} />} />,
 });
 const newArticleRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/new',
   loader: pageChunk(kbPart),
-  validateSearch: (search: Record<string, unknown>): { collection?: string } => (typeof search.collection === 'string' && search.collection !== '' ? { collection: search.collection } : {}),
+  // template is the template picked in New article, or none for a blank article.
+  validateSearch: (search: Record<string, unknown>): { collection?: string; template?: string } => ({
+    ...(typeof search.collection === 'string' && search.collection !== '' ? { collection: search.collection } : {}),
+    ...(typeof search.template === 'string' && search.template !== '' ? { template: search.template } : {}),
+  }),
   component: function NewArticle() {
-    const { collection } = newArticleRoute.useSearch();
-    return <Part part={kbPart} failed={kbFailed} render={({ ArticleRoute }) => <ArticleRoute collectionId={collection} />} />;
+    const { collection, template } = newArticleRoute.useSearch();
+    return <Part part={kbPart} failed={kbFailed} render={({ ArticleRoute }) => <ArticleRoute collectionId={collection} templateId={template} />} />;
   },
 });
 const articleRoute = createRoute({
@@ -327,7 +357,7 @@ const articleRoute = createRoute({
 const languagesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/languages',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   validateSearch: (search: Record<string, unknown>): { locale?: string; state?: 'missing' | 'outdated' | 'translated' } => ({
     ...(typeof search.locale === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/.test(search.locale) ? { locale: search.locale } : {}),
     ...(search.state === 'missing' || search.state === 'outdated' || search.state === 'translated' ? { state: search.state } : {}),
@@ -337,13 +367,60 @@ const languagesRoute = createRoute({
     return <Part part={kbPart} failed={kbFailed} render={({ LanguagesRoute }) => <LanguagesRoute search={search} />} />;
   },
 });
+// The article templates: the text a new article starts with.
+const templatesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/knowledge/templates',
+  loader: kbHeadPage,
+  component: () => <Part part={kbPart} failed={kbFailed} render={({ TemplatesRoute }) => <TemplatesRoute />} />,
+});
+// Reviews of knowledge base text before it is published: the lists, and one review with its changes.
+const reviewsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/knowledge/reviews',
+  loader: kbHeadPage,
+  component: () => <Part part={kbPart} failed={kbFailed} render={({ ReviewsRoute }) => <ReviewsRoute />} />,
+});
+const kbReviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/knowledge/reviews/$reviewId',
+  loader: kbHeadPage,
+  component: function KBReview() {
+    const { reviewId } = kbReviewRoute.useParams();
+    return <Part part={kbPart} failed={kbFailed} render={({ ReviewRoute }) => <ReviewRoute key={reviewId} reviewId={reviewId} />} />;
+  },
+});
+// What readers searched for on the help center: the words that found no article, and those nobody opened.
+const searchesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/knowledge/searches',
+  loader: kbHeadPage,
+  component: () => <Part part={kbPart} failed={kbFailed} render={({ SearchesRoute }) => <SearchesRoute />} />,
+});
+// What readers asked for and did not find, grouped by their words, most askers first.
+const gapsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/knowledge/gaps',
+  loader: kbHeadPage,
+  component: () => <Part part={kbPart} failed={kbFailed} render={({ GapsRoute }) => <GapsRoute />} />,
+});
 // One language of an article, beside the original; it also starts a translation.
 // The help center's own settings, beside the articles it publishes; they were a section of Settings.
 const helpCenterSettingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/knowledge/settings',
-  loader: pageChunk(kbPart),
+  loader: kbHeadPage,
   component: () => <Part part={kbPart} failed={kbFailed} render={({ HelpCenterSettingsRoute }) => <HelpCenterSettingsRoute />} />,
+});
+// The settings of one help center other than the primary, opened from the list of help centers.
+const helpCenterSettingsByIdRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/knowledge/settings/help-centers/$helpCenterId',
+  loader: kbHeadPage,
+  component: function HelpCenterSettingsById() {
+    const { helpCenterId } = helpCenterSettingsByIdRoute.useParams();
+    return <Part part={kbPart} failed={kbFailed} render={({ HelpCenterSettingsByIdRoute }) => <HelpCenterSettingsByIdRoute key={helpCenterId} helpCenterId={helpCenterId} />} />;
+  },
 });
 const translationRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -399,11 +476,12 @@ const membersRoute = createRoute({ getParentRoute: () => rootRoute, path: '/sett
     return <SettingsChunkPage title={messages.members} render={({ MembersRoute }) =>
       <MembersRoute tab={tab === 'roles' ? 'advanced' : tab} onTab={(next, how) => void navigate({ to: '/settings/members', search: { tab: next }, replace: how === 'key' })} />} />;
   } });
-// Reserved: the menu holds the place of Conversation fields, and the page says what is coming.
 const fieldsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings/fields', loader: pageChunk(settingsRoutePart),
   component: () => <SettingsChunkPage title={conversationFieldsTitle} render={({ FieldsRoute }) => <FieldsRoute />} /> });
 const savedRepliesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings/saved-replies', loader: pageChunk(settingsRoutePart),
   component: () => <SettingsChunkPage title={messages.savedReplies} render={({ SavedRepliesRoute }) => <SavedRepliesRoute />} /> });
+const tagsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings/tags', loader: pageChunk(settingsRoutePart),
+  component: () => <SettingsChunkPage title={messages.tags} render={({ TagsRoute }) => <TagsRoute />} /> });
 // Agent requests were removed: an agent token acts at once when it holds the permission. An old bookmark opens the inbox.
 const requestsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/requests', component: () => <Navigate to="/" replace /> });
 // The tab and the channel filter of Review are in the address, so a link opens the same list.
@@ -438,9 +516,9 @@ function billingReadable(me: Me | undefined, config: PublicConfig | undefined) {
 const billingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings/billing',
-  loader: ({ context: { queryClient } }) => {
+  loader: ({ context: { queryClient }, ...navigation }) => {
     if (queryClient && billingReadable(queryClient.getQueryData<Me>(['me']), queryClient.getQueryData<PublicConfig>(['public-config']))) void queryClient.prefetchQuery({ queryKey: ['billing'], queryFn: api.billing });
-    return pageChunk(billingRoutePart)();
+    return pageChunk(billingRoutePart)(navigation);
   },
   // `buy=<plan>` is the link the website uses to send a visitor straight into that plan's checkout.
   validateSearch: (search: Record<string, unknown>): { checkout: 'success' | ''; buy?: string } => ({
@@ -503,6 +581,17 @@ const targetsRoute = createRoute({
     return <Part part={targetsRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ TargetsRoute }) => <TargetsRoute />} />;
   },
 });
+// Settings → Rules: the rules on arrival and after a wait. ?rule= brings one into view (the link of a timeline's rule line).
+const rulesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings/rules',
+  loader: pageChunk(rulesRoutePart),
+  validateSearch: (search: Record<string, unknown>): { rule?: string } => (typeof search.rule === 'string' ? { rule: search.rule } : {}),
+  component: function Rules() {
+    const { rule } = rulesRoute.useSearch();
+    return <Part part={rulesRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ RulesRoute }) => <RulesRoute focus={rule} />} />;
+  },
+});
 // Settings → Built-in AI, with a chat's transcript below it (/settings/ai/chats/<id>): the chunk reads its path.
 // ?tab= names the view: Built-in AI or External agents ('chat' is the built-in AI's chat tab, which a transcript goes back to).
 // An old anchor to the agent tokens opens External agents.
@@ -535,35 +624,60 @@ function ChannelsSettings({ path, search }: { path: string; search: ChannelsSear
 const channelRoute = createRoute({
   getParentRoute: () => rootRoute, path: '/settings/channels/$', validateSearch: channelsSearch,
   // The loader also asks for what the page reads, so a hover, a click or a typed address asks for everything at once.
-  loader: ({ context: { queryClient }, location }) => { if (queryClient) preloadChannelsPage(queryClient, location.pathname); return pageChunk(channelsRoutePart)(); },
+  loader: ({ context: { queryClient }, ...navigation }) => { if (queryClient) preloadChannelsPage(queryClient, navigation.location.pathname); return pageChunk(channelsRoutePart)(navigation); },
   component: function Channel() { return <ChannelsSettings path={channelRoute.useParams()._splat ?? ''} search={channelRoute.useSearch()} />; },
 });
+// Settings → Help chat (#405) is its own chunk; ?channel= names the help chat shown, of several.
+const helpChatPart = lazyPart(() => import('./channels/help_chat/home'));
+const helpChatRoute = createRoute({
+  getParentRoute: () => rootRoute, path: '/settings/help-chat', loader: pageChunk(helpChatPart),
+  validateSearch: (search: Record<string, unknown>): { channel?: string } => (typeof search.channel === 'string' ? { channel: search.channel } : {}),
+  component: function HelpChat() {
+    const { channel } = helpChatRoute.useSearch();
+    const navigate = useNavigate();
+    const go = useCallback((href: string, replace?: boolean) => void navigate({ href, replace }), [navigate]);
+    return <Part part={helpChatPart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ HelpChatRoute }) => <HelpChatRoute channel={channel} navigate={go} />} />;
+  },
+});
 // The setup flow is its own chunk (setup-flow-part.ts); one component reads the step in the address.
-function SetupFlow({ step }: { step?: string }) {
+function SetupFlow({ step, about, edit }: { step?: string; about?: string; edit?: boolean }) {
   const navigate = useNavigate();
   const go = useCallback((href: string, replace?: boolean) => void navigate({ href, replace }), [navigate]);
-  return <Part part={setupFlowPart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ SetupFlowRoute }) => <SetupFlowRoute step={step} navigate={go} />} />;
+  return <Part part={setupFlowPart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ SetupFlowRoute }) => <SetupFlowRoute step={step} about={about} edit={edit} navigate={go} />} />;
 }
 // The loader asks for what a step reads with its chunk, so a hover, a click, a typed address or the sign-up asks for everything at once.
-function setupLoader(queryClient: QueryClient | undefined, step?: string) {
+function setupLoader(navigation: PageNavigation, queryClient: QueryClient | undefined, step?: string) {
   if (queryClient) preloadSetupStep(queryClient, step);
-  return pageChunk(setupFlowPart)();
+  return pageChunk(setupFlowPart)(navigation);
 }
-const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/setup', loader: ({ context: { queryClient } }) => setupLoader(queryClient), component: () => <SetupFlow /> });
+const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/setup', loader: ({ context: { queryClient }, ...navigation }) => setupLoader(navigation, queryClient), component: () => <SetupFlow /> });
 const setupStepRoute = createRoute({
-  getParentRoute: () => rootRoute, path: '/setup/$step', loader: ({ context: { queryClient }, params }) => setupLoader(queryClient, params.step),
+  getParentRoute: () => rootRoute, path: '/setup/$step', loader: ({ context: { queryClient }, params, ...navigation }) => setupLoader(navigation, queryClient, params.step),
   component: function SetupStep() { return <SetupFlow step={setupStepRoute.useParams().step} />; },
 });
+// About your team (#242): one question a screen before the plan; edit=1 when opened from the plan's Edit answers.
+const setupAboutRoute = createRoute({
+  getParentRoute: () => rootRoute, path: '/setup/about/$question', validateSearch: (search: Record<string, unknown>): { edit?: boolean } => (search.edit === undefined ? {} : { edit: true }),
+  loader: ({ context: { queryClient }, ...navigation }) => setupLoader(navigation, queryClient),
+  component: function SetupAbout() { return <SetupFlow step="about" about={setupAboutRoute.useParams().question} edit={setupAboutRoute.useSearch().edit} />; },
+});
+type ResultsSearch = { window?: '7d'; days?: '7d' | 'month' | 'last'; from?: string; to?: string; view?: 'history' | 'numbers'; checkout?: 'success' };
+const resultsSearch: Record<string, RegExp | undefined> = { window: /^7d$/, days: /^(7d|month|last)$/, from: /^\d{4}-\d\d-\d\d$/, to: /^\d{4}-\d\d-\d\d$/, view: /^(history|numbers)$/, checkout: /^success$/ };
 const resultsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/results',
   loader: pageChunk(resultsRoutePart),
-  validateSearch: (search: Record<string, unknown>): { window?: '7d' } => (search.window === '7d' ? { window: '7d' } : {}),
+  // window is the rolling cards' 7 days; days, or from and to, the Team report's (its chunk checks the days).
+  // view picks "In your history" or the numbers; checkout=success is the return from a purchase there.
+  validateSearch: (search: Record<string, unknown>): ResultsSearch => Object.fromEntries(Object.entries(search).filter(([key, value]) => resultsSearch[key]?.test(String(value)))),
   component: function Results() {
-    const { window } = resultsRoute.useSearch();
+    const { window, view, checkout, ...team } = resultsRoute.useSearch();
     const navigate = useNavigate();
-    return <Part part={resultsRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ ResultsRoute }) => <ResultsRoute window={window ?? '30d'}
-      onWindow={(value) => void navigate({ to: '/results', search: value === '7d' ? { window: '7d' } : {}, replace: true })} />} />;
+    // Each period keeps the other: changing one never resets the other card's days.
+    return <Part part={resultsRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ ResultsRoute }) => <ResultsRoute window={window ?? '30d'} team={team} view={view} checkoutReturned={checkout === 'success'}
+      onView={(value) => void navigate({ to: '/results', search: { ...team, view: value, ...(window ? { window } : {}) }, replace: true })}
+      onWindow={(value) => void navigate({ to: '/results', search: { ...team, view, ...(value === '7d' ? { window: '7d' } : {}) }, replace: true })}
+      onTeam={(next) => void navigate({ to: '/results', search: { ...next, view, ...(window ? { window } : {}) }, replace: true })} />} />;
   },
 });
 // Fixes and Settings → Autofix are in the Autofix chunk (features/autofix/autofix-chunk.ts), shown only where this
@@ -575,15 +689,64 @@ function AutofixScreen({ render }: { render: (chunk: typeof import('./features/a
 const fixesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/fixes',
-  loader: () => (autofixPreviewOn() ? pageChunk(autofixPart)() : undefined),
+  loader: (navigation) => (autofixPreviewOn() ? pageChunk(autofixPart)(navigation) : undefined),
   validateSearch: (search: Record<string, unknown>): { repo?: unknown; agent?: unknown } => search,
   component: () => <AutofixScreen render={({ FixesScreen }) => <FixesScreen />} />,
 });
 const autofixSettingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings/autofix',
-  loader: () => (autofixPreviewOn() ? pageChunk(autofixPart)() : undefined),
+  loader: (navigation) => {
+    turnAutofixPreviewOnAfterGitHub(navigation.location.search as Record<string, unknown>);
+    return autofixPreviewOn() ? pageChunk(autofixPart)(navigation) : undefined;
+  },
   component: () => <AutofixScreen render={({ AutofixSettingsRoute }) => <AutofixSettingsRoute />} />,
+});
+// The AI backtest: the newest run, one run, and one of its rows side by side. The rows' filters are in the address,
+// so a number opened from the report comes back to it.
+const backtestSearch = (search: Record<string, unknown>): BacktestSearch => {
+  const kept: Record<string, unknown> = {};
+  const keep = (key: string, ok: (value: unknown) => boolean) => { if (ok(search[key])) kept[key] = search[key]; };
+  const one = (...values: string[]) => (value: unknown) => values.includes(value as string);
+  const page = (value: unknown) => Number.isInteger(value) && (value as number) > 1;
+  keep('score', one('close', 'partly', 'off'));
+  keep('cause', one('missing_knowledge', 'needed_image', 'needed_lookup', 'needed_fix_status', 'other'));
+  keep('auto_answer', one('sendable', 'handed', 'wrong'));
+  keep('tag', (value) => typeof value === 'string' && /^([0-9a-f-]{36}|none)$/.test(value));
+  keep('page', page);
+  keep('sorted', one('automated', 'person'));
+  keep('need', one('code_change', 'lookup', 'knowledge', 'operation'));
+  keep('match', one('matched', 'missed', 'unlabelled'));
+  keep('spage', page);
+  return kept as BacktestSearch;
+};
+const backtestFailed = <main className="settings-page"><PartUnavailable /></main>;
+const backtestRoute = createRoute({
+  getParentRoute: () => rootRoute, path: '/results/backtest', loader: pageChunk(backtestPart), validateSearch: backtestSearch,
+  component: function BacktestLatest() {
+    const search = backtestRoute.useSearch();
+    const navigate = useNavigate();
+    return <Part part={backtestPart} failed={backtestFailed} render={({ BacktestReportRoute }) => <BacktestReportRoute search={search}
+      onSearch={(next) => void navigate({ to: '/results/backtest', search: next, replace: true })} />} />;
+  },
+});
+const backtestRunRoute = createRoute({
+  getParentRoute: () => rootRoute, path: '/results/backtest/$runId', loader: pageChunk(backtestPart), validateSearch: backtestSearch,
+  component: function BacktestRun() {
+    const { runId } = backtestRunRoute.useParams();
+    const search = backtestRunRoute.useSearch();
+    const navigate = useNavigate();
+    return <Part part={backtestPart} failed={backtestFailed} render={({ BacktestReportRoute }) => <BacktestReportRoute key={runId} runId={runId} search={search}
+      onSearch={(next) => void navigate({ to: '/results/backtest/$runId', params: { runId }, search: next, replace: true })} />} />;
+  },
+});
+const backtestRowRoute = createRoute({
+  getParentRoute: () => rootRoute, path: '/results/backtest/$runId/$conversationId', loader: pageChunk(backtestPart), validateSearch: backtestSearch,
+  component: function BacktestRow() {
+    const { runId, conversationId } = backtestRowRoute.useParams();
+    const search = backtestRowRoute.useSearch();
+    return <Part part={backtestPart} failed={backtestFailed} render={({ BacktestRowRoute }) => <BacktestRowRoute runId={runId} conversationId={conversationId} search={search} />} />;
+  },
 });
 const resultsShareRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -615,11 +778,27 @@ const signInRoute = createRoute({
   // ad click IDs of the website's links are kept for the sign-up from the raw address: the parsed search
   // would turn `utm_content=07` into a number (see rememberSignupAttribution).
   beforeLoad: ({ search, location, preload }) => { if (preload) return; signInCheckoutIntent(search); signInPlanIntent(search); rememberSignupAttribution(location.searchStr); },
+  // The page reads the server's config and, for a link, what the link is: both start with its chunk, not after it.
+  loader: ({ context: { queryClient }, ...navigation }) => {
+    const token = (navigation.location.search as { token?: unknown }).token;
+    if (queryClient && !navigation.preload) {
+      void queryClient.prefetchQuery({ queryKey: ['public-config'], queryFn: api.config });
+      if (typeof token === 'string' && token !== '' && !navigation.location.hash.startsWith('handoff='))
+        void queryClient.prefetchQuery({ queryKey: ['invite-preview', token], queryFn: () => api.previewInvite(token), staleTime: Infinity });
+    }
+    return pageChunk(signInPart)(navigation);
+  },
   component: function SignIn() {
     const { token, buy, signed_out: signedOut, intent, next, workspace } = signInRoute.useSearch();
     const handoff = useRouterState({ select: (state) => /^handoff=(.+)$/.exec(state.location.hash)?.[1] });
-    if (handoff) return <HandoffSignIn token={handoff} next={next} />;
-    return <RedeemRoute token={token ?? ''} buy={buy} trial={intent === 'trial'} signedOut={signedOut === true} next={next} workspace={workspace} />;
+    // On the first load nothing is on screen to keep: until the chunk is there the page holds the sign-in form's grey
+    // shape and names the wait, never a blank page.
+    const chunk = signInPart.use();
+    if (chunk.status === 'loading') return <main className="redeem-page" aria-busy="true"><SignInLoading /></main>;
+    if (chunk.status === 'error') return <main className="settings-page"><PartUnavailable /></main>;
+    const { HandoffSignIn, RedeemRoute } = chunk.module;
+    return handoff ? <HandoffSignIn token={handoff} next={next} />
+      : <RedeemRoute token={token ?? ''} buy={buy} trial={intent === 'trial'} signedOut={signedOut === true} next={next} workspace={workspace} />;
   },
 });
 
@@ -648,7 +827,7 @@ const trialOfferRoute = createRoute({
   },
 });
 
-export const routeTree = rootRoute.addChildren([oauthAuthorizeRoute, trialOfferRoute, inboxRoute, conversationRoute, mentionsRoute, mentionRoute, contactRoute, knowledgeRoute, mediaRoute, unusedMediaRoute, mediaTrashRoute, newArticleRoute, articleRoute, languagesRoute, translationRoute, helpCenterSettingsRoute, settingsRoute, accountRoute, generalRoute, membersRoute, fieldsRoute, savedRepliesRoute, dataRoute, requestsRoute, reviewRoute, billingRoute, ...movedRoutes, newRoleRoute, roleRoute, targetsRoute, aiRoute, autofixSettingsRoute, channelRoute, resultsRoute, fixesRoute, resultsShareRoute, signInRoute, setupRoute, setupStepRoute]);
+export const routeTree = rootRoute.addChildren([oauthAuthorizeRoute, trialOfferRoute, inboxRoute, conversationRoute, mentionsRoute, mentionRoute, contactRoute, knowledgeRoute, mediaRoute, unusedMediaRoute, mediaTrashRoute, newArticleRoute, articleRoute, languagesRoute, templatesRoute, reviewsRoute, kbReviewRoute, searchesRoute, gapsRoute, translationRoute, helpCenterSettingsRoute, helpCenterSettingsByIdRoute, settingsRoute, accountRoute, generalRoute, membersRoute, fieldsRoute, savedRepliesRoute, tagsRoute, dataRoute, requestsRoute, reviewRoute, billingRoute, ...movedRoutes, newRoleRoute, roleRoute, targetsRoute, rulesRoute, aiRoute, autofixSettingsRoute, channelRoute, helpChatRoute, resultsRoute, backtestRoute, backtestRunRoute, backtestRowRoute, fixesRoute, resultsShareRoute, signInRoute, setupRoute, setupStepRoute, setupAboutRoute]);
 // Every router Link loads its page ahead when the pointer or the focus reaches it (plain links: lib/in-app-links.ts).
 export const router = createRouter({ routeTree, context: {}, defaultPreload: 'intent' });
 

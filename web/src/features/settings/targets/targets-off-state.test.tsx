@@ -29,7 +29,7 @@ const { api, responseTargetsApi, channelsApi } = mocks;
 const { TargetsRoute } = await import('./targets-route');
 
 const me = (role: 'admin' | 'agent') => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null }, permissions: permissionsOf(role),
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null, public_name: null }, permissions: permissionsOf(role),
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'beta', name: 'Beta', timezone: 'Asia/Ho_Chi_Minh' }, timezone: 'Asia/Ho_Chi_Minh', plan: null,
 });
 type Day = ResponseTargets['hours'][number]['day'];
@@ -142,7 +142,7 @@ test('a turn-on refused for a channel deleted since opens the editor with the se
   const saved = week('08:00', '17:00');
   api.setupProgress.mockResolvedValue({ ...setup(), reply_target_hours: { kept: true, day_minutes: 540, hours: saved } });
   responseTargetsApi.get.mockResolvedValue(off({ hours: saved, channel_ids: [gone, live], updated_at: '2026-11-10T00:00:00Z' }));
-  channelsApi.list.mockResolvedValue({ items: [channel(live, 'Hảo Đạt OA')], types: [] });
+  channelsApi.list.mockResolvedValue({ items: [channel(live, 'Bếp Mây OA')], types: [] });
   responseTargetsApi.set.mockRejectedValueOnce(refusal({ 'channel_ids.0': 'This workspace has no such channel.' }));
   show();
   const button = await screen.findByRole('button', { name: 'Turn on response targets' });

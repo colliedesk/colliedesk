@@ -17,6 +17,8 @@ func TestPublicPagesMakeNoExternalCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A visitor's live chat answers from the database alone too, and so does where its replies go.
+	sources = append(sources, "../httpapi/live-chat-visitor-handlers.go", "../channels/helpchat/outbound.go", "../livechat/hub.go")
 	for _, source := range sources {
 		if strings.HasSuffix(source, "_test.go") || source == "domain-check.go" || source == "address-check.go" {
 			continue

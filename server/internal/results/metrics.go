@@ -2,7 +2,7 @@ package results
 
 import (
 	"math"
-	"sort"
+	"slices"
 	"time"
 )
 
@@ -43,8 +43,12 @@ type Conversation struct {
 	ID            string
 	CreatedAt     time.Time
 	FirstIncoming time.Time
-	// FirstReply is the first outgoing message at or after FirstIncoming; nil while none.
+	// FirstReply is the team's first outgoing message at or after FirstIncoming (a reply AI sent by itself is
+	// not one: FirstIncoming is then the customer's first message after it); nil while none.
 	FirstReply *time.Time
+	// AIAnswered (live): AI answered by itself and the customer did not write again, so the team owes no
+	// first response: it is in neither the answered nor the waiting count.
+	AIAnswered bool
 	// Changes (live) are the status changes in order; Stats (baseline) the imported ticket stats, nil
 	// when the import did not read them.
 	Changes []StatusChange
@@ -73,6 +77,19 @@ type Input struct {
 	First         *time.Time
 	Conversations []Conversation
 	Drafts        []Draft
+	// ShadowDrafts (live) are the automatic drafts shadow auto-answer counts, ShadowMeasuring whether
+	// drafts write themselves anywhere now, and Timezone the workspace's, which cuts their days.
+	ShadowDrafts    []ShadowDraft
+	ShadowMeasuring bool
+	Timezone        string
+	// AutoAnswerOn says drafts are at auto on an email channel (AI sends by itself).
+	AutoAnswerOn bool
+	// StartedAt is when the workspace started: its newest finished import that was not undone, else its
+	// creation (StartedFrom import or workspace), for the first 7 days of auto-answer.
+	StartedAt   time.Time
+	StartedFrom string
+	// Surveys (live) are the rating requests sent in the last 30 days (#120).
+	Surveys []Survey
 }
 
 // Draft is an AI draft a person decided on: its outcome and conversation.
@@ -101,7 +118,9 @@ type Numbers struct {
 	Volume          Volume        `json:"volume"`
 	Handle          *Handle       `json:"handle"`
 	AI              *AIDrafts     `json:"ai"`
-	members         map[string][]string
+	// Satisfaction is the customers' ratings (live only; a share link leaves out its by_agent).
+	Satisfaction *Satisfaction `json:"satisfaction"`
+	members      map[string][]string
 }
 
 type FirstResponse struct {
@@ -143,6 +162,10 @@ type AIDrafts struct {
 	Discarded     int `json:"discarded"`
 	// ConversationsSentUnchanged have at least one draft sent nearly unchanged: hours saved count them.
 	ConversationsSentUnchanged int `json:"conversations_sent_unchanged"`
+	// Shadow is shadow auto-answer; a share link leaves it out.
+	Shadow *Shadow `json:"shadow,omitempty"`
+	// AutoAnswer is the replies AI sent by itself; a share link leaves it out.
+	AutoAnswer *AutoAnswer `json:"auto_answer,omitempty"`
 }
 
 // Metric names of results_members, after "<window>.".
@@ -162,7 +185,10 @@ const (
 
 // Metrics are every metric name a snapshot's members may hold.
 var Metrics = []string{MetricFirstResponse, MetricFirstResponseWaiting, MetricResolution, MetricUnresolved, MetricWithoutResolveTime,
-	MetricReopened, MetricVolume, MetricHandle, MetricAISentUnchanged, MetricAISentEdited, MetricAIDiscarded}
+	MetricReopened, MetricVolume, MetricHandle, MetricAISentUnchanged, MetricAISentEdited, MetricAIDiscarded,
+	MetricAIShadowEligible, MetricAIShadowWouldSend, MetricAIShadowPrecision, MetricAIShadowRight, MetricAIShadowWrong,
+	MetricAIShadowUnlabelled, MetricAIAutoSent, MetricAIAutoToCheck, MetricAIAutoCheckedRight, MetricAIAutoCheckedWrong,
+	MetricAIAutoConfirmed, MetricAIAutoDidnt, MetricSatisfactionAsked, MetricSatisfactionRated, MetricSatisfactionGood, MetricSatisfactionBad}
 
 // Compute applies the counting rules of docs/user/results.md to one side, for every window.
 func Compute(in Input) map[string]*Numbers {
@@ -189,6 +215,9 @@ func computeWindow(in Input, window Window) *Numbers {
 		}
 		n.Volume.Count++
 		add(MetricVolume, c.ID)
+		if c.AIAnswered && c.FirstReply == nil {
+			continue
+		}
 		if c.FirstReply == nil {
 			n.FirstResponse.Waiting++
 			add(MetricFirstResponseWaiting, c.ID)
@@ -222,6 +251,9 @@ func computeWindow(in Input, window Window) *Numbers {
 			n.AvailableOn = &available
 		}
 		n.AI = drafts(in, n, length)
+		n.AI.Shadow = shadow(in, n, window.Days)
+		n.AI.AutoAnswer = autoAnswer(in, n, window.Days)
+		n.Satisfaction = satisfactionWindow(in, n, length)
 	}
 	if n.AvailableOn != nil {
 		return n
@@ -351,11 +383,26 @@ func liveResolution(changes []StatusChange, settledBy time.Time) (*time.Time, in
 
 // median is the middle value (the mean of the two middle ones for an even count), nil below MinSample.
 func median(values []int64) *int64 {
-	if len(values) < MinSample {
+	return medianSorted(sortedCopy(values))
+}
+
+// p90 is the nearest-rank 90th percentile: the smallest value at least 90% of the values are at or
+// below; nil below MinSample.
+func p90(values []int64) *int64 {
+	return p90Sorted(sortedCopy(values))
+}
+
+func sortedCopy(values []int64) []int64 {
+	sorted := append([]int64(nil), values...)
+	slices.Sort(sorted)
+	return sorted
+}
+
+// medianSorted is median of values already in order.
+func medianSorted(sorted []int64) *int64 {
+	if len(sorted) < MinSample {
 		return nil
 	}
-	sorted := append([]int64(nil), values...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
 	middle := len(sorted) / 2
 	value := sorted[middle]
 	if len(sorted)%2 == 0 {
@@ -364,17 +411,75 @@ func median(values []int64) *int64 {
 	return &value
 }
 
-// p90 is the nearest-rank 90th percentile: the smallest value at least 90% of the values are at or
-// below. Nil below MinSample.
-func p90(values []int64) *int64 {
-	if len(values) < MinSample {
+// p90Sorted is p90 of values already in order.
+func p90Sorted(sorted []int64) *int64 {
+	if len(sorted) < MinSample {
 		return nil
 	}
-	sorted := append([]int64(nil), values...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
 	rank := int(math.Ceil(0.9 * float64(len(sorted))))
 	value := sorted[rank-1]
 	return &value
+}
+
+// medianAndP90 are median and p90 of values, worked out by selection instead of a sort (a year of a busy
+// team is 100,000 values a group); values is reordered.
+func medianAndP90(values []int64) (*int64, *int64) {
+	n := len(values)
+	if n < MinSample {
+		return nil, nil
+	}
+	middle := n / 2
+	value := selectNth(values, middle)
+	if n%2 == 0 {
+		// After the selection every value before middle is at most values[middle].
+		value = (slices.Max(values[:middle]) + value) / 2
+	}
+	rank := int(math.Ceil(0.9*float64(n))) - 1
+	high := selectNth(values[middle:], rank-middle)
+	return &value, &high
+}
+
+// selectNth reorders values so values[k] is the value a sort would put there, every value before it at
+// most it and every one after at least it, and returns it.
+func selectNth(values []int64, k int) int64 {
+	low, high := 0, len(values)-1
+	for low < high {
+		// The median of three as the pivot: sorted or reversed values stay linear.
+		middle := low + (high-low)/2
+		if values[middle] < values[low] {
+			values[middle], values[low] = values[low], values[middle]
+		}
+		if values[high] < values[low] {
+			values[high], values[low] = values[low], values[high]
+		}
+		if values[high] < values[middle] {
+			values[high], values[middle] = values[middle], values[high]
+		}
+		pivot := values[middle]
+		i, j := low, high
+		for i <= j {
+			for values[i] < pivot {
+				i++
+			}
+			for values[j] > pivot {
+				j--
+			}
+			if i <= j {
+				values[i], values[j] = values[j], values[i]
+				i++
+				j--
+			}
+		}
+		switch {
+		case k <= j:
+			high = j
+		case k >= i:
+			low = i
+		default:
+			return values[k]
+		}
+	}
+	return values[k]
 }
 
 // Members are the conversations each number counts, keyed "<window>.<metric>".

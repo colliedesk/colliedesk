@@ -17,8 +17,10 @@ import (
 type handler func(c *call, arguments map[string]any) (any, error)
 
 // register adds the tool to the server with the validation, the bearer hand-over and the error
-// mapping that every tool shares.
-func register(server *mcp.Server, spec Spec, rest *restClient) {
+// mapping that every tool shares, and returns the tool as registered.
+// output is the schema the tool list carries, which may name another tool for a shared shape
+// (advertisedOutputs); spec.Output stays the full schema the tests check results against.
+func register(server *mcp.Server, spec Spec, output json.RawMessage, rest *restClient, events analytics) *mcp.Tool {
 	var schema jsonschema.Schema
 	if err := json.Unmarshal([]byte(spec.Input), &schema); err != nil {
 		panic(fmt.Errorf("tool %s: input schema: %w", spec.Name, err))
@@ -36,21 +38,25 @@ func register(server *mcp.Server, spec Spec, rest *restClient) {
 	annotations := &mcp.ToolAnnotations{Title: spec.Title, ReadOnlyHint: spec.ReadOnly(), IdempotentHint: spec.Idempotent,
 		DestructiveHint: &destructive, OpenWorldHint: &openWorld}
 	tool := &mcp.Tool{Name: spec.Name, Title: spec.Title, Description: spec.Description, Annotations: annotations,
-		InputSchema: json.RawMessage(spec.Input), OutputSchema: json.RawMessage(spec.Output)}
+		InputSchema: json.RawMessage(spec.Input), OutputSchema: output}
 	server.AddTool(tool, func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return execute(ctx, request, spec, resolved, rest), nil
+		return execute(ctx, request, spec, resolved, rest, events), nil
 	})
+	return tool
 }
 
-func execute(ctx context.Context, request *mcp.CallToolRequest, spec Spec, input *jsonschema.Resolved, rest *restClient) (result *mcp.CallToolResult) {
-	c := &call{rest: rest, spec: spec}
+func execute(ctx context.Context, request *mcp.CallToolRequest, spec Spec, input *jsonschema.Resolved, rest *restClient, events analytics) (result *mcp.CallToolResult) {
+	c := &call{rest: rest, spec: spec, toolsets: loadedToolsets(ctx)}
 	who, started, end := callerOf(ctx), time.Now(), ending{outcome: outcomeOK}
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			end = ending{outcome: outcomeError, errorType: "panic", err: fmt.Errorf("panic: %v", recovered)}
 			result = failure(failureText(c, end.err))
 		}
-		end.log(ctx, who, spec.Name, time.Since(started))
+		took := time.Since(started)
+		end.log(ctx, who, spec.Name, took)
+		end.record(events.funnel, who, spec.Name, took)
+		events.toolCall(who, request, spec, end, took)
 	}()
 	token, ok := bearerFrom(request)
 	if !ok {
@@ -118,6 +124,9 @@ func parseArguments(raw json.RawMessage, schema *jsonschema.Resolved) (map[strin
 		if err := json.Unmarshal(raw, &arguments); err != nil {
 			return nil, fmt.Errorf("the arguments must be a JSON object")
 		}
+	}
+	if err := renameIDArgument(schema.Schema(), arguments); err != nil {
+		return nil, err
 	}
 	if err := schema.Validate(arguments); err != nil {
 		return nil, fmt.Errorf("%s", argumentProblem.Replace(err.Error()))

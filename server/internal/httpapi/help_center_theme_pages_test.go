@@ -46,10 +46,11 @@ func TestHelpCenterPagesShowTheBrand(t *testing.T) {
 	icon := uploadKBImage(t, api, admin, pngImage(9), http.StatusCreated)
 	base := "/help/" + slug
 
-	// An untouched help center sends what it always sent: no brand style sheet, logo or favicon.
+	// An untouched help center has no brand style sheet, logo or favicon of its own: its tab icon is blank.
 	before := visit(site, base, "192.0.2.60")
-	wantPage(t, before, http.StatusOK, []string{`<meta name="color-scheme" content="light dark">`, `<a class="brand" href="` + base + `">Brand Answers</a>`},
-		[]string{"/_/brand-", `rel="icon"`, "/_/logo/", "tel:", "mailto:"})
+	blank := `<link rel="icon" href="` + base + `/_/blank-icon.png">`
+	wantPage(t, before, http.StatusOK, []string{blank, `<meta name="color-scheme" content="light dark">`, `<a class="brand" href="` + base + `">Brand Answers</a>`},
+		[]string{"/_/brand-", "/_/icon/", "/_/logo/", "tel:", "mailto:"})
 	etag := before.Header().Get("ETag")
 
 	theme := fullTheme(logo.ID)
@@ -91,7 +92,7 @@ func TestHelpCenterPagesShowTheBrand(t *testing.T) {
 	// Fonts alone keep the visitor's light or dark setting.
 	kbCall(t, api, http.MethodPut, themePath, map[string]any{"custom_css": "", "body_font": "rounded-sans"}, admin, http.StatusOK, nil)
 	fontsOnly := visit(site, base, "192.0.2.60")
-	wantPage(t, fontsOnly, http.StatusOK, []string{brandLink, `<meta name="color-scheme" content="light dark">`}, []string{"/_/logo/", `rel="icon"`})
+	wantPage(t, fontsOnly, http.StatusOK, []string{blank, brandLink, `<meta name="color-scheme" content="light dark">`}, []string{"/_/logo/", "/_/icon/"})
 	if sheet := visit(site, brandSheet(t, fontsOnly), "192.0.2.60").Body.String(); strings.Contains(sheet, "--accent") || !strings.Contains(sheet, "--font-body:ui-rounded") {
 		t.Fatalf("fonts-only brand sheet:\n%s", sheet)
 	}

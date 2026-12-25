@@ -50,6 +50,16 @@ export function repliesThrough(settings: EmailChannelSettings | undefined): 'gma
   return settings.sending_from ? 'server' : 'none';
 }
 
+// Why a mailbox that was never finished needs attention, as opposed to one that broke (the sign-in was lost, sending
+// was paused).
+const unfinished = new Set(['no_inbound_secret', 'cannot_send', 'domain_unverified']);
+
+// forwardingSetAside: the person chose to go on before their mail forwards here (they skipped that step, or sent
+// themselves a test message instead), no customer mail came yet, and nothing that worked has broken.
+export const forwardingSetAside = (channel: Pick<Channel, 'status' | 'last_inbound_at'> | undefined, settings: EmailChannelSettings | undefined, memory: SetupMemory) =>
+  Boolean(channel && (memory.skipped?.includes('forward') || memory.testConversation)) && unfinished.has(channel?.status.reason_code ?? '')
+  && (!firstEmail(channel) || settings?.mail_through_mailbox === false);
+
 // testReplied: an outgoing reply on the test conversation was delivered.
 export const testReplied = (timeline: Pick<Message, 'kind' | 'delivery'>[] | undefined) =>
   Boolean(timeline?.some((message) => message.kind === 'outgoing' && message.delivery?.status === 'sent'));

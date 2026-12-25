@@ -83,10 +83,11 @@ func (p OutboundPolicy) notReadyReason(domainVerified bool, mailbox *mailboxStat
 func (s *Store) PrepareEmailReply(ctx context.Context, tx pgx.Tx, request channels.PrepareRequest) (channels.Prepared, error) {
 	workspaceID, conversationID := request.WorkspaceID, request.ConversationID
 	var supportAddress string
-	var verified bool
-	err := tx.QueryRow(ctx, `SELECT e.support_address,d.verified_at IS NOT NULL FROM email_channels e`+emailDomainJoin+`
+	var verified, sandbox bool
+	err := tx.QueryRow(ctx, `SELECT e.support_address,d.verified_at IS NOT NULL,
+		EXISTS(SELECT 1 FROM workspaces w WHERE w.id=e.workspace_id AND w.sandbox_of IS NOT NULL) FROM email_channels e`+emailDomainJoin+`
 		WHERE e.workspace_id=$1 AND e.channel_id::text=$2`, workspaceID, request.Channel.ID).
-		Scan(&supportAddress, &verified)
+		Scan(&supportAddress, &verified, &sandbox)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return channels.Prepared{}, fmt.Errorf("%w: The email channel is not connected.", ErrOutboundNotReady)
 	}
@@ -99,14 +100,30 @@ func (s *Store) PrepareEmailReply(ctx context.Context, tx pgx.Tx, request channe
 	}
 	recipients := 1 + len(request.CC)
 	prepared := channels.Prepared{Status: channels.DeliveryQueued, Recipients: recipients, Transport: mailbox.transport()}
+	if sandbox {
+		// Nothing leaves a sandbox (the database marks the delivery sent), so no server setting and no
+		// trial limit may fail its replies.
+		var assigned bool
+		if request.Retry {
+			if assigned, err = hasEmailIdentity(ctx, tx, workspaceID, request.MessageID); err != nil {
+				return channels.Prepared{}, err
+			}
+		}
+		if !assigned {
+			if err := s.assignEmailIdentity(ctx, tx, workspaceID, conversationID, supportAddress, &prepared); err != nil {
+				return channels.Prepared{}, err
+			}
+		}
+		return prepared, nil
+	}
 	if request.Retry {
 		if reason, code := s.outbound.notReadyReason(verified, mailbox); reason != "" {
 			return channels.Prepared{Status: channels.DeliveryFailed, Reason: reason, Code: code}, nil
 		}
 		// A reply first queued while its channel was off has no Message-ID and token yet.
-		var assigned bool
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(starts_with(external_id,'email:'),false) FROM messages WHERE workspace_id=$1 AND id=$2`, workspaceID, request.MessageID).Scan(&assigned); err != nil {
-			return channels.Prepared{}, fmt.Errorf("load reply: %w", err)
+		assigned, err := hasEmailIdentity(ctx, tx, workspaceID, request.MessageID)
+		if err != nil {
+			return channels.Prepared{}, err
 		}
 		if !assigned {
 			if err := s.assignEmailIdentity(ctx, tx, workspaceID, conversationID, supportAddress, &prepared); err != nil {
@@ -136,6 +153,15 @@ func (s *Store) PrepareEmailReply(ctx context.Context, tx pgx.Tx, request channe
 		prepared.Status, prepared.Reason, prepared.Code = channels.DeliveryFailed, reason, code
 	}
 	return prepared, nil
+}
+
+// hasEmailIdentity reports whether a reply already has its Message-ID.
+func hasEmailIdentity(ctx context.Context, tx pgx.Tx, workspaceID, messageID string) (bool, error) {
+	var assigned bool
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(starts_with(external_id,'email:'),false) FROM messages WHERE workspace_id=$1 AND id=$2`, workspaceID, messageID).Scan(&assigned); err != nil {
+		return false, fmt.Errorf("load reply: %w", err)
+	}
+	return assigned, nil
 }
 
 // assignEmailIdentity gives a reply its Message-ID and its conversation a reply token when it has none.

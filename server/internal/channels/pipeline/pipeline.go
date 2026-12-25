@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -276,12 +277,17 @@ func (p *Pipeline) readObject(ctx context.Context, key string) ([]byte, error) {
 func merge(items []channels.Inbound) channels.Inbound {
 	merged := items[0]
 	texts := make([]string, 0, len(items))
-	merged.Files = nil
+	merged.Files, merged.Recipients = nil, nil
 	for _, item := range items {
 		if strings.TrimSpace(item.Text) != "" {
 			texts = append(texts, item.Text)
 		}
 		merged.Files = append(merged.Files, item.Files...)
+		for _, address := range item.Recipients {
+			if !slices.Contains(merged.Recipients, address) {
+				merged.Recipients = append(merged.Recipients, address)
+			}
+		}
 		if item.Intent.Kind == channels.IntentCommand {
 			merged.Intent = item.Intent
 		}

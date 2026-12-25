@@ -9,15 +9,25 @@ import { saveState } from '../../features/settings/save-feedback';
 import { HelpTip } from '../../ui/help-tip';
 import type { ChannelPanelProps, ConnectProps } from '../registry';
 
-// Embed changes only the allowed origins: the channel's switch is the one place that turns the form on or off.
+// Embed changes the allowed origins and the article suggestions: the channel's switch is the one place that turns
+// the form on or off.
 function Embed({ channel, canManage }: ChannelPanelProps) {
   const client = useQueryClient();
   const save = useMutation({
     mutationFn: (origins: string[]) => channelsApi.update(channel.id, { config: { allowed_origins: origins } }),
     onSuccess: () => Promise.all([client.invalidateQueries({ queryKey: ['channels'] }), client.invalidateQueries({ queryKey: ['web-form'] })]),
   });
+  // Article suggestions save on the click, on their own: the origins being typed wait for Save.
+  const suggest = useMutation({
+    mutationFn: (on: boolean) => channelsApi.update(channel.id, { config: { request_suggestions: on } }),
+    // The answer is the channel as saved: the box keeps its new state while the lists catch up.
+    onSuccess: (saved) => {
+      client.setQueryData(['channel', channel.id], saved);
+      return Promise.all([['channels'], ['web-form']].map((queryKey) => client.invalidateQueries({ queryKey })));
+    },
+  });
   return <WebFormSection part="embed" settings={channel.config as WebFormSettings} canManage={canManage} save={saveState(save)}
-    onSave={(_enabled, origins) => save.mutateAsync(origins)} />;
+    onSave={(_enabled, origins) => save.mutateAsync(origins)} onSuggestions={suggest.mutateAsync} />;
 }
 
 // Connect adds the form, on, with the sites allowed to post to it.

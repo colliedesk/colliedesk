@@ -15,9 +15,15 @@ import (
 )
 
 // kbMediaInUse is true for an item, aliased m, that the current text of a live article (or one of its
-// translations) names: the library's "in use".
-const kbMediaInUse = `EXISTS(SELECT 1 FROM kb_article_media l JOIN kb_articles a ON a.workspace_id=l.workspace_id AND a.id=l.article_id
+// translations) names, or that a live article lists as a file: the library's "in use".
+const kbMediaInUse = `EXISTS(SELECT 1 FROM ` + kbMediaUses + ` l JOIN kb_articles a ON a.workspace_id=l.workspace_id AND a.id=l.article_id
 	WHERE l.workspace_id=m.workspace_id AND l.media_id=m.id AND l.current AND a.deleted_at IS NULL)`
+
+// kbMediaNamedByTemplate is true for a library item, on rows aliased m, whose id the text of a template
+// outside the trash holds: an article made from the template will show it, so it is in use, and it
+// stays private until such an article is published.
+const kbMediaNamedByTemplate = `EXISTS(SELECT 1 FROM kb_templates t WHERE t.workspace_id=m.workspace_id AND t.deleted_at IS NULL
+	AND strpos(t.body, m.id::text) > 0)`
 
 // kbMediaCursor is where a page of the library ends: the sort key of its last item and its id.
 type kbMediaCursor struct {
@@ -70,9 +76,9 @@ func (s *Store) ListKBMedia(ctx context.Context, workspaceID string, filter doma
 	}
 	switch filter.Usage {
 	case "in_use":
-		where += ` AND (` + kbMediaInUse + ` OR ` + kbMediaNamedByHelpCenter + `)`
+		where += ` AND (` + kbMediaInUse + ` OR ` + kbMediaNamedByHelpCenter + ` OR ` + kbMediaNamedByTemplate + `)`
 	case "unused":
-		where += ` AND NOT ` + kbMediaInUse + ` AND NOT ` + kbMediaNamedByHelpCenter
+		where += ` AND NOT ` + kbMediaInUse + ` AND NOT ` + kbMediaNamedByHelpCenter + ` AND NOT ` + kbMediaNamedByTemplate
 	case "missing_alt":
 		where += ` AND m.alt=''`
 	}
@@ -150,10 +156,10 @@ func addKBMediaUsage(ctx context.Context, tx pgx.Tx, workspaceID string, items [
 		ids[i] = item.ID
 	}
 	rows, err := tx.Query(ctx, `SELECT l.media_id::text,
-			count(*) FILTER (WHERE l.current AND a.deleted_at IS NULL),
-			count(*) FILTER (WHERE l.current AND a.deleted_at IS NOT NULL),
-			count(*) FILTER (WHERE NOT l.current)
-		FROM kb_article_media l JOIN kb_articles a ON a.workspace_id=l.workspace_id AND a.id=l.article_id
+			count(DISTINCT a.id) FILTER (WHERE l.current AND a.deleted_at IS NULL),
+			count(DISTINCT a.id) FILTER (WHERE l.current AND a.deleted_at IS NOT NULL),
+			count(DISTINCT a.id) FILTER (WHERE NOT l.current)
+		FROM `+kbMediaUses+` l JOIN kb_articles a ON a.workspace_id=l.workspace_id AND a.id=l.article_id
 		WHERE l.workspace_id=$1 AND l.media_id=ANY($2::uuid[]) GROUP BY l.media_id`, workspaceID, ids)
 	if err != nil {
 		return err
@@ -168,7 +174,7 @@ func addKBMediaUsage(ctx context.Context, tx pgx.Tx, workspaceID string, items [
 		return err
 	}
 	var logo, favicon *string
-	if err := tx.QueryRow(ctx, `SELECT logo_media_id::text, favicon_media_id::text FROM help_centers WHERE workspace_id=$1`, workspaceID).
+	if err := tx.QueryRow(ctx, `SELECT logo_media_id::text, favicon_media_id::text FROM help_centers WHERE workspace_id=$1 AND primary_help_center`, workspaceID).
 		Scan(&logo, &favicon); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -207,9 +213,10 @@ func (s *Store) GetKBMediaDetails(ctx context.Context, workspaceID, id string) (
 		if err := addKBMediaUsage(ctx, tx, workspaceID, items); err != nil {
 			return domain.KBMediaDetails{}, err
 		}
-		rows, err := tx.Query(ctx, `SELECT a.id::text,a.number,a.title,a.status,a.deleted_at IS NOT NULL,l.current
-			FROM kb_article_media l JOIN kb_articles a ON a.workspace_id=l.workspace_id AND a.id=l.article_id
-			WHERE l.workspace_id=$1 AND l.media_id=$2 ORDER BY a.deleted_at IS NOT NULL, NOT l.current, a.number`, workspaceID, id)
+		rows, err := tx.Query(ctx, `SELECT a.id::text,a.number,a.title,a.status,a.deleted_at IS NOT NULL,bool_or(l.current)
+			FROM `+kbMediaUses+` l JOIN kb_articles a ON a.workspace_id=l.workspace_id AND a.id=l.article_id
+			WHERE l.workspace_id=$1 AND l.media_id=$2 GROUP BY a.id
+			ORDER BY a.deleted_at IS NOT NULL, NOT bool_or(l.current), a.number`, workspaceID, id)
 		if err != nil {
 			return domain.KBMediaDetails{}, err
 		}
@@ -217,7 +224,11 @@ func (s *Store) GetKBMediaDetails(ctx context.Context, workspaceID, id string) (
 			var article domain.KBMediaArticle
 			return article, row.Scan(&article.ID, &article.Number, &article.Title, &article.Status, &article.InTrash, &article.Current)
 		})
-		return domain.KBMediaDetails{KBMedia: items[0].KBMedia, Articles: articles}, err
+		if err != nil {
+			return domain.KBMediaDetails{}, err
+		}
+		earlier, err := kbMediaEarlierVersions(ctx, tx, workspaceID, id)
+		return domain.KBMediaDetails{KBMedia: items[0].KBMedia, Articles: articles, EarlierVersions: earlier}, err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.KBMediaDetails{}, domain.ErrKBMediaNotFound

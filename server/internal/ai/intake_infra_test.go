@@ -141,7 +141,7 @@ func TestAutomaticIntakeStopsAtItsDailyLimit(t *testing.T) {
 	q.handleIntake()
 	q.intakeOn(t, nil)
 	one := 1
-	limits, err := q.service.SetAutomaticLimits(context.Background(), q.a.id, q.actor(q.a), 300, 30, nil, &one)
+	limits, err := q.service.SetAutomaticLimits(context.Background(), q.a.id, q.actor(q.a), 300, 30, nil, &one, nil)
 	if err != nil || limits.IntakePerDay != 1 || limits.DraftPerDay != ai.DefaultAutomaticDraftsPerDay {
 		t.Fatalf("limits = %+v, %v", limits, err)
 	}

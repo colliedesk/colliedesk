@@ -1,0 +1,27 @@
+// Strings of the reply drafts an agent token proposed (reply-draft-card.tsx): they load with the drafts, not with the
+// first screen, which has a size budget.
+export const replyDraftMessages = {
+  replyDraftBy: (person: string, token: string) => `Draft from ${token}, agent token of ${person}`,
+  replyDraftOf: (person: string) => `Draft from ${person}`,
+  draftText: 'Draft text',
+  sendDraft: 'Send',
+  discardDraft: 'Discard',
+  draftSendFailed: 'The draft could not be sent. Try again, or edit it.',
+  draftTo: (customer: string) => `To ${customer}`,
+  theCustomer: 'the customer',
+  draftCc: (addresses: string[]) => `Cc ${addresses.join(', ')}`,
+  draftCopies: 'Copies (untick to remove)',
+  draftCopy: (address: string) => `Copy ${address}`,
+  draftFiles: 'Files',
+  draftFilesKeep: 'Files (untick to leave one out)',
+  draftFileSend: (name: string) => `Send ${name}`,
+  earlierDrafts: (count: number) => `Earlier drafts (${count})`,
+  draftReplaced: 'Replaced by a newer draft',
+  draftExpired: 'Expired after a week',
+  draftDiscardedBy: (person: string) => `Discarded by ${person}`,
+  draftDiscardedOnClose: 'Discarded when the conversation was resolved or closed',
+  bringDraftBack: 'Bring back',
+  showOlderDrafts: 'Show older drafts',
+  olderDraftsFailed: 'Older drafts could not be loaded. Try again.',
+  draftRestoreFailed: 'The draft could not be brought back. Try again.',
+};

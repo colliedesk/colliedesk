@@ -98,6 +98,9 @@ func TestSkillsDescribeTheirPurposeAndLinkTheGuides(t *testing.T) {
 		if !strings.Contains(body, "colliedesk_whoami") || !strings.Contains(body, "tools_you_can_use") || !strings.Contains(body, "workspace is locked") {
 			t.Errorf("%s must start from colliedesk_whoami and its tools_you_can_use: a person's server may be older than the skill", skill)
 		}
+		if !strings.Contains(body, "`toolsets`") {
+			t.Errorf("%s must tell a tool of another toolset (whoami's `toolsets`) from one the server lacks: the connection lists only its loaded toolsets", skill)
+		}
 		_, reference, _ := strings.Cut(body, "## Reference")
 		links := link.FindAllString(body, -1)
 		if !link.MatchString(reference) {

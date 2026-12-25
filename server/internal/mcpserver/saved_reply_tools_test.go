@@ -36,17 +36,20 @@ func TestSendTokenManagesSavedRepliesWithHistoryTrashAndRestore(t *testing.T) {
 		t.Fatalf("get by title = %v", got)
 	}
 
-	if message := e.fails(session, "colliedesk_saved_reply_delete", map[string]any{"saved_reply_id": id, "updated_at": seen}); !strings.Contains(message, "changed by someone else") {
+	if message := e.fails(session, "colliedesk_saved_reply_trash", map[string]any{"saved_reply_id": id, "action": "delete", "updated_at": seen}); !strings.Contains(message, "changed by someone else") {
 		t.Errorf("delete with a stale updated_at: %q", message)
 	}
-	deleted := e.ok(session, "colliedesk_saved_reply_delete", map[string]any{"saved_reply_id": id, "updated_at": at(t, got, "saved_reply", "updated_at")})
-	if at(t, deleted, "in_trash") != true || !strings.Contains(deleted["next"].(string), "colliedesk_saved_reply_undelete") {
+	deleted := e.ok(session, "colliedesk_saved_reply_trash", map[string]any{"saved_reply_id": id, "action": "delete", "updated_at": at(t, got, "saved_reply", "updated_at")})
+	if at(t, deleted, "in_trash") != true || !strings.Contains(deleted["next"].(string), "colliedesk_saved_reply_trash") || !strings.Contains(deleted["next"].(string), "restore") {
 		t.Fatalf("delete = %v", deleted)
 	}
 	if replies := e.ok(session, "colliedesk_saved_replies_list", nil)["saved_replies"].([]any); len(replies) != 0 {
 		t.Fatalf("a deleted reply is listed: %v", replies)
 	}
-	trash := e.ok(session, "colliedesk_saved_replies_trash", nil)["saved_replies"].([]any)
+	if message := e.fails(session, "colliedesk_saved_replies_list", map[string]any{"limit": 5}); !strings.Contains(message, "trash true") {
+		t.Errorf("limit without trash: %q", message)
+	}
+	trash := e.ok(session, "colliedesk_saved_replies_list", map[string]any{"trash": true})["saved_replies"].([]any)
 	if len(trash) != 1 || at(t, trash[0], "id") != id || at(t, trash[0], "purges_at") == nil {
 		t.Fatalf("trash = %v", trash)
 	}
@@ -54,7 +57,10 @@ func TestSendTokenManagesSavedRepliesWithHistoryTrashAndRestore(t *testing.T) {
 		t.Errorf("get of a trashed reply = %v, want in_trash", got)
 	}
 
-	e.ok(session, "colliedesk_saved_reply_undelete", map[string]any{"saved_reply_id": id, "updated_at": at(t, trash[0], "updated_at")})
+	back := e.ok(session, "colliedesk_saved_reply_trash", map[string]any{"saved_reply_id": id, "action": "restore", "updated_at": at(t, trash[0], "updated_at")})
+	if at(t, back, "in_trash") != false || at(t, back, "saved_reply_id") != id || at(t, back, "saved_reply", "id") != id {
+		t.Fatalf("restore = %v", back)
+	}
 	current := e.ok(session, "colliedesk_saved_reply_get", map[string]any{"saved_reply_id": id})
 	restored := e.ok(session, "colliedesk_saved_reply_version_restore", map[string]any{"saved_reply_id": id, "version": 1, "updated_at": at(t, current, "saved_reply", "updated_at")})
 	if at(t, restored, "saved_reply", "team_text", "body") != "Hi {{customer.name}}, we refunded you." {
@@ -80,7 +86,7 @@ func TestLowerTiersProposeSavedReplyChangesThroughTheTools(t *testing.T) {
 
 	refusedWithoutPermission(t, e, w.draft, "colliedesk_saved_reply_update", map[string]any{"saved_reply_id": id, "updated_at": seen, "body": "Thanks a lot."})
 	refusedWithoutPermission(t, e, w.read, "colliedesk_saved_reply_create", map[string]any{"title": "Greeting", "body": "Hello."})
-	refusedWithoutPermission(t, e, w.draft, "colliedesk_saved_reply_delete", map[string]any{"saved_reply_id": id, "updated_at": seen})
+	refusedWithoutPermission(t, e, w.draft, "colliedesk_saved_reply_trash", map[string]any{"saved_reply_id": id, "action": "delete", "updated_at": seen})
 	refusedWithoutPermission(t, e, w.read, "colliedesk_saved_reply_version_restore", map[string]any{"saved_reply_id": id, "version": 1, "updated_at": seen})
 
 	_, after := e.rest(http.MethodGet, "/api/v1/saved-replies", nil, w.admin)
@@ -91,7 +97,7 @@ func TestLowerTiersProposeSavedReplyChangesThroughTheTools(t *testing.T) {
 	read := e.connect(w.read, "")
 	e.ok(read, "colliedesk_saved_replies_list", nil)
 	e.ok(read, "colliedesk_saved_reply_history", map[string]any{"saved_reply_id": id})
-	e.ok(read, "colliedesk_saved_replies_trash", nil)
+	e.ok(read, "colliedesk_saved_replies_list", map[string]any{"trash": true})
 }
 
 func TestSavedReplyToolsStayInTheirWorkspace(t *testing.T) {
@@ -104,16 +110,19 @@ func TestSavedReplyToolsStayInTheirWorkspace(t *testing.T) {
 	if replies := e.ok(session, "colliedesk_saved_replies_list", nil)["saved_replies"].([]any); len(replies) != 0 {
 		t.Fatalf("list shows another workspace's replies: %v", replies)
 	}
-	for tool, args := range map[string]map[string]any{
-		"colliedesk_saved_reply_get":             {"saved_reply_id": theirs},
-		"colliedesk_saved_reply_history":         {"saved_reply_id": theirs},
-		"colliedesk_saved_reply_update":          {"saved_reply_id": theirs, "updated_at": "2026-10-17T09:00:00Z", "body": "x"},
-		"colliedesk_saved_reply_delete":          {"saved_reply_id": theirs, "updated_at": "2026-10-17T09:00:00Z"},
-		"colliedesk_saved_reply_undelete":        {"saved_reply_id": theirs, "updated_at": "2026-10-17T09:00:00Z"},
-		"colliedesk_saved_reply_version_restore": {"saved_reply_id": theirs, "version": 1, "updated_at": "2026-10-17T09:00:00Z"},
+	for _, attempt := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"colliedesk_saved_reply_get", map[string]any{"saved_reply_id": theirs}},
+		{"colliedesk_saved_reply_history", map[string]any{"saved_reply_id": theirs}},
+		{"colliedesk_saved_reply_update", map[string]any{"saved_reply_id": theirs, "updated_at": "2026-10-17T09:00:00Z", "body": "x"}},
+		{"colliedesk_saved_reply_trash", map[string]any{"saved_reply_id": theirs, "action": "delete", "updated_at": "2026-10-17T09:00:00Z"}},
+		{"colliedesk_saved_reply_trash", map[string]any{"saved_reply_id": theirs, "action": "restore", "updated_at": "2026-10-17T09:00:00Z"}},
+		{"colliedesk_saved_reply_version_restore", map[string]any{"saved_reply_id": theirs, "version": 1, "updated_at": "2026-10-17T09:00:00Z"}},
 	} {
-		if message := e.fails(session, tool, args); !strings.Contains(message, "No saved reply") {
-			t.Errorf("%s on another workspace's reply: %q", tool, message)
+		if message := e.fails(session, attempt.tool, attempt.args); !strings.Contains(message, "No saved reply") {
+			t.Errorf("%s %v on another workspace's reply: %q", attempt.tool, attempt.args["action"], message)
 		}
 	}
 	if _, body := e.rest(http.MethodGet, "/api/v1/saved-replies/"+theirs+"/versions", nil, other.admin); len(body["items"].([]any)) != 1 {

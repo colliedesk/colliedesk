@@ -65,6 +65,23 @@ func (s *Service) remove(ctx context.Context, tx pgx.Tx, st state, now time.Time
 		// the wrong place. Deleting the row now would leave the real files behind for good.
 		return ActionNone, false, nil, fmt.Errorf("the database lists %d attachment(s) but the workspace directory is missing from the attachment storage; check ATTACHMENTS_DIR; workspace kept", files)
 	}
+	// Its sandbox goes with the row (sandbox_of cascades), so the sandbox's files go to the trash too.
+	var sandboxes []string
+	rows, err := tx.Query(ctx, `SELECT id::text FROM workspaces WHERE sandbox_of=$1`, st.WorkspaceID)
+	if err != nil {
+		return ActionNone, false, undo, err
+	}
+	if sandboxes, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		return ActionNone, false, undo, err
+	}
+	for _, sandbox := range sandboxes {
+		restore, _, err := s.config.Storage.Trash(ctx, sandbox, now)
+		if err != nil {
+			return ActionNone, false, undo, err
+		}
+		previous := undo
+		undo = func() error { return errors.Join(restore(), previous()) }
+	}
 	// The domain rows go with the workspace, so the provider domains they name are queued first; the
 	// queue outlives the workspace, and a sweep deletes the domains at the provider.
 	if _, err := tx.Exec(ctx, `INSERT INTO email_provider_domain_trash(workspace_id,provider_domain_id)

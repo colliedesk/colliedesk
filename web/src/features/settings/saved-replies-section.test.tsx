@@ -3,6 +3,8 @@ import type { ReactElement } from 'react';
 import { expect, test, vi } from 'vitest';
 import { ChangedElsewhereError, InvalidRequestError } from '../../api/client';
 import type { SavedReply, SavedReplyVersion, TrashedSavedReply } from '../../api/schemas';
+import { noActions } from '../../lib/on-send';
+import type { SavedReplyActions } from '../../lib/on-send';
 import { SavedRepliesSection } from './saved-replies-section';
 import { SettingsEditsProvider } from './settings-edits';
 
@@ -10,8 +12,8 @@ import { SettingsEditsProvider } from './settings-edits';
 const render = (ui: ReactElement) => renderPlain(ui, { wrapper: SettingsEditsProvider });
 const pressSave = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-const reply = (id: string, title: string, body: string): SavedReply => ({
-  id, title, body, created_by_agent_id: null, created_at: '2026-10-15T00:00:00Z', updated_at: '2026-10-15T00:00:00Z', last_change: null,
+const reply = (id: string, title: string, body: string, actions: SavedReplyActions = noActions): SavedReply => ({
+  id, title, body, actions, created_by_agent_id: null, created_at: '2026-10-15T00:00:00Z', updated_at: '2026-10-15T00:00:00Z', last_change: null,
 });
 const replies = [reply('1', 'Greeting', 'Hi {{customer.name}}'), reply('2', 'Refund steps', 'We refunded you.')];
 const handlers = () => ({ onCreate: vi.fn().mockResolvedValue(undefined), onUpdate: vi.fn().mockResolvedValue(undefined), onDelete: vi.fn().mockResolvedValue(undefined), onReload: vi.fn(),
@@ -20,7 +22,7 @@ const handlers = () => ({ onCreate: vi.fn().mockResolvedValue(undefined), onUpda
 const ada = { agent_id: '44444444-4444-4444-8444-444444444444', name: 'Ada Admin' };
 const version = (number: number, kind: SavedReplyVersion['kind'], body: string, token: string | null): SavedReplyVersion => ({
   version: number, kind, restored_from_version: null, changed_by: ada, token: token ? { id: null, label: token } : null, agent_request_id: null,
-  created_at: '2026-10-16T09:00:00Z', title: 'Greeting', body,
+  created_at: '2026-10-16T09:00:00Z', title: 'Greeting', body, actions: noActions,
 });
 
 test('lists every saved reply with its title and the start of its text, and names the variables', () => {
@@ -297,4 +299,107 @@ test('a new reply being typed is not hidden and kept by pressing Edit on another
   fireEvent.click(screen.getByRole('button', { name: 'Edit Greeting' }));
   expect(screen.getByRole('form', { name: 'Edit Greeting' })).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument();
+});
+
+// Macros (#117): a saved reply plus what sending it changes.
+const refundTag = { id: '55555555-5555-4555-8555-555555555551', name: 'refund' };
+const billingTag = { id: '55555555-5555-4555-8555-555555555552', name: 'billing' };
+const urgentTag = { id: '55555555-5555-4555-8555-555555555553', name: 'urgent' };
+const tagChoices = [refundTag, billingTag, urgentTag];
+const lan = { id: '66666666-6666-4666-8666-666666666661', name: 'Lan Pham', active: true };
+const minh = { id: '66666666-6666-4666-8666-666666666662', name: 'Minh Tran', active: false };
+const macro = reply('3', 'Refund approved', 'Your refund is approved.', { status: 'resolved', priority: null, assignee: 'me', add_tags: [refundTag, billingTag], remove_tags: [] });
+
+test('a reply with actions says what it does on send under its text; a plain reply has no such line', () => {
+  render(<SavedRepliesSection replies={[...replies, macro]} {...handlers()} team={[lan]} tags={tagChoices} />);
+  const items = screen.getAllByRole('listitem');
+  expect(within(items[2]).getByText(/On send: Sets Resolved · Assigns to me · Adds refund, billing/)).toBeInTheDocument();
+  expect(items[0].querySelector('.on-send-line')).toBeNull();
+});
+
+test('Add actions opens the Actions on Status; the new reply is saved with only what was set', async () => {
+  const actions = handlers();
+  render(<SavedRepliesSection replies={[]} {...actions} team={[lan, minh]} tags={tagChoices} />);
+  fireEvent.click(screen.getByRole('button', { name: 'New saved reply' }));
+  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Refund approved' } });
+  fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'Approved.' } });
+  expect(screen.queryByRole('group', { name: 'Actions' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Add actions' }));
+  expect(screen.getByLabelText('Status')).toHaveFocus();
+  // Spam is never offered, and only active teammates (Minh is deactivated) besides Me and Nobody.
+  expect(within(screen.getByLabelText('Status')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Don’t change', 'Open', 'Pending', 'Resolved', 'Closed']);
+  expect(within(screen.getByLabelText('Assign to')).getAllByRole('option').map((option) => option.textContent))
+    .toEqual(['Don’t change', 'Me (whoever sends it)', 'Nobody (unassign)', 'Lan Pham']);
+  fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'resolved' } });
+  fireEvent.change(screen.getByLabelText('Assign to'), { target: { value: lan.id } });
+  fireEvent.click(within(screen.getByRole('group', { name: 'Add tags' })).getByRole('button', { name: 'Add tag' }));
+  fireEvent.click(within(screen.getByRole('group', { name: 'Tags to add' })).getByLabelText('refund'));
+  pressSave();
+  expect(actions.onCreate).toHaveBeenCalledWith('Refund approved', 'Approved.', { status: 'resolved', assignee: { agent_id: lan.id }, add_tag_ids: [refundTag.id] });
+});
+
+test('editing a reply with actions opens them; Remove all actions saves it as a plain reply', () => {
+  const actions = handlers();
+  render(<SavedRepliesSection replies={[macro]} {...actions} team={[lan]} tags={tagChoices} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Refund approved' }));
+  expect(screen.getByLabelText('Status')).toHaveValue('resolved');
+  expect(within(screen.getByRole('group', { name: 'Add tags' })).getByText('billing')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove all actions' }));
+  expect(screen.queryByLabelText('Status')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Add actions' })).toHaveAttribute('aria-expanded', 'false');
+  pressSave();
+  expect(actions.onUpdate).toHaveBeenCalledWith('3', { title: 'Refund approved', body: 'Your refund is approved.', updated_at: macro.updated_at, actions: {} });
+});
+
+test('an edit that leaves the actions as they were does not send them', () => {
+  const actions = handlers();
+  render(<SavedRepliesSection replies={[macro]} {...actions} team={[lan]} tags={tagChoices} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Refund approved' }));
+  fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'Approved today.' } });
+  pressSave();
+  expect(actions.onUpdate).toHaveBeenCalledWith('3', { title: 'Refund approved', body: 'Approved today.', updated_at: macro.updated_at });
+});
+
+test('a tag both added and removed is refused before it is sent, under Remove tags and at the top', async () => {
+  const actions = handlers();
+  render(<SavedRepliesSection replies={[macro]} {...actions} team={[lan]} tags={tagChoices} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Refund approved' }));
+  fireEvent.click(within(screen.getByRole('group', { name: 'Remove tags' })).getByRole('button', { name: 'Add tag' }));
+  fireEvent.click(within(screen.getByRole('group', { name: 'Tags to remove' })).getByLabelText('billing'));
+  expect(screen.getByRole('group', { name: 'Remove tags' })).toHaveAccessibleDescription('billing is also in Add tags. Keep it in one of the two.');
+  pressSave();
+  expect(await screen.findByRole('alert')).toHaveTextContent('A tag can’t be added and removed by the same reply: billing.');
+  expect(actions.onUpdate).not.toHaveBeenCalled();
+});
+
+test('a reply assigning a deactivated teammate keeps them chosen, marked in words', () => {
+  const handed = reply('4', 'Hand over to Minh', 'Passing this on.', { ...noActions, assignee: { agent_id: minh.id, name: minh.name } });
+  render(<SavedRepliesSection replies={[handed]} {...handlers()} team={[lan, minh]} tags={tagChoices} />);
+  expect(screen.getByText('Minh Tran (deactivated)')).toHaveClass('on-send-gone');
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Hand over to Minh' }));
+  expect(screen.getByLabelText('Assign to')).toHaveDisplayValue('Minh Tran (deactivated)');
+  expect(screen.getByText('Minh Tran is deactivated. Pick someone, or Don’t change.')).toBeInTheDocument();
+});
+
+test('History says the actions of each version and marks the versions that changed them; the trash keeps the line', async () => {
+  const withActions = (number: number, actions: SavedReplyActions) => ({ ...version(number, 'edit', 'Hi', null), actions });
+  const loadHistory = vi.fn().mockResolvedValue({ items: [withActions(2, macro.actions), withActions(1, noActions)], next_before_version: null });
+  const loadTrash = vi.fn().mockResolvedValue({ items: [{ ...macro, deleted_at: '2026-10-16T09:00:00Z', deleted_by: ada, purges_at: '2026-11-15T09:00:00Z' } satisfies TrashedSavedReply], next_cursor: null });
+  render(<SavedRepliesSection replies={[macro]} {...handlers()} loadHistory={loadHistory} loadTrash={loadTrash} now={new Date('2026-10-17T09:00:00Z')} />);
+  fireEvent.click(screen.getByRole('button', { name: 'History of Refund approved' }));
+  const versions = await screen.findAllByRole('listitem', {}, { timeout: 3000 }).then(() => screen.getByRole('region', { name: 'History of Refund approved' }));
+  await waitFor(() => expect(within(versions).getByText('Actions changed')).toBeInTheDocument());
+  expect(within(versions).getByText('No actions')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Trash' }));
+  const trash = await screen.findByRole('region', { name: 'Trash' });
+  await waitFor(() => expect(within(trash).getByText(/On send: Sets Resolved/)).toBeInTheDocument());
+});
+
+test('a role that cannot read the team still sees the teammate a reply assigns, unmarked', () => {
+  const handed = reply('5', 'Hand over to Lan', 'Passing this on.', { ...noActions, assignee: { agent_id: lan.id, name: lan.name } });
+  render(<SavedRepliesSection replies={[handed]} {...handlers()} tags={tagChoices} />);
+  expect(screen.queryByText(/deactivated/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Hand over to Lan' }));
+  expect(screen.getByLabelText('Assign to')).toHaveDisplayValue('Lan Pham');
+  expect(screen.queryByText(/is deactivated/)).not.toBeInTheDocument();
 });

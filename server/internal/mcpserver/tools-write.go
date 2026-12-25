@@ -15,6 +15,8 @@ type updateArgs struct {
 	AddTags        []string `json:"add_tags"`
 	RemoveTags     []string `json:"remove_tags"`
 	Notify         *bool    `json:"notify"`
+	// Fields are values of conversation fields by field name; null erases one.
+	Fields map[string]*string `json:"fields"`
 }
 
 type updateOut struct {
@@ -27,8 +29,8 @@ func conversationUpdate(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if args.Status == "" && args.Priority == "" && args.Assignee == "" && len(args.AddTags) == 0 && len(args.RemoveTags) == 0 {
-		return nil, &toolError{"Nothing to change. Give at least one of status, priority, assignee, add_tags or remove_tags."}
+	if args.Status == "" && args.Priority == "" && args.Assignee == "" && len(args.AddTags) == 0 && len(args.RemoveTags) == 0 && len(args.Fields) == 0 {
+		return nil, &toolError{"Nothing to change. Give at least one of status, priority, assignee, add_tags, remove_tags or fields."}
 	}
 	c.notFound = notFoundConversation(args.ConversationID)
 	// Everything is looked up and checked before the first write, so a bad name changes nothing.
@@ -48,6 +50,13 @@ func conversationUpdate(c *call, arguments map[string]any) (any, error) {
 			return nil, err
 		}
 		changes["assignee_id"] = assignee
+	}
+	fields, err := c.fieldChanges(args.ConversationID, args.Fields)
+	if err != nil {
+		return nil, err
+	}
+	if fields != nil {
+		changes["fields"] = fields
 	}
 	add, missing, err := c.splitNewTags(args.AddTags)
 	if err != nil {

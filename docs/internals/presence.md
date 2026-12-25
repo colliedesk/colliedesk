@@ -5,13 +5,17 @@ Decisions and traps behind `PUT` / `DELETE /api/v1/conversations/{id}/presence` 
 
 ## A poll, not a push channel
 
-The server has no push channel (no SSE, websocket or `LISTEN`/`NOTIFY`); the inbox learns of changes
-by polling `GET /api/v1/inbox/activity` every 20 seconds. Presence follows the same model: a tab with
+The inbox has no push channel (no SSE or websocket); it learns of changes by polling `GET /api/v1/inbox/activity` every 20 seconds. Presence follows the same model: a tab with
 a conversation open sends `PUT .../presence` every `heartbeat_seconds` (5 while visible), and the
 answer lists the others, so one request both announces and reads. SSE was rejected for now: it holds
 one of the browser's six HTTP/1.1 connections per tab for good (the ticket-open order in
 `performance.md` counts on them), needs a fan-out between processes, and needs proxy buffering off on
-self-hosted installs.
+self-hosted installs. Live chat ([live-chat.md](live-chat.md)) is the one long-poll: one held
+`GET /api/v1/live-chats?wait=25` per tab, only while a help chat answers live, woken by
+`LISTEN`/`NOTIFY`. Each answer is complete JSON, so no proxy setting matters, and it ends every 25
+seconds. A presence `PUT` that starts, edits or stops a reply on a conversation with a live chat
+notifies it (one statement, only then), which is the visitor's "typing"; a heartbeat that changes
+nothing notifies nobody.
 
 ## Stored in PostgreSQL, UNLOGGED
 

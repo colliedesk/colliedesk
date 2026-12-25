@@ -11,9 +11,9 @@ const article = '44444444-4444-4444-8444-444444444444';
 
 function draft(change: Partial<AIDraft> = {}): AIDraft {
   return { id: '55555555-5555-4555-8555-555555555555', conversation_id: conversation, status: 'ready', source: 'ai', cc: null, written_by: null, files: [], error_code: null, prompt: '', text: 'Hi Ada, open tray two.',
-    missing_info: 'Which printer model?', sources: [{ kind: 'kb_article', id: article, number: 4, title: 'Printer paper jams' }],
+    missing_info: 'Which printer model?', sources: [{ kind: 'kb_article', id: article, number: 4, title: 'Printer paper jams' }], lookups: [],
     warnings: [{ kind: 'email', value: 'grace@other.example' }], model: 'claude-sonnet-5-5', outcome: null, similarity: null, sent_message_id: null,
-    requested_by_agent_id: agent, automatic: false, answers_message_id: null, reply_needed: null, created_at: '2026-10-22T10:00:00Z', ready_at: '2026-10-22T10:00:05Z', decided_at: null, decided_by_name: null, restored_at: null, ...change };
+    requested_by_agent_id: agent, automatic: false, answers_message_id: null, reply_needed: null, created_at: '2026-10-22T10:00:00Z', ready_at: '2026-10-22T10:00:05Z', decided_at: null, decided_by_name: null, restored_at: null, auto_send_candidate: null, would_auto_send: null, auto_send_excluded: null, gate_snapshot: null, auto_send_at: null, auto_send_stopped_at: null, auto_send_stopped_reason: null, auto_send_stopped_by_name: null, procedure: null, procedure_pick: null, procedure_chosen_by: null, ...change };
 }
 
 type Route = (url: string, init?: RequestInit) => unknown;
@@ -46,6 +46,15 @@ test('a ready draft shows what to check, what is missing and its sources, and go
   expect(onUse).toHaveBeenCalledWith('Hi Ada, open tray two.', 'below', draft().id, ['grace@other.example']);
   fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
   expect(onUse).toHaveBeenLastCalledWith('Hi Ada, open tray two.', 'replace', draft().id, ['grace@other.example']);
+});
+
+test('a draft that warns about a link it made up still shows, with the link to check', async () => {
+  // The server warns about a link no article or message in the conversation has (kind "link").
+  const linked = draft({ text: 'See https://help.example/reset for the steps.', warnings: [{ kind: 'link', value: 'https://help.example/reset' }] });
+  serve((url) => (url.endsWith('/ai-drafts') ? { next_before: null, items: [linked] } : linked));
+  render(wrap(<AIDraftPanel conversationId={conversation} agentId={agent} hasText onUse={vi.fn()} onClose={vi.fn()} />));
+  expect(await screen.findByText('See https://help.example/reset for the steps.')).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('https://help.example/reset (a link no article or message here has)');
 });
 
 test('asking for a draft sends the prompt and shows it being written until it is ready', async () => {
@@ -139,7 +148,7 @@ test('a draft whose reading fails stops asking instead of asking in a loop', asy
 test('the button of the closed panel says a draft is ready', async () => {
   serve(() => ({ next_before: null, items: [draft()] }));
   render(wrap(<ReplyComposer onSubmit={vi.fn()} aiDraftsFor={conversation} agentId={agent} />));
-  expect(await screen.findByRole('button', { name: /^Draft with AI,\s*Draft ready$/ })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /^Draft with AI,\s*Ready$/ })).toBeInTheDocument();
 });
 
 test('the button says nothing about a draft once it is in the box, and follows a draft that became ready', async () => {
@@ -182,9 +191,9 @@ test('when reply drafts are off, an agent sees no AI tool and an admin gets the 
   expect(screen.queryByRole('button', { name: /Draft with AI/ })).toBeNull();
   expect(screen.queryByRole('link', { name: /Draft with AI/ })).toBeNull();
   rerender(wrap(<ReplyComposer onSubmit={vi.fn()} aiDraftsOff canManage />));
-  const off = screen.getByRole('link', { name: 'Draft with AI (off)' });
+  const off = screen.getByRole('link', { name: 'Turn on AI drafts' });
   expect(off).toHaveAttribute('href', '/settings/ai');
-  expect(off).toHaveAccessibleDescription('Reply drafts are off. Turn them on in Settings → Built-in AI.');
+  expect(off).toHaveAccessibleDescription('Opens Settings → Built-in AI in a new tab');
   // The app's own Settings link stays the only link named Settings.
   expect(screen.queryByRole('link', { name: /Settings/ })).toBeNull();
 });

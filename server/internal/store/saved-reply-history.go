@@ -25,7 +25,7 @@ func savedReplyListSelect(trash bool) string {
 		extra = `,r.deleted_at,r.deleted_by_agent_id::text,COALESCE(NULLIF(d.display_name,''),d.email)`
 		join = ` LEFT JOIN agents d ON d.workspace_id=r.workspace_id AND d.id=r.deleted_by_agent_id`
 	}
-	return `SELECT r.id::text,r.title,r.body,r.created_by_agent_id::text,r.created_at,r.updated_at,` + savedReplyChangeColumns + extra + `
+	return `SELECT r.id::text,r.title,r.body,r.actions,r.created_by_agent_id::text,r.created_at,r.updated_at,` + savedReplyChangeColumns + extra + `
 	FROM saved_replies r
 	LEFT JOIN LATERAL (SELECT * FROM saved_reply_versions x WHERE x.workspace_id=r.workspace_id AND x.saved_reply_id=r.id ORDER BY x.version DESC LIMIT 1) v ON true
 	LEFT JOIN agents a ON a.workspace_id=v.workspace_id AND a.id=v.changed_by_agent_id` + join
@@ -70,7 +70,8 @@ func savedReplyPerson(id, name *string) *domain.SavedReplyPerson {
 func scanListedSavedReply(row pgx.Row, trash *domain.TrashedSavedReply) (domain.TrashedSavedReply, error) {
 	var item domain.TrashedSavedReply
 	var change changeRow
-	targets := append([]any{&item.ID, &item.Title, &item.Body, &item.CreatedByAgentID, &item.CreatedAt, &item.UpdatedAt}, change.targets()...)
+	var actions []byte
+	targets := append([]any{&item.ID, &item.Title, &item.Body, &actions, &item.CreatedByAgentID, &item.CreatedAt, &item.UpdatedAt}, change.targets()...)
 	var deleterID, deleterName *string
 	if trash != nil {
 		targets = append(targets, &item.DeletedAt, &deleterID, &deleterName)
@@ -80,6 +81,10 @@ func scanListedSavedReply(row pgx.Row, trash *domain.TrashedSavedReply) (domain.
 	}
 	item.CreatedAt, item.UpdatedAt = domain.UTC(item.CreatedAt), domain.UTC(item.UpdatedAt)
 	item.LastChange = change.change()
+	var err error
+	if item.RawActions, err = readSavedReplyActions(actions); err != nil {
+		return item, err
+	}
 	if trash != nil {
 		item.DeletedAt = domain.UTC(item.DeletedAt)
 		item.DeletedBy = savedReplyPerson(deleterID, deleterName)
@@ -93,9 +98,9 @@ func scanListedSavedReply(row pgx.Row, trash *domain.TrashedSavedReply) (domain.
 func addSavedReplyVersion(ctx context.Context, tx pgx.Tx, workspaceID, replyID string, actor Actor, kind string, restoredFrom *int) (*domain.SavedReplyChange, error) {
 	var change changeRow
 	err := tx.QueryRow(ctx, `WITH v AS (
-		INSERT INTO saved_reply_versions(workspace_id,saved_reply_id,version,kind,restored_from_version,title,body,changed_by_agent_id,token_id,token_label,agent_request_id,created_at)
+		INSERT INTO saved_reply_versions(workspace_id,saved_reply_id,version,kind,restored_from_version,title,body,actions,changed_by_agent_id,token_id,token_label,agent_request_id,created_at)
 		SELECT r.workspace_id,r.id,COALESCE((SELECT max(version) FROM saved_reply_versions WHERE workspace_id=$1 AND saved_reply_id=$2),0)+1,
-			$3,$4,r.title,r.body,$5,t.id,t.label,$7,clock_timestamp()
+			$3,$4,r.title,r.body,r.actions,$5,t.id,t.label,$7,clock_timestamp()
 		FROM saved_replies r LEFT JOIN sessions t ON t.workspace_id=r.workspace_id AND t.id=$6
 		WHERE r.workspace_id=$1 AND r.id=$2
 		RETURNING *)
@@ -128,9 +133,17 @@ func (s *Store) ListTrashedSavedReplies(ctx context.Context, workspaceID string,
 		if err != nil {
 			return nil, err
 		}
-		return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.TrashedSavedReply, error) {
+		items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.TrashedSavedReply, error) {
 			return scanListedSavedReply(row, &domain.TrashedSavedReply{})
 		})
+		if err != nil {
+			return nil, err
+		}
+		named := make([]*domain.SavedReply, len(items))
+		for index := range items {
+			named[index] = &items[index].SavedReply
+		}
+		return items, nameSavedReplies(ctx, tx, workspaceID, named)
 	})
 	if err != nil {
 		return nil, "", fmt.Errorf("list saved reply trash: %w", err)
@@ -175,21 +188,36 @@ func (s *Store) SavedReplyVersions(ctx context.Context, workspaceID, id string, 
 		if !exists {
 			return nil, domain.ErrSavedReplyNotFound
 		}
-		rows, err := tx.Query(ctx, `SELECT `+savedReplyChangeColumns+`,v.title,v.body FROM saved_reply_versions v
+		rows, err := tx.Query(ctx, `SELECT `+savedReplyChangeColumns+`,v.title,v.body,v.actions FROM saved_reply_versions v
 			LEFT JOIN agents a ON a.workspace_id=v.workspace_id AND a.id=v.changed_by_agent_id
 			WHERE v.workspace_id=$1 AND v.saved_reply_id=$2 AND v.version<$3 ORDER BY v.version DESC LIMIT $4`, workspaceID, id, before, limit+1)
 		if err != nil {
 			return nil, err
 		}
-		return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.SavedReplyVersion, error) {
+		versions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.SavedReplyVersion, error) {
 			var change changeRow
 			var version domain.SavedReplyVersion
-			if err := row.Scan(append(change.targets(), &version.Title, &version.Body)...); err != nil {
+			var actions []byte
+			if err := row.Scan(append(change.targets(), &version.Title, &version.Body, &actions)...); err != nil {
 				return version, err
 			}
 			version.SavedReplyChange = *change.change()
-			return version, nil
+			var err error
+			version.RawActions, err = readSavedReplyActions(actions)
+			return version, err
 		})
+		if err != nil {
+			return nil, err
+		}
+		all := make([]domain.SavedReplyActions, len(versions))
+		for index := range versions {
+			all[index] = versions[index].RawActions
+		}
+		names, err := loadSavedReplyNames(ctx, tx, workspaceID, all)
+		for index := range versions {
+			versions[index].Actions = names.view(versions[index].RawActions)
+		}
+		return versions, err
 	})
 	if errors.Is(err, domain.ErrSavedReplyNotFound) {
 		return nil, 0, err

@@ -1,0 +1,28 @@
+{{define "content"}}
+{{- $f := .Request}}{{$b := $f.Before}}{{$t := .BeforeText}}
+<section class="page-head request-head"><h1>{{$t.Title}}</h1>
+<p class="lede">{{$t.Lede}} <a class="request-skip" href="#r-send">{{$t.Skip}}</a></p></section>
+<ol class="results request-suggestions" aria-label="{{$t.ListLabel}}">
+{{- range $i, $a := $b.Articles}}
+<li>
+<a class="result-title" id="sg-{{$i}}" href="{{.URL}}" target="_blank" rel="noopener">{{.Title}}<span class="visually-hidden"> {{$t.NewTab}}</span><svg class="new-tab" aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3h7v7"/><path d="M10 14 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg></a>
+{{- with .Collection}}<span class="result-where">{{.}}</span>{{end}}
+{{- with .Excerpt}}<p>{{.}}</p>{{end}}
+<form class="request-actions" method="post" enctype="multipart/form-data" action="{{$b.AvoidedURL}}"><input type="hidden" name="token" value="{{$b.Token}}"><input type="hidden" name="article" value="{{.Number}}"><input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="collection" value="{{.Collection}}"><input type="hidden" name="email" value="{{$f.Email}}"><input type="hidden" name="subject" value="{{$f.Subject}}"><input type="hidden" name="description" value="{{$f.Description}}">
+<button type="submit" class="request-secondary" aria-describedby="sg-{{$i}}">{{$t.Answered}}</button></form>
+</li>
+{{- end}}
+</ol>
+{{- with $b.AskURL}}<p class="request-ask">{{$t.AskBefore}} <a href="{{.}}">{{$t.AskLink}}</a></p>{{end}}
+<section class="request-send" id="r-send" aria-labelledby="r-send-title">
+<h2 id="r-send-title">{{$t.StillTitle}}</h2>
+<p>{{$t.Ready}}</p>
+<div class="request-quote"><strong>{{$f.Subject}}</strong><span>{{printf $t.From $f.Email}}</span><p>{{$f.Description}}</p></div>
+<form class="request-actions" method="post" enctype="multipart/form-data" action="{{$b.SendURL}}">
+<input type="hidden" name="email" value="{{$f.Email}}"><input type="hidden" name="subject" value="{{$f.Subject}}"><input type="hidden" name="description" value="{{$f.Description}}"><input type="hidden" name="suggested" value="{{if $b.Token}}{{$b.Token}}{{else}}-{{end}}">
+<button type="submit" class="request-primary">{{$t.Send}}</button>
+<button type="submit" class="request-secondary" name="step" value="edit">{{$t.Edit}}</button>
+</form>
+<p class="request-hint">{{.R.SevenDays}}</p>
+</section>
+{{end}}

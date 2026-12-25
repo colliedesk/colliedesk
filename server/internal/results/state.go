@@ -53,9 +53,18 @@ func RecordImportFinished(ctx context.Context, tx pgx.Tx, workspaceID, source st
 // MarkImportUndone forgets the baseline when its import is undone, in the undo's transaction: the
 // next import to finish becomes the baseline.
 func MarkImportUndone(ctx context.Context, tx pgx.Tx, workspaceID, source string) error {
-	if _, err := tx.Exec(ctx, `UPDATE results_state SET baseline_source=NULL,baseline_anchor_at=NULL,baseline_import_status=NULL,baseline_import_cause=NULL,baseline_dirty=true
-		WHERE workspace_id=$1 AND baseline_source=$2`, workspaceID, source); err != nil {
+	tag, err := tx.Exec(ctx, `UPDATE results_state SET baseline_source=NULL,baseline_anchor_at=NULL,baseline_import_status=NULL,baseline_import_cause=NULL,baseline_dirty=true,
+			history_inputs='{}',history_claimed_until=NULL
+		WHERE workspace_id=$1 AND baseline_source=$2`, workspaceID, source)
+	if err != nil {
 		return fmt.Errorf("forget the results baseline: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	// The history counts the undone import's tickets, so it goes at once.
+	if _, err := tx.Exec(ctx, `DELETE FROM results_snapshots WHERE workspace_id=$1 AND kind='history'`, workspaceID); err != nil {
+		return fmt.Errorf("forget the history of the undone import: %w", err)
 	}
 	return nil
 }

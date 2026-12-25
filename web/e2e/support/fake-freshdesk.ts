@@ -32,9 +32,13 @@ import { ports, scratchDir } from './checkout';
 //     (resolved) and 3 (closed) resolved at 40 minutes, closed ones closed at 45
 //   canned responses: folder 801 "General" holds 2 (ids 9101, 9102), personal folder 802 "My drafts" holds 1 (id 9103)
 //   tags: every 3rd ticket "billing"; ticket ids 1, 4, 7, ... "shipping" and "vip"
+//   ticket fields (#443): "Order number" (text) on every ticket, "Plan" (dropdown) on every 2nd (150); none needed to close
+// Between two steps of a test, changeTicket answers in Freshdesk after the import (#98, the sync until the
+// team switches): the ticket gets a newer updated_at, a new status, the tag "followup" and one more customer
+// reply with an attachment (id 920_000 + ticket id), as a ticket a team still works in Freshdesk does.
 export const fixture = {
   tickets: 300, archivedTicket: 150, contacts: 120, inactiveContacts: 12, messages: 960, attachments: 40, timeEntries: 15,
-  searchableTicket: 42, searchableWord: 'Rotterdam', savedReplies: 2, personalCanned: 1,
+  searchableTicket: 42, searchableWord: 'Rotterdam', savedReplies: 2, personalCanned: 1, orderNumbers: 300, plans: 150,
   kbArticleCreatedAt: '2023-05-01T09:00:00Z', kbArticleUpdatedAt: '2023-06-01T09:00:00Z',
 } as const;
 
@@ -48,7 +52,15 @@ const requesterIndex = (id: number) => (id - 1) % fixture.contacts;
 export const contactEmail = (index: number) => index === fixture.contacts - 1 ? null : `customer${index + 1}@shop${index % 7}.example`;
 export const requesterEmail = (id: number) => contactEmail(requesterIndex(id));
 
-interface Options { apiKey: string; agentEmail: string; archiveForbidden?: boolean; cannedUnavailable?: boolean; knowledgeBase?: boolean; links?: boolean; fixed?: boolean }
+// recentTopics (#349, drafts after an import): every ticket solved in the 25 days before now, its subject one of four
+// questions asked again and again (a reply or a forward of them too): 40% refunds, 30% delivery, 20% login, 10% invoices.
+interface Options { apiKey: string; agentEmail: string; archiveForbidden?: boolean; cannedUnavailable?: boolean; knowledgeBase?: boolean; links?: boolean; fixed?: boolean; recentTopics?: boolean; history?: boolean }
+// history (#350, In your history): the same four questions over the 75 days before now, so a month's number can be
+// given; with knowledgeBase too, two more published articles answer two of them word for word: the refund one, written
+// before the tickets (still asked), and the parcel one, written after them (published).
+export const recentTopics = ['How do I get a refund for a cancelled order', 'My parcel has not arrived yet', 'I cannot log in to my account', 'Please send a copy of my invoice'] as const;
+const recentTopicOf = (id: number) => recentTopics[id % 10 < 4 ? 0 : id % 10 < 7 ? 1 : id % 10 < 9 ? 2 : 3];
+const recentPrefix = (id: number) => ['', 'Re: ', 'RE: Fwd: '][id % 3];
 
 // The main server imports in the app (`collie serve`, built with -tags e2e) from this fake at fixed
 // addresses: the server reads them once at start, while the fake starts with its test. The
@@ -68,6 +80,8 @@ export class FakeFreshdesk {
   private api?: Server;
   private files?: Server;
   private throttled = false;
+  // The tickets changed in Freshdesk since the import, and their new status.
+  private readonly changed = new Map<number, { status: number; at: number }>();
   apiURL = '';
   filesURL = '';
   caPath = '';
@@ -106,6 +120,15 @@ export class FakeFreshdesk {
 
   count(path: string): number { return this.requests.get(path) ?? 0; }
 
+  // changeTicket is a reply the customer wrote in Freshdesk after the import, with an attachment, and the
+  // status the team set there (2 open, 3 pending, 4 resolved, 5 closed). It is later than every ticket of the fixture.
+  changeTicket(id: number, status: number): void {
+    this.changed.set(id, { status, at: epoch + (fixture.tickets + 2 + this.changed.size) * 3_600_000 });
+  }
+
+  static changedReply(id: number): string { return `Customer wrote again in Freshdesk on ${id}`; }
+  static changedAttachment(id: number): string { return `followup-${id}.png`; }
+
   private serveAPI(request: IncomingMessage, response: ServerResponse) {
     const url = new URL(request.url ?? '/', this.apiURL);
     const path = url.pathname;
@@ -136,6 +159,11 @@ export class FakeFreshdesk {
     } else if (parts[0] === 'contacts' && parts.length === 2) {
       const contact = this.contacts().find((item) => item.id === id);
       json(response, contact ? 200 : 404, contact ?? { message: 'not found' });
+    } else if (path === '/api/v2/ticket_fields') {
+      json(response, 200, [
+        { id: 10, name: 'cf_order_number', label: 'Order number', type: 'custom_text', default: false, required_for_closure: false },
+        { id: 11, name: 'cf_plan', label: 'Plan', type: 'custom_dropdown', default: false, required_for_closure: false, choices: ['Free', 'Pro'] },
+      ]);
     } else if (path === '/api/v2/canned_response_folders') {
       if (this.options.cannedUnavailable) { json(response, 404, { message: 'not found' }); return; }
       this.page(response, url, [
@@ -185,7 +213,7 @@ export class FakeFreshdesk {
     } else if (path === '/api/v2/solutions/categories') {
       this.page(response, url, this.options.knowledgeBase ? [{ id: 7001, name: 'Help', description: 'How to use Acme', created_at: iso(epoch), updated_at: iso(epoch) }] : []);
     } else if (path === '/api/v2/solutions/categories/7001/folders' && this.options.knowledgeBase) {
-      this.page(response, url, [{ id: 7101, name: 'Start', description: null, parent_folder_id: null, articles_count: this.options.links ? 3 : 2, sub_folders_count: 0, visibility: 1,
+      this.page(response, url, [{ id: 7101, name: 'Start', description: null, parent_folder_id: null, articles_count: (this.options.links ? 3 : 2) + (this.options.history ? 2 : 0), sub_folders_count: 0, visibility: 1,
         created_at: iso(epoch), updated_at: iso(epoch) }]);
     } else if (path === '/api/v2/solutions/folders/7101/subfolders' && this.options.knowledgeBase) {
       this.page(response, url, []);
@@ -196,6 +224,10 @@ export class FakeFreshdesk {
         kbArticle(7201, 'Getting started with Acme', 2, `<p>Open <b>Settings</b>.</p><p><img src="${this.apiURL}/helpdesk/attachments/7301" alt="Settings page"></p>${links}`),
         kbArticle(7202, 'Coming soon', 1, '<p>Not ready.</p>'),
         ...(this.options.links ? [kbArticle(7203, 'Reset your password', 2, '<p>Choose <b>Reset</b>. More in <a href="/support/solutions/folders/7101">Start</a>.</p>')] : []),
+        ...(this.options.history ? [
+          kbArticle(7204, recentTopics[0], 2, '<p>Open <b>Orders</b>, pick the order and press Refund.</p>'),
+          { ...kbArticle(7205, recentTopics[1], 2, '<p>Open <b>Orders</b> and follow the tracking link.</p>'), created_at: iso(this.startedAt), updated_at: iso(this.startedAt) },
+        ] : []),
       ]);
     } else if (path === '/api/v2/solutions/folders/7101/articles/es' && this.options.knowledgeBase) {
       this.page(response, url, [kbArticle(7201, 'Primeros pasos con Acme', 2, '<p>Abra <b>Ajustes</b>.</p>')]);
@@ -250,19 +282,31 @@ export class FakeFreshdesk {
 
   private ticketIDs() { return Array.from({ length: fixture.tickets }, (_, index) => index + 1); }
 
+  // created is when ticket id was opened: in 2024, or before the fake started (one every 2 hours with
+  // recentTopics, one every 6 with history).
+  private created(id: number) {
+    const hoursApart = this.options.history ? 6 : this.options.recentTopics ? 2 : 0;
+    return hoursApart ? this.startedAt - (fixture.tickets - id + 1) * hoursApart * 3_600_000 : epoch + id * 3_600_000;
+  }
+  private readonly startedAt = Date.now();
+
   private ticket(id: number, full: boolean, stats = false) {
-    const created = epoch + id * 3_600_000;
-    const subject = ticketSubject(id);
+    const created = this.created(id);
+    const repeated = this.options.recentTopics || this.options.history;
+    const subject = repeated ? `${recentPrefix(id)}${recentTopicOf(id)}` : ticketSubject(id);
     const ticket: Record<string, unknown> = {
-      id, subject, status: [2, 3, 4, 5][id % 4], priority: [1, 2, 3, 4][id % 4], source: 1, type: id % 2 ? 'Question' : 'Problem',
+      id, subject, status: repeated ? [4, 5][id % 2] : [2, 3, 4, 5][id % 4], priority: [1, 2, 3, 4][id % 4], source: 1, type: id % 2 ? 'Question' : 'Problem',
       spam: false, deleted: false, requester_id: 1001 + requesterIndex(id), responder_id: id % 4 === 0 ? 101 : null,
       company_id: null, group_id: null, tags: [...(id % 3 === 0 ? ['billing'] : []), ...(id % 3 === 1 ? ['shipping', 'vip'] : [])],
       due_by: null, fr_due_by: null, cc_emails: [], fwd_emails: [], to_emails: null,
+      custom_fields: { cf_order_number: `A-${10_000 + id}`, cf_plan: id % 2 === 0 ? (id % 4 === 0 ? 'Pro' : 'Free') : null },
       created_at: iso(created), updated_at: iso(created + 30 * 60_000),
     };
+    const change = this.changed.get(id);
+    if (change) Object.assign(ticket, { status: change.status, updated_at: iso(change.at), tags: [...(ticket.tags as string[]), 'followup'] });
     if (stats) {
       // Resolved (4) and closed (5) tickets were resolved 40 minutes after they were created, closed ones closed at 45.
-      const status = [2, 3, 4, 5][id % 4];
+      const status = Number(ticket.status);
       ticket.stats = {
         first_responded_at: iso(created + 20 * 60_000),
         resolved_at: status >= 4 ? iso(created + 40 * 60_000) : null,
@@ -278,7 +322,7 @@ export class FakeFreshdesk {
   }
 
   private conversations(id: number) {
-    const created = epoch + id * 3_600_000;
+    const created = this.created(id);
     const customer = this.contacts()[(id - 1) % fixture.contacts];
     const items: unknown[] = [
       { id: 100_000 + id * 10 + 1, body: `<div>Customer follow-up on ${id}</div>`, body_text: `Customer follow-up on ${id}`, incoming: true, private: false,
@@ -289,6 +333,13 @@ export class FakeFreshdesk {
         user_id: 101, support_email: 'support@acme.example', source: 0, ticket_id: id, from_email: null, to_emails: [customer.email].filter(Boolean),
         cc_emails: [], bcc_emails: [], attachments: [], created_at: iso(created + 20 * 60_000), updated_at: iso(created + 20 * 60_000) },
     ];
+    const change = this.changed.get(id);
+    if (change) {
+      items.push({ id: 100_000 + id * 10 + 4, body: `<div>${FakeFreshdesk.changedReply(id)}</div>`, body_text: FakeFreshdesk.changedReply(id), incoming: true, private: false,
+        user_id: customer.id, support_email: null, source: 0, ticket_id: id, from_email: customer.email, to_emails: ['support@acme.example'],
+        cc_emails: [], bcc_emails: [], attachments: [{ ...this.attachment(920_000 + id, FakeFreshdesk.changedAttachment(id), change.at), content_type: 'image/png' }],
+        created_at: iso(change.at), updated_at: iso(change.at) });
+    }
     if (id % 5 === 0) {
       items.push({ id: 100_000 + id * 10 + 3, body: `<div>Internal note on ${id}</div>`, body_text: `Internal note on ${id}`, incoming: false, private: true,
         user_id: 102, support_email: null, source: 2, ticket_id: id, from_email: null, to_emails: [], cc_emails: [], bcc_emails: [], attachments: [],

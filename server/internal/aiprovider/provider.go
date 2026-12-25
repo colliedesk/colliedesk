@@ -1,14 +1,18 @@
 // Package aiprovider calls a language model on behalf of a Colliedesk feature (triage suggestions,
 // reply drafts, the help center's chat). The interface is at the level a feature needs: one request
-// in, one answer out, whole or as it is written (Stream), no sampling knobs and no tool use. Each adapter translates it
+// in, one answer out, whole or as it is written (Stream), no sampling knobs. Tools are offered only
+// where a feature asks (Request.Tools): the model names a call and the caller decides whether to run
+// it. Each adapter translates it
 // to its provider's wire format. Adapters never retry: one Complete or Check is one HTTP attempt,
 // so the caller can meter every attempt (see docs/internals/ai.md).
 package aiprovider
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -48,7 +52,37 @@ type Message struct {
 	Text string
 	// Images go after the text of a user's turn (a screenshot a customer sent).
 	Images []Image
+	// ToolCalls are the calls an assistant's turn asked for; ToolResults answer them in the user's
+	// turn after it. Both need Request.Tools.
+	ToolCalls   []ToolCall
+	ToolResults []ToolResult
+	// native is the turn as the provider sent it, which some need back byte for byte (Claude signs
+	// its thinking blocks). Only the adapter that set it reads it.
+	native any
 }
+
+// Tool is a function the model may ask the caller to run. InputSchema is a JSON Schema object.
+type Tool struct {
+	Name        string
+	Description string
+	InputSchema map[string]any
+}
+
+// ToolCall is one call the model asked for. Input is what it wrote, which may not be valid JSON.
+type ToolCall struct {
+	ID    string
+	Name  string
+	Input json.RawMessage
+}
+
+// ToolResult answers one ToolCall.
+type ToolResult struct {
+	CallID  string
+	Text    string
+	IsError bool
+}
+
+var toolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // Image is a picture sent to the model with its bytes; the model must take images.
 type Image struct {
@@ -96,6 +130,10 @@ type Request struct {
 	// Warm asks the provider only to write the prompt's cache: no output, MaxOutput 0, never streamed.
 	// Only a provider with a prompt cache takes it (Caches).
 	Warm bool
+	// Tools the model may call; never with Warm or Stream. NoMoreTools keeps their definitions (the
+	// history names them) and tells the model to answer without calling one.
+	Tools       []Tool
+	NoMoreTools bool
 }
 
 // SystemPart is one block of system text.
@@ -136,11 +174,24 @@ func (r Request) Validate() error {
 		return errors.New("aiprovider: a request that warms the cache asks for no output")
 	case !r.Warm && (r.MaxOutput <= 0 || r.MaxOutput > MaxOutputLimit):
 		return fmt.Errorf("aiprovider: the output limit must be 1 to %d tokens", MaxOutputLimit)
+	case r.Warm && len(r.Tools) > 0:
+		return errors.New("aiprovider: a request that warms the cache offers no tools")
+	}
+	for _, tool := range r.Tools {
+		if !toolName.MatchString(tool.Name) || tool.InputSchema == nil {
+			return fmt.Errorf("aiprovider: tool %q needs a name of letters, digits, _ and - up to 64 and an input schema", tool.Name)
+		}
 	}
 	images := 0
 	for _, message := range r.Messages {
 		if message.Role != RoleUser && message.Role != RoleAssistant {
 			return fmt.Errorf("aiprovider: message role %q is not user or assistant", message.Role)
+		}
+		if len(message.ToolCalls) > 0 && message.Role != RoleAssistant || len(message.ToolResults) > 0 && message.Role != RoleUser {
+			return errors.New("aiprovider: the assistant's turn carries tool calls and the user's their results")
+		}
+		if len(message.ToolCalls)+len(message.ToolResults) > 0 && len(r.Tools) == 0 {
+			return errors.New("aiprovider: a history with tool calls needs the tools")
 		}
 		for _, image := range message.Images {
 			images++
@@ -168,6 +219,8 @@ const (
 	StopMaxTokens StopReason = "max_tokens"
 	StopRefused   StopReason = "refused"
 	StopOther     StopReason = "other"
+	// StopToolUse: the model asked for tools (Response.ToolCalls) and waits for their results.
+	StopToolUse StopReason = "tool_use"
 )
 
 // Usage counts tokens as the provider reported them. Reported is false when the provider sent no
@@ -212,6 +265,10 @@ type Response struct {
 	Usage Usage
 	// Hops always has at least one entry for a successful attempt.
 	Hops []Hop
+	// ToolCalls the model asked for (Stop StopToolUse), and Turn, its whole turn to send back in
+	// Messages before their results.
+	ToolCalls []ToolCall
+	Turn      Message
 	// RequestID is the provider's id for the attempt, kept for reconciliation.
 	RequestID string
 	// ProviderCost is what the provider says the attempt cost, in its own unit (OpenRouter: credits),
@@ -254,11 +311,27 @@ func CountTokens(ctx context.Context, provider Provider, request Request) (token
 // EstimateTokens is a request's input at one token per 3 bytes. Characters ÷ 4 undercounts Claude's
 // tokenizer by about 40% on help articles.
 func EstimateTokens(request Request) int64 {
+	return int64(TextBytes(request)/3 + 1)
+}
+
+// TextBytes is the size of the text a request sends: the system text, the messages, and, when it
+// offers tools, their definitions, the calls and the results.
+func TextBytes(request Request) int {
 	size := len(request.SystemText())
+	for _, tool := range request.Tools {
+		schema, _ := json.Marshal(tool.InputSchema)
+		size += len(tool.Name) + len(tool.Description) + len(schema)
+	}
 	for _, message := range request.Messages {
 		size += len(message.Text)
+		for _, call := range message.ToolCalls {
+			size += len(call.Name) + len(call.Input)
+		}
+		for _, result := range message.ToolResults {
+			size += len(result.Text)
+		}
 	}
-	return int64(size/3 + 1)
+	return size
 }
 
 // Caches says whether a provider keeps a prompt cache a request can warm (Request.Warm).

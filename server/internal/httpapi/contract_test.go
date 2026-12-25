@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 
@@ -27,6 +28,19 @@ func TestRegisteredRoutesExistInOpenAPI(t *testing.T) {
 		}
 		if permission, ok := operation.Extensions["x-permission"].(string); !ok || permission != xPermission(registered) {
 			t.Errorf("%s %s x-permission=%v, want %s", registered.Method, registered.Pattern, operation.Extensions["x-permission"], xPermission(registered))
+		}
+		// A second permission the route table checks is named in x-also-permissions, and only then.
+		var also []string
+		if listed, ok := operation.Extensions["x-also-permissions"].([]any); ok {
+			for _, permission := range listed {
+				name, _ := permission.(string)
+				also = append(also, name)
+			}
+		} else if operation.Extensions["x-also-permissions"] != nil {
+			t.Errorf("%s %s x-also-permissions=%v, want a list", registered.Method, registered.Pattern, operation.Extensions["x-also-permissions"])
+		}
+		if want := httpapi.RouteAccessTable()[registered.Method+" "+registered.Pattern].Also; !slices.Equal(also, want) {
+			t.Errorf("%s %s x-also-permissions=%v, want %v (routeAccess Also)", registered.Method, registered.Pattern, also, want)
 		}
 	}
 }
