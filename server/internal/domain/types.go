@@ -194,6 +194,8 @@ type Conversation struct {
 	Priority            string  `json:"priority"`
 	AssigneeID          *string `json:"assignee_id"`
 	Tags                []Tag   `json:"tags"`
+	// Group is the group it is in (#442), nil for none.
+	Group *ConversationGroup `json:"group"`
 	// Channel is how the conversation started: one of the Channel* values.
 	Channel string `json:"channel"`
 	// ChannelID is the channel it came through; nil for one that came through none.
@@ -364,6 +366,8 @@ type ConversationOrigin struct {
 	Stats *OriginStats `json:"stats,omitempty"`
 	// CustomFields are the source's ticket field values that no conversation field holds (#443).
 	CustomFields []OriginCustomField `json:"custom_fields,omitempty"`
+	// Group is the group the source had it in, kept whatever happens here.
+	Group *OriginGroup `json:"group,omitempty"`
 }
 
 // OriginCustomField is one value of the source's ticket fields, exactly as the source gave it.

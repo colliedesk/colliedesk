@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../api/client';
 import { arrivalRulesApi } from '../../../api/arrival-rules';
+import { groupsQuery } from '../../../api/groups';
 import type { ArrivalRule } from '../../../api/arrival-rules';
 import { useCreateMutation } from '../../../api/use-create';
 import { can } from '../../../lib/can';
@@ -34,6 +35,7 @@ export function RulesRoute({ focus }: { focus?: string }) {
   // The editor offers the team and the tags; only someone who may change rules opens it.
   const team = useQuery({ queryKey: ['agents'], queryFn: api.agents, enabled: canEdit && can(me.data, 'team:read') });
   const tags = useQuery({ queryKey: ['tags'], queryFn: api.tags, enabled: canEdit && can(me.data, 'tags:read') });
+  const groups = useQuery({ ...groupsQuery, enabled: canEdit && can(me.data, 'conversations:read') });
   const billingShown = useBillingShown(can(me.data, 'billing:read'));
   const reload = async () => (await client.fetchQuery({ queryKey: ['rules'], queryFn: arrivalRulesApi.list, staleTime: 0 })).items;
   const settled = () => client.invalidateQueries({ queryKey: ['rules'] });
@@ -49,7 +51,7 @@ export function RulesRoute({ focus }: { focus?: string }) {
     {!reads ? null
       : rules.isError && !rules.data ? <div role="alert" className="notice"><span>{m.loadFailed}</span> <button type="button" onClick={() => void rules.refetch()}>{m.tryAgain}</button></div>
       : rules.isPending ? <div className="settings-card rules-loading" aria-busy="true"><span className="sr-only">{m.title}</span><span /><span /><span /></div>
-      : <RulesSection rules={rules.data.items} canEdit={canEdit} agents={agents} tags={tagChoices} timezone={me.data?.timezone ?? 'UTC'} focus={focus}
+      : <RulesSection rules={rules.data.items} canEdit={canEdit} agents={agents} teamGroups={groups.data?.items} tags={tagChoices} timezone={me.data?.timezone ?? 'UTC'} focus={focus}
         onCreate={(draft) => create.mutateAsync(draft)}
         onUpdate={(rule, change) => update.mutateAsync({ rule, change })}
         onDelete={(rule) => remove.mutateAsync(rule)}

@@ -746,11 +746,11 @@ func (r *run) hasTicketFields() bool { return len(r.fields) > 0 || r.fieldsRefus
 // fillTicketFields queues the field values of a ticket the run skips because it did not change, when
 // it was imported before fields were (or while their list was refused). A listed ticket brought its
 // values with the list; an archived one is read again. It never touches updated_at.
-func (r *run) fillTicketFields(ctx context.Context, ref ticketRef, conversationID string) error {
+func (r *run) fillTicketFields(ctx context.Context, ref ticketRef, conversationID string, read func() (fdTicket, error)) error {
 	key := strconv.FormatInt(ref.id, 10)
 	values := ref.customFields
 	if values == nil {
-		ticket, err := r.fetchTicket(ctx, ref)
+		ticket, err := read()
 		if errors.Is(err, errNotFound) {
 			return nil
 		}

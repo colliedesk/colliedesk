@@ -31,6 +31,10 @@ type ticketRef struct {
 	status int
 	// customFields are the listed custom fields, nil for a ticket not listed.
 	customFields map[string]json.RawMessage
+	// groupRead: Freshdesk gave the ticket's group this run, on the list or its view (groupID, nil for
+	// none). Otherwise groupID is what an earlier run read, nil when unknown.
+	groupRead bool
+	groupID   *int64
 }
 
 type run struct {
@@ -79,6 +83,15 @@ type run struct {
 	pendingFields []pendingFields
 	// keptValues are the values kept as imported text, by conversation; nil until first needed.
 	keptValues map[string]map[string]json.RawMessage
+	// groups are the account's groups by id, in groupOrder; groupsListed once the list was read,
+	// groupsRefused when Freshdesk would not give it (ticket-groups.go). unplaced are the conversations
+	// whose group no run placed, nil until first needed.
+	groups        map[string]*ticketGroup
+	groupOrder    []string
+	groupsListed  bool
+	groupsRefused bool
+	unplaced      map[string]bool
+	pendingGroups []pendingGroup
 	// statsFrozen: this source's first full run has finished (the results anchor), so the stats it
 	// read stay and a run only fills tickets without them.
 	statsFrozen        bool
@@ -189,9 +202,9 @@ func Run(ctx context.Context, pool *pgxpool.Pool, options Options) (*Report, err
 		// may lead to.
 		steps = append(steps, step{"importing knowledge base", r.importKnowledgeBase}, step{"reading the old help center's home page", r.carryOverPortal},
 			step{"checking who can sign in", r.warnSignedInFolders}, step{"rewriting help center links", r.rewriteFreshdeskLinks},
-			step{"importing ticket fields", r.loadTicketFields}, step{"importing tickets", r.importTickets})
+			step{"importing ticket fields", r.loadTicketFields}, step{"importing groups", r.loadTicketGroups}, step{"importing tickets", r.importTickets})
 	} else {
-		steps = append(steps, step{"planning the knowledge base", r.planPrimaryPlacements}, step{"planning the ticket fields", r.loadTicketFields})
+		steps = append(steps, step{"planning the knowledge base", r.planPrimaryPlacements}, step{"planning the ticket fields", r.loadTicketFields}, step{"planning the groups", r.loadTicketGroups})
 	}
 	for _, step := range steps {
 		r.progress.phase(step.name)
@@ -212,7 +225,7 @@ func (r *run) importRecent(ctx context.Context) error {
 	for _, step := range []struct {
 		name string
 		run  func(context.Context) error
-	}{{"loading agents", r.loadAgents}, {"loading companies", r.loadCompanies}, {"listing tickets", r.listTickets}, {"importing ticket fields", r.loadTicketFields}} {
+	}{{"loading agents", r.loadAgents}, {"loading companies", r.loadCompanies}, {"listing tickets", r.listTickets}, {"importing ticket fields", r.loadTicketFields}, {"importing groups", r.loadTicketGroups}} {
 		r.progress.phase(step.name)
 		if err := step.run(ctx); err != nil {
 			return err

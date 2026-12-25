@@ -23,6 +23,12 @@ const errors = vi.hoisted(() => {
   class InvalidRequestError extends Error {}
   return { PlanLimitError: class extends Error {}, InvalidRequestError, ConflictError: class extends InvalidRequestError {}, UnauthorizedError: class extends Error {}, ChangedElsewhereError: class extends InvalidRequestError {} };
 });
+vi.mock('../../api/groups', async (original) => {
+  const real = await original<typeof import('../../api/groups')>();
+  const billing = { id: '44444444-4444-4444-8444-444444444444', name: 'Billing', description: '', mine: false, archived_at: null, member_count: 0, members: [], waiting: [], open_conversations: 0, conversations: 0, imported_from: null, updated_at: '2026-10-31T00:00:00Z' };
+  const list = async () => ({ items: [billing], limit: 100 });
+  return { ...real, groupsQuery: { queryKey: real.groupsKey, queryFn: list }, groupsApi: { ...real.groupsApi, list, listCounted: list } };
+});
 vi.mock('../../api/client', () => ({ api, ...errors }));
 const invitesApi = vi.hoisted(() => ({ list: vi.fn(), bulk: vi.fn(), create: vi.fn(), resend: vi.fn(), revoke: vi.fn(), opened: vi.fn() }));
 vi.mock('../../api/invites', () => ({ invitesApi }));
@@ -189,13 +195,13 @@ test('a failed timezone save shows the failure next to its control', async () =>
 const members = (tab?: MembersTab, onTab?: (tab: MembersTab) => void) => () => <MembersRoute tab={tab} onTab={onTab} />;
 const tabNames = () => within(screen.getByRole('tablist', { name: 'Members' })).getAllByRole('tab').map((tab) => tab.textContent);
 
-test('Members opens on People, with four tabs: People, Invites, Groups (reserved) and Advanced', async () => {
+test('Members opens on People, with four tabs: People, Invites, Groups with how many are in use, and Advanced', async () => {
   show('admin', [], members());
   expect(await screen.findByRole('heading', { level: 1, name: 'Members' })).toBeInTheDocument();
   expect(await screen.findByRole('region', { name: 'Team' })).toBeInTheDocument();
-  expect(tabNames()).toEqual(['People 2', 'Invites 0', 'Groups Coming', 'Advanced']);
-  // Each tab's name reads as words: the count and the tag are not run into the label.
-  expect(screen.getByRole('tab', { name: 'Groups Coming' })).toBeInTheDocument();
+  await waitFor(() => expect(tabNames()).toEqual(['People 2', 'Invites 0', 'Groups 1', 'Advanced']));
+  // Each tab's name reads as words: the count is not run into the label.
+  expect(screen.getByRole('tab', { name: 'Groups 1' })).toBeInTheDocument();
   expect(screen.getByRole('tab', { name: /^People/ })).toHaveAttribute('aria-selected', 'true');
   // Each other tab's section is on its own tab, not below the team.
   for (const name of ['Invites', 'Roles']) expect(screen.queryByRole('region', { name }), name).not.toBeInTheDocument();
@@ -206,7 +212,7 @@ test('People says which roles everyone holds, and where the other roles are', as
   expect(await screen.findByText('Everyone is an Admin or an Agent. Custom roles: Advanced.')).toBeInTheDocument();
 });
 
-test('each tab of Members opens its own section: invites, the reserved groups, and the roles under Advanced', async () => {
+test('each tab of Members opens its own section: invites, the groups, and the roles under Advanced', async () => {
   show('admin', [], members('invites'));
   expect(await screen.findByRole('region', { name: 'Invites' })).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Team' })).not.toBeInTheDocument();
@@ -217,8 +223,7 @@ test('each tab of Members opens its own section: invites, the reserved groups, a
   expect(screen.queryByRole('region', { name: 'Team' })).not.toBeInTheDocument();
   cleanup();
   show('admin', [], members('groups'));
-  const reserved = await screen.findByRole('tabpanel');
-  expect(within(reserved).getByText(/^Coming/)).toBeInTheDocument();
+  expect(await screen.findByRole('region', { name: 'Groups' })).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Team' })).not.toBeInTheDocument();
 });
 

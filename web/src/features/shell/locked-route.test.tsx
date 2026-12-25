@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useQuery } from '@tanstack/react-query';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import type { ComponentProps } from 'react';
 import { permissionsOf, rolesOf } from '../../test-roles';
 import { LockedRoute } from './locked-route';
 
@@ -31,9 +32,34 @@ beforeEach(() => {
   embed.create.mockResolvedValue({ addEventListener: vi.fn() });
 });
 
-function renderLocked() {
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><LockedRoute me={me} /></QueryClientProvider>);
+const onSignOut = vi.fn();
+const stay = () => {};
+
+function renderLocked(props: Partial<ComponentProps<typeof LockedRoute>> = {}) {
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><LockedRoute me={me} paused={false} leaveTo={stay} onSignOut={onSignOut} {...props} /></QueryClientProvider>);
 }
+
+// An agent paused by a smaller plan is shown the paused screen from the same chunk.
+describe('a paused seat', () => {
+  const plan = { plan: 'solo' as const, trial_ends_at: '2026-10-01T09:00:00Z', locked: false, trial_extended: false, agents_over: 1, seat_paused: true, internal: false };
+
+  test('says why and offers sign out, and reads no billing', async () => {
+    renderLocked({ me: { ...me, permissions: permissionsOf('agent'), plan }, paused: true });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your access is paused' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(onSignOut).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Manage billing' })).not.toBeInTheDocument();
+    expect(api.billing).not.toHaveBeenCalled();
+  });
+
+  test('a paused admin opens the billing portal', async () => {
+    const leave = vi.fn();
+    api.openBillingPortal.mockResolvedValue({ url: 'https://polar.test/portal' });
+    renderLocked({ me: { ...me, plan }, paused: true, leaveTo: leave });
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage billing' }));
+    await waitFor(() => expect(leave).toHaveBeenCalledWith('https://polar.test/portal'));
+  });
+});
 
 test('a locked workspace buys in the overlay, without leaving the app', async () => {
   renderLocked();
@@ -90,7 +116,7 @@ describe('a payment that is not confirmed yet', () => {
     function Shell() {
       const session = useQuery({ queryKey: ['me'], queryFn: api.me });
       if (!session.data) return null;
-      return session.data.plan.locked ? <LockedRoute me={me} /> : <h1>The workspace</h1>;
+      return session.data.plan.locked ? <LockedRoute me={me} paused={false} leaveTo={stay} onSignOut={onSignOut} /> : <h1>The workspace</h1>;
     }
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Shell /></QueryClientProvider>);
     await confirming();

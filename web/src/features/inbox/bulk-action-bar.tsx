@@ -5,6 +5,7 @@ import { messages } from '../../messages';
 import { bulkActionMessages } from './bulk-action-messages';
 import { BanIcon, CheckCircleIcon, CheckIcon, CircleDotIcon, MinusIcon, RotateCcwIcon, TagIcon, UserIcon, XIcon } from '../../ui/icons';
 import { ActionMenu } from './action-menu';
+import { BulkAssign } from './groups/bulk-groups';
 import { mayTellCustomers } from './status-tell';
 import { StatusLabel } from './conversation-labels';
 
@@ -16,7 +17,8 @@ interface BulkActionBarProps {
   tags: Tag[];
   currentAgentId?: string;
   busy: boolean;
-  onApply: (changes: BulkConversationChanges) => void;
+  // said adds to the line shown once it is done, from the server's answer.
+  onApply: (changes: BulkConversationChanges, said?: (result: unknown) => string) => void;
   // Files the selection in Spam (true) or takes it out (false); missing where the caller cannot.
   onSpam?: (spam: boolean) => void;
   onClear: () => void;
@@ -62,13 +64,15 @@ export function BulkActionBar({ selected, total, agents, tags, currentAgentId, b
               {(apply) => settable.map((status) => <button type="button" key={status} onClick={() => apply({ status })}><StatusLabel status={status} /></button>)}
             </ActionMenu>
           </>}
-        <ActionMenu label={bulkActionMessages.assignTo} icon={<UserIcon />} disabled={busy} onApply={onApply}>
-          {(apply) => <>
-            {currentAgentId && <button type="button" onClick={() => apply({ assignee_id: currentAgentId })}>{messages.assignToMe}</button>}
-            <button type="button" onClick={() => apply({ assignee_id: null })}>{messages.unassigned}</button>
-            {others.map((agent) => <button type="button" key={agent.id} onClick={() => apply({ assignee_id: agent.id })}>{agent.display_name || agent.email}</button>)}
-          </>}
-        </ActionMenu>
+        <BulkAssign selected={selected} agents={agents} currentAgentId={currentAgentId} busy={busy} onApply={onApply}>
+          <ActionMenu label={bulkActionMessages.assignTo} icon={<UserIcon />} disabled={busy} onApply={onApply}>
+            {(apply) => <>
+              {currentAgentId && <button type="button" onClick={() => apply({ assignee_id: currentAgentId })}>{messages.assignToMe}</button>}
+              <button type="button" onClick={() => apply({ assignee_id: null })}>{messages.unassigned}</button>
+              {others.map((agent) => <button type="button" key={agent.id} onClick={() => apply({ assignee_id: agent.id })}>{agent.display_name || agent.email}</button>)}
+            </>}
+          </ActionMenu>
+        </BulkAssign>
         <ActionMenu label={messages.tags} icon={<TagIcon />} disabled={busy} onApply={onApply}>
           {(apply) => tags.length === 0 ? <p className="muted-copy">{bulkActionMessages.noTagsToPick}</p>
             : tags.map((tag) => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { channelListSchema } from './channels';
-import { contactListSchema, conversationPageSchema, emailChannelSettingsSchema, setupProgressSchema } from './schemas';
+import { bulkUpdateResultSchema, contactListSchema, conversationPageSchema, emailChannelSettingsSchema, setupProgressSchema } from './schemas';
 import { channelLabel } from '../features/inbox/filter-messages';
 import { contactAddress } from '../features/contacts/contact-messages';
 
@@ -105,5 +105,19 @@ describe('the setup steps of a newer server', () => {
     expect(parsed.steps[1].status).toBe('not_started');
     expect(parsed.plan).toEqual(['email', 'import', 'first_reply']);
     expect(parsed.recommended).toBeNull();
+  });
+});
+
+describe('a conversation in a group (#442)', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const row = { id, contact_id: id, contact_name: 'Maya', subject: 's', status: 'open', priority: 'normal', assignee_id: null, tags: [], channel: 'email',
+    created_at: '2026-12-25T10:00:00Z', updated_at: '2026-12-25T10:00:00Z', latest_reply_number: 0,
+    origin: { system: 'freshdesk', external_id: '7', type: null, source: null, due_at: null, first_response_due_at: null, cc: [], forwarded_to: [], group: { id: '12', name: 'Billing' } } };
+
+  it('keeps the group, the group of the source, and how many lost their assignee', () => {
+    const [kept] = conversationPageSchema.parse({ items: [{ ...row, group: { id, name: 'Billing', archived: true } }], page: 1, page_size: 50 }).items;
+    expect(kept.group).toEqual({ id, name: 'Billing', archived: true });
+    expect(kept.origin?.group).toEqual({ id: '12', name: 'Billing' });
+    expect(bulkUpdateResultSchema.parse({ updated: 3, unassigned: 2 }).unassigned).toBe(2);
   });
 });

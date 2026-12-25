@@ -263,9 +263,9 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
     <label><input type="checkbox" ref={selectAll} checked={allChecked} onChange={(event) => toggleAll(event.target.checked)} />
       <span className="sr-only">{messages.selectAllOnPage}</span></label>
     <Part part={bulkBarPart} failed={<PartUnavailable />} render={({ BulkActionBar }) => <BulkActionBar ratings={ratings} selected={conversations.filter((item) => checked.has(item.id))} total={conversations.length} agents={agents} tags={tags} currentAgentId={currentAgentId}
-      busy={bulkBusy} onApply={(changes) => void applyBulk(changes)} onSpam={onSpam && ((spam) => void applySpam(checkedIds, spam))} onClear={endSelection} />} />
+      busy={bulkBusy} onApply={(changes, said) => void applyBulk(changes, said)} onSpam={onSpam && ((spam) => void applySpam(checkedIds, spam))} onClear={endSelection} />} />
   </div>;
-  const applyBulk = async (changes: BulkConversationChanges) => {
+  const applyBulk = async (changes: BulkConversationChanges, said?: (result: unknown) => string) => {
     if (!onBulkUpdate || bulkBusy) return;
     const ids = checkedIds;
     setBulkBusy(true);
@@ -275,7 +275,7 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
     try {
       const result = await onBulkUpdate(ids, changes);
       setChecked(new Set());
-      setBulkNotice(bulkSaid(ids.length, changes, conversations.filter((item) => checked.has(item.id)), result, ratings));
+      setBulkNotice(bulkSaid(ids.length, changes, conversations.filter((item) => checked.has(item.id)), result, ratings) + (said?.(result) ?? ''));
       setRefocus((count) => count + 1);
     } catch (error) {
       if (needsFields(error)) setBulkStop({ error, ids, changes });

@@ -109,6 +109,7 @@ func TestAgentJourneys(t *testing.T) {
 
 		"resolve_with_fields": resolveWithFieldsJourney,
 		"invite_team":         inviteTeamJourney,
+		"group_queue":         groupQueueJourney,
 	}
 	if names, listed := slices.Sorted(maps.Keys(journeys)), slices.Sorted(maps.Keys(budgets)); !slices.Equal(names, listed) {
 		t.Fatalf("%s lists the journeys %v, the test runs %v: every journey has one budget", agentJourneyBudgets, listed, names)
@@ -608,6 +609,43 @@ func inviteTeamJourney(t *testing.T, e *env) *agentJourney {
 	}
 	if _, body := e.rest(http.MethodGet, "/api/v1/auth/invites", nil, w.admin); len(at(t, body, "items").([]any)) != len(emails) {
 		t.Errorf("invites = %v", body)
+	}
+	return j
+}
+
+// --- group_queue: take the oldest work nobody owns of one group (#442).
+
+func groupQueueJourney(t *testing.T, e *env) *agentJourney {
+	a := e.newWorkspace("Queue Desk", "admin@queue-a.example.com")
+	b := e.newWorkspace("Other Queue Desk", "admin@queue-b.example.com")
+	seed := func(w workspace) (billing, technical string) {
+		contact := e.created("/api/v1/contacts", map[string]any{"name": "Kim", "email": "kim@" + w.id[:8] + ".example.com"}, w.admin)
+		opened := func(subject, group string) string {
+			id := e.created("/api/v1/conversations", map[string]any{"contact_id": contact, "subject": subject}, w.admin)
+			if status, body := e.rest(http.MethodPatch, "/api/v1/conversations/"+id, map[string]any{"group_id": group}, w.admin); status != http.StatusOK {
+				t.Fatalf("put in group = %d %v", status, body)
+			}
+			return id
+		}
+		billingGroup := e.created("/api/v1/groups", map[string]any{"name": "Billing", "agent_ids": []string{agentID(t, e, w)}}, w.admin)
+		technicalGroup := e.created("/api/v1/groups", map[string]any{"name": "Technical"}, w.admin)
+		return opened("Refund please", billingGroup), opened("App crashes", technicalGroup)
+	}
+	billing, technical := seed(a)
+	theirs, _ := seed(b)
+
+	j := e.startJourney(a.draft, "", a.id)
+	found := j.call("colliedesk_inbox_search", map[string]any{"group": "Billing", "status": "open", "assignee": "unassigned", "sort": "created_asc"})
+	id := at(t, found, "conversations", 0, "id").(string)
+	j.call("colliedesk_conversation_update", map[string]any{"conversation_id": id, "assignee": "me"})
+
+	if id != billing || restConversation(t, e, a, billing)["assignee_id"] != agentID(t, e, a) {
+		t.Errorf("took %s, want the Billing conversation %s", id, billing)
+	}
+	for w, other := range map[*workspace]string{&a: technical, &b: theirs} {
+		if got := restConversation(t, e, *w, other); got["assignee_id"] != nil {
+			t.Errorf("another conversation was assigned: %v", got)
+		}
 	}
 	return j
 }

@@ -275,6 +275,11 @@ restore_one_workspace() {
   conversations=$(awk -F "$tab" -v id="$acme" '$1 == "owner" && $2 == "conversations" && $3 == id { print $4 }' "$TMP/acme.expected-count")
   echo "DELETE FROM conversations WHERE workspace_id = '$acme' AND subject LIKE 'Imported ticket #10_%';" | psql_as postgres colliedesk
   server_run "rm -f /data/attachments/$acme/*/*" 2>/dev/null
+  # A group the workspace loses comes back with its members and its conversations.
+  if echo "SELECT to_regclass('agent_groups') IS NOT NULL;" | psql_as postgres colliedesk -At | grep -qx t; then
+    echo "UPDATE conversations SET group_id = NULL WHERE workspace_id = '$acme'; UPDATE arrival_rules SET group_id = NULL WHERE workspace_id = '$acme';
+      DELETE FROM agent_groups WHERE workspace_id = '$acme';" | psql_as postgres colliedesk
+  fi
   (cd "$TMP" && sh "$ROOT/restore-workspace.sh" --workspace acme --database colliedesk.dump --attachments attachments.tar >"$TMP/restore.out" 2>&1) &&
     fail 'restore-workspace.sh replaced an existing workspace without --replace'
   grep -q -- 'add --replace' "$TMP/restore.out" || { cat "$TMP/restore.out" >&2; fail 'restore-workspace.sh did not say why it refused'; }

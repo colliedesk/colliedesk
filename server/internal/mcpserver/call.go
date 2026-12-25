@@ -22,6 +22,9 @@ type call struct {
 
 	// notFound words a 404 of any call this tool makes, for example "No conversation <id> in this workspace."
 	notFound string
+	// archivedGroup names an archived group the call was asked to move something into, so the refusal
+	// says so and how to bring it back.
+	archivedGroup string
 	// wrote is set once a call of this tool has changed data, so a later failure can say so.
 	wrote bool
 	// refusals is the kind of each planned refusal refuse made, for the tool call log line.
