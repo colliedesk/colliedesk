@@ -34,6 +34,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/httpapi"
 	"github.com/colliedesk/colliedesk/server/internal/importjobs"
 	"github.com/colliedesk/colliedesk/server/internal/intake"
+	"github.com/colliedesk/colliedesk/server/internal/invitemail"
 	"github.com/colliedesk/colliedesk/server/internal/kbreviewmail"
 	"github.com/colliedesk/colliedesk/server/internal/kbviews"
 	"github.com/colliedesk/colliedesk/server/internal/lifecycle"
@@ -275,6 +276,10 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 		// (docs/user/help-center-requests.md); the pages only queue them.
 		requests := requestmail.Sender{Store: channelStore, Mailer: gate, From: "noreply@" + emailConfig.MailFromDomain, Hosted: billingOn}
 		g.Go(func(ctx context.Context) { requests.Run(ctx, 5*time.Second) })
+		// Each invited person is emailed their own link (docs/user/invites.md); inviting only queues it.
+		invites := invitemail.Sender{Auth: auth.NewWithDB(db, origin).WithWorkspaceHosts(helpCenterDomain), Mailer: gate,
+			From: "noreply@" + emailConfig.MailFromDomain, Hosted: billingOn}
+		g.Go(func(ctx context.Context) { invites.Run(ctx, 5*time.Second) })
 	}
 	g.Go(func(ctx context.Context) { journal.Run(ctx, 2*time.Second) })
 	// A connected Gmail inbox is read for new mail once the operator turned reading on (google.read_mailbox)

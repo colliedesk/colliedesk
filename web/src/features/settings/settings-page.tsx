@@ -1,12 +1,12 @@
-import { useEffect } from 'react';
 import type { ReactNode } from 'react';
-import type { Invite, Session } from '../../api/schemas';
+import type { Session } from '../../api/schemas';
 import { messages } from '../../messages';
 import { HelpTip } from '../../ui/help-tip';
 import { settingsMessages } from './settings-messages';
 import { DisplayNameField } from './display-name-field';
 import { PublicNameField } from './public-name-field';
 import { InvitesSection } from './invites-section';
+import type { InvitesSectionData } from './use-invites';
 import type { Role } from '../../api/schemas';
 import { NameForm } from './name-form';
 import { PreferencesSection } from './preferences-section';
@@ -28,7 +28,8 @@ export type SettingsPageName = 'account' | 'general' | 'members' | 'saved-replie
 interface SettingsPageProps {
   page: SettingsPageName;
   sessions?: Session[];
-  invites?: Invite[];
+  // invitesSection is what the Invites card takes (use-invites.ts).
+  invitesSection?: InvitesSectionData;
   timezone: string;
   canCreateInvites?: boolean;
   canManageWorkspace?: boolean;
@@ -49,27 +50,21 @@ interface SettingsPageProps {
   publicName?: string | null;
   publicNameSave?: SaveState;
   onSetPublicName?: (name: string | null) => Promise<unknown> | void;
-  // The invite just created: its one-time link, or none when a repeat of the press came back without it.
-  createdInvite?: { url?: string };
-  creatingInvite?: boolean;
-  onCreateInvite?: (email: string, roleIds: string[]) => void;
   // The roles an invite may give.
   inviteRoles?: Role[];
   // Revoking needs team:revoke.
   canRevokeInvites?: boolean;
   onRevokeSession?: (id: string) => void;
-  onRevokeInvite?: (id: string) => void;
   myPermissions?: readonly string[];
-  onResendInvite?: (invite: Invite, mayRevoke: boolean) => Promise<boolean>;
-  inviteNotice?: { kind: 'status' | 'alert'; text: string };
+  // canManageRoles: a member's sign-in link needs team:manage_roles; billingLink: "change the plan" may link to billing.
+  canManageRoles?: boolean;
+  billingLink?: boolean;
   onSetWorkspaceTimezone?: (timezone: string) => Promise<unknown> | void;
   onSetAgentTimezone?: (timezone: string | null) => Promise<unknown> | void;
   loading?: boolean;
   error?: string;
   workspaceTimezoneSave?: SaveState;
   personalTimezoneSave?: SaveState;
-  // inviteError explains a refused invite, for example a full agent cap.
-  inviteError?: string;
   // teamSection lists the agents; invites follow it, as they add to the same people.
   teamSection?: ReactNode;
   // The mention email setting under Preferences, which the route wires to the server.
@@ -157,19 +152,17 @@ function GeneralSection({ workspaceName = '', workspaceNameSave, onSetWorkspaceN
   </section>;
 }
 
-// MembersPanels holds the invite being typed where it survives a change of tab, and says when it is unsaved: an email, or
-// roles other than the default one. Once an invite is created the form is empty again.
+// MembersPanels holds the invites being typed where they survive a change of tab, and says when they are unsaved: an address, or
+// roles other than the default one.
 function MembersPanels(props: SettingsPageProps) {
-  const { timezone, showInvites = true, teamSection, createdInvite } = props;
-  const { email, setEmail, picked, setPicked } = useInviteDraft();
+  const { timezone, showInvites = true, teamSection, invitesSection } = props;
+  const draft = useInviteDraft();
   const agent = props.inviteRoles?.find((role) => role.system === 'agent');
-  const differs = picked !== null && (picked.length !== (agent ? 1 : 0) || (agent !== undefined && !picked.includes(agent.id)));
-  useUnsavedText('invite', email.trim() !== '' || differs);
-  const createdUrl = createdInvite?.url;
-  useEffect(() => { if (createdUrl) { setEmail(''); setPicked(null); } }, [createdUrl]);
+  const differs = draft.picked !== null && (draft.picked.length !== (agent ? 1 : 0) || (agent !== undefined && !draft.picked.includes(agent.id)));
+  useUnsavedText('invite', draft.text.trim() !== '' || differs);
   return <MembersTabs tab={props.membersTab ?? 'people'} onTab={(tab, how) => props.onMembersTab?.(tab, how)} counts={props.memberCounts ?? {}}
     people={<>{teamSection}{teamSection && props.inviteRoles && <p className="muted-copy">{props.inviteRoles?.length === 2 ? settingsMessages.defaultRolesNote : settingsMessages.customRolesNote}</p>}</>}
-    invites={showInvites && <InvitesSection invites={props.invites ?? []} timezone={timezone} canCreateInvites={props.canCreateInvites ?? false} canRevokeInvites={props.canRevokeInvites} createdInvite={createdInvite}
-      creatingInvite={props.creatingInvite} inviteError={props.inviteError} roles={props.inviteRoles} myPermissions={props.myPermissions} onCreateInvite={props.onCreateInvite} onRevokeInvite={props.onRevokeInvite} onResendInvite={props.onResendInvite} inviteNotice={props.inviteNotice} draft={{ email, setEmail, picked, setPicked }} />}
+    invites={showInvites && invitesSection && <InvitesSection {...invitesSection} timezone={timezone} canCreateInvites={props.canCreateInvites ?? false} canRevokeInvites={props.canRevokeInvites}
+      canManageRoles={props.canManageRoles} billingLink={props.billingLink} myPermissions={props.myPermissions} draft={draft} onPeople={() => props.onMembersTab?.('people', 'click')} />}
     advanced={props.rolesSection} />;
 }

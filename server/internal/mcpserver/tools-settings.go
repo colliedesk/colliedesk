@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,10 @@ type restInvite struct {
 	ExpiresAt      time.Time     `json:"expires_at"`
 	UsedAt         *time.Time    `json:"used_at"`
 	RevokedAt      *time.Time    `json:"revoked_at"`
+	State          string        `json:"state"`
+	SentAt         *time.Time    `json:"sent_at"`
+	OpenedAt       *time.Time    `json:"opened_at"`
+	SendError      *string       `json:"send_error"`
 }
 
 type restSession struct {
@@ -337,23 +342,28 @@ func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
 }
 
 func inviteView(invite restInvite) map[string]any {
-	state := "pending"
-	switch {
-	case invite.UsedAt != nil:
-		state = "accepted"
-	case invite.RevokedAt != nil:
-		state = "revoked"
-	case !invite.ExpiresAt.After(time.Now()):
-		state = "expired"
-	}
-	return map[string]any{"id": invite.ID, "email": invite.Email, "roles": roleNames(invite.Roles), "state": state,
+	view := map[string]any{"id": invite.ID, "email": invite.Email, "roles": roleNames(invite.Roles), "state": invite.State,
 		"invited_by": invite.CreatedByEmail, "created_at": utc(invite.CreatedAt), "expires_at": utc(invite.ExpiresAt)}
+	if invite.SentAt != nil {
+		view["sent_at"] = utc(*invite.SentAt)
+	}
+	if invite.OpenedAt != nil {
+		view["opened_at"] = utc(*invite.OpenedAt)
+	}
+	if invite.SendError != nil {
+		view["send_error"] = *invite.SendError
+	}
+	return view
+}
+
+type restInvites struct {
+	Items     []restInvite `json:"items"`
+	CanEmail  bool         `json:"can_email"`
+	SeatsLeft *int         `json:"seats_left"`
 }
 
 func invitesList(c *call, _ map[string]any) (any, error) {
-	var page struct {
-		Items []restInvite `json:"items"`
-	}
+	var page restInvites
 	if err := c.get("/api/v1/auth/invites", nil, &page); err != nil {
 		return nil, err
 	}
@@ -361,21 +371,110 @@ func invitesList(c *call, _ map[string]any) (any, error) {
 	for index, invite := range page.Items {
 		invites[index] = inviteView(invite)
 	}
-	return map[string]any{"invites": invites}, nil
+	out := map[string]any{"invites": invites, "can_email": page.CanEmail}
+	if page.SeatsLeft != nil {
+		out["seats_left"] = *page.SeatsLeft
+	}
+	return out, nil
+}
+
+// How an agent goes on after an invite.
+const (
+	linksAreSecrets = "Each url is a one-time sign-in link for that person only, shown this once: give it to them privately, never in a conversation, note or reply. " +
+		"Revoke the invite with colliedesk_invite_revoke if it went to the wrong person."
+	emailsAreGoing = "Colliedesk is emailing each invited person their own link: there is nothing for you to send. colliedesk_invites_list shows whether each email went."
+)
+
+// inviteNext says what to do about an outcome with the tools; the server's message is for people.
+var inviteNext = map[string]string{
+	"already_invited": "Already invited. colliedesk_invite_resend emails it again or makes a new link.",
+	"already_member":  "Already in the workspace. colliedesk_team_member_update changes their roles.",
+	"deactivated":     "Their account is deactivated. colliedesk_team_member_update with active true brings it back.",
 }
 
 func inviteCreate(c *call, arguments map[string]any) (any, error) {
 	args, err := decodeArguments[struct {
-		Email string   `json:"email"`
-		Roles []string `json:"roles"`
+		Emails   []string `json:"emails"`
+		Email    string   `json:"email"`
+		Roles    []string `json:"roles"`
+		Delivery string   `json:"delivery"`
 	}](arguments)
 	if err != nil {
 		return nil, err
 	}
-	body := map[string]any{"email": strings.TrimSpace(args.Email)}
+	switch {
+	case args.Email != "" && len(args.Emails) > 0:
+		return nil, &toolError{"Send emails (several) or email (one), not both."}
+	case args.Email == "" && len(args.Emails) == 0:
+		return nil, &toolError{`Say who to invite: emails, a list of addresses such as ["ana@example.com"].`}
+	}
+	body := map[string]any{}
 	if len(args.Roles) > 0 {
 		body["roles"] = args.Roles
 	}
+	if args.Email != "" && args.Delivery == "link" {
+		return inviteOneByLink(c, strings.TrimSpace(args.Email), body)
+	}
+	if args.Email != "" {
+		args.Emails = []string{args.Email}
+	}
+	body["emails"] = args.Emails
+	if args.Delivery != "" {
+		body["delivery"] = args.Delivery
+	}
+	var batch struct {
+		Delivery string `json:"delivery"`
+		Items    []struct {
+			Input   string      `json:"input"`
+			Email   *string     `json:"email"`
+			Outcome string      `json:"outcome"`
+			Message string      `json:"message"`
+			Invite  *restInvite `json:"invite"`
+			URL     *string     `json:"url"`
+		} `json:"items"`
+		SeatsLeft *int `json:"seats_left"`
+	}
+	if err := c.send(http.MethodPost, "/api/v1/auth/invites/bulk", body, &batch); err != nil {
+		return nil, err
+	}
+	people := make([]map[string]any, len(batch.Items))
+	invited := 0
+	for index, item := range batch.Items {
+		person := map[string]any{"input": item.Input, "outcome": item.Outcome, "next": item.Message}
+		if next, ok := inviteNext[item.Outcome]; ok {
+			person["next"] = next
+		}
+		if item.Email != nil {
+			person["email"] = *item.Email
+		}
+		if item.Invite != nil {
+			person["invite"] = inviteView(*item.Invite)
+		}
+		if item.URL != nil {
+			person["url"] = *item.URL
+		}
+		if item.Outcome == "invited" {
+			invited++
+		}
+		people[index] = person
+	}
+	next := emailsAreGoing
+	switch {
+	case invited == 0:
+		next = "Nobody new was invited: see next on each person."
+	case batch.Delivery == "link":
+		next = linksAreSecrets
+	}
+	out := map[string]any{"delivery": batch.Delivery, "people": people, "next": next}
+	if batch.SeatsLeft != nil {
+		out["seats_left"] = *batch.SeatsLeft
+	}
+	return out, nil
+}
+
+// inviteOneByLink invites one address and answers its link.
+func inviteOneByLink(c *call, email string, body map[string]any) (any, error) {
+	body["email"] = email
 	var created struct {
 		Invite restInvite `json:"invite"`
 		URL    string     `json:"url"`
@@ -383,9 +482,56 @@ func inviteCreate(c *call, arguments map[string]any) (any, error) {
 	if err := c.send(http.MethodPost, "/api/v1/auth/invites", body, &created); err != nil {
 		return nil, err
 	}
-	return map[string]any{"invite": inviteView(created.Invite), "url": created.URL,
-		"next": "The url is a one-time sign-in link for " + created.Invite.Email + " only, shown this once: give it to them privately, never in a conversation, note or reply. " +
-			"Revoke the invite with colliedesk_invite_revoke if it went to the wrong person."}, nil
+	return map[string]any{"delivery": "link", "next": linksAreSecrets, "people": []map[string]any{{
+		"input": email, "email": created.Invite.Email, "outcome": "invited", "url": created.URL, "invite": inviteView(created.Invite),
+		"next": "Give them their link yourself."}}}, nil
+}
+
+func inviteResend(c *call, arguments map[string]any) (any, error) {
+	args, err := decodeArguments[struct {
+		Invite   string `json:"invite"`
+		Delivery string `json:"delivery"`
+	}](arguments)
+	if err != nil {
+		return nil, err
+	}
+	wanted := strings.TrimSpace(args.Invite)
+	missing := "No invite " + wanted + " in this workspace. List them with colliedesk_invites_list."
+	id := wanted
+	if strings.Contains(wanted, "@") {
+		var page restInvites
+		if err := c.get("/api/v1/auth/invites", nil, &page); err != nil {
+			return nil, err
+		}
+		// Newest first: the invite of this address that has not been used or revoked.
+		found := slices.IndexFunc(page.Items, func(invite restInvite) bool {
+			return strings.EqualFold(invite.Email, wanted) && invite.UsedAt == nil && invite.RevokedAt == nil
+		})
+		if found < 0 {
+			if slices.ContainsFunc(page.Items, func(invite restInvite) bool { return strings.EqualFold(invite.Email, wanted) && invite.UsedAt != nil }) {
+				return nil, &toolError{wanted + " already joined this workspace, so nothing was sent. Change their roles with colliedesk_team_member_update."}
+			}
+			return nil, &toolError{missing}
+		}
+		id = page.Items[found].ID
+	}
+	body := map[string]any{}
+	if args.Delivery != "" {
+		body["delivery"] = args.Delivery
+	}
+	var sent struct {
+		Invite restInvite `json:"invite"`
+		URL    *string    `json:"url"`
+	}
+	c.notFound = missing
+	if err := c.send(http.MethodPost, "/api/v1/auth/invites/"+url.PathEscape(id)+"/resend", body, &sent); err != nil {
+		return nil, err
+	}
+	out := map[string]any{"invite": inviteView(sent.Invite), "next": "Colliedesk is emailing " + sent.Invite.Email + " a new link: there is nothing for you to send."}
+	if sent.URL != nil {
+		out["url"], out["next"] = *sent.URL, linksAreSecrets
+	}
+	return out, nil
 }
 
 func inviteRevoke(c *call, arguments map[string]any) (any, error) {

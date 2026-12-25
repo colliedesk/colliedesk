@@ -162,7 +162,8 @@ Each screen shows:
     **Connected AI apps** (Settings → Account) and, if you can see them, the agent tokens (Settings → AI &
     agents), where you disconnect or revoke yours. A token you create here counts at once; otherwise the
     step reads the connection again every 5 seconds, so it follows what you allow in the other tab.
-  - **Invite your team**: create an invite. Its one-time link stays on screen until you leave the step.
+  - **Invite your team**: invite several teammates by email at once, as in **Settings → Members → Invites**
+    ([Invite your team](invites.md)). Links you make yourself stay on screen until you leave the step.
   - **Add a saved reply**: three examples (**Thanks, we're on it**, **Ask for details**, **How refunds work**) fill
     the title and text, which you can change; **Save reply** saves it for the whole team at once. The team's
     saved replies are listed, imported ones marked **Imported**, with a link to Settings → Saved replies.

@@ -57,38 +57,45 @@ test('a member row opens its menu with Enter or Space, arrows move, Esc closes i
   await expect(page).toHaveURL(`${baseURL}/settings/members`);
 });
 
-test('a pending invite gets a new link: the address and roles are the same, the old link stops, the new one works', async ({ page }) => {
+// The token of an invite link, and what the invite page would say of it.
+const state = async (page: Page, url: string) => ((await (await page.request.get(`${baseURL}/api/v1/auth/invite-preview?token=${new URL(url).searchParams.get('token')}`)).json()) as { state?: string }).state;
+
+test('a pending invite gets a new link: it is the same invite, the earlier link works until Revoke stops both', async ({ page }) => {
   await newDesk(page, 'E2E new invite link');
   const headers = { Origin: baseURL };
   const first = await (await page.request.post(`${baseURL}/api/v1/auth/invites`, { headers: { ...headers, 'Idempotency-Key': `first-${Date.now()}` }, data: { email: 'kim@example.com' } })).json() as { invite: { id: string }; url: string };
   await page.goto(`${baseURL}/settings/members?tab=invites`);
-  const row = page.getByRole('article').filter({ hasText: 'kim@example.com' });
+  const row = page.getByRole('list', { name: 'Invites' }).getByRole('listitem').filter({ hasText: 'kim@example.com' });
   await row.getByRole('button', { name: 'Actions for kim@example.com' }).click();
-  await expect(page.getByRole('menuitem')).toHaveText(['New invite link', 'Revoke']);
-  await page.getByRole('menuitem', { name: 'New invite link' }).click();
-  const linkField = page.getByRole('textbox', { name: 'One-time invite link' });
+  await expect(page.getByRole('menuitem')).toHaveText(['Copy new link', 'Revoke']);
+  await page.getByRole('menuitem', { name: 'Copy new link' }).click();
+  const linkField = page.getByRole('textbox', { name: 'Invite link for kim@example.com' });
   const link = await linkField.inputValue();
   expect(link).not.toBe(first.url);
-  // The new link takes the focus and the page says what happened; Esc from there does not leave Settings.
+  // The new link takes the focus and the page says what it means; Esc from there does not leave Settings.
   await expect(linkField).toBeFocused();
-  await expect(page.getByText('New invite link made for kim@example.com.')).toHaveAttribute('role', 'status');
+  await expect(page.getByText('Earlier links also work until one is used. Revoke stops them all.')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(`${baseURL}/settings/members?tab=invites`);
 
-  const state = async (url: string) => ((await (await page.request.get(`${baseURL}/api/v1/auth/invite-preview?token=${new URL(url).searchParams.get('token') ?? new URL(url).hash.slice(1)}`)).json()) as { state?: string }).state;
-  await expect.poll(() => state(first.url)).toBe('revoked');
-  expect(await state(link)).toBe('pending');
-  const listed = await (await page.request.get(`${baseURL}/api/v1/auth/invites`)).json() as { items: { id: string; email: string; revoked_at: string | null }[] };
-  expect(listed.items.filter((invite) => invite.email === 'kim@example.com' && invite.revoked_at === null)).toHaveLength(1);
-  expect(listed.items.find((invite) => invite.id === first.invite.id)?.revoked_at).not.toBeNull();
+  expect(await state(page, first.url)).toBe('pending');
+  expect(await state(page, link)).toBe('pending');
+  const listed = await (await page.request.get(`${baseURL}/api/v1/auth/invites`)).json() as { items: { id: string; email: string }[] };
+  expect(listed.items.filter((invite) => invite.email === 'kim@example.com').map((invite) => invite.id)).toEqual([first.invite.id]);
+
+  await row.getByRole('button', { name: 'Actions for kim@example.com' }).click();
+  await page.getByRole('menuitem', { name: 'Revoke' }).click();
+  await expect(row).toContainText('Revoked');
+  await expect.poll(() => state(page, first.url)).toBe('revoked');
+  expect(await state(page, link)).toBe('revoked');
 });
 
-test('on a phone the invite form fits one screen with Create invite at its foot and every control a touch target', async ({ page }) => {
+test('on a phone the invite form fits one screen with its button at the foot and every control a touch target', async ({ page }) => {
   await newDesk(page, 'E2E phone invite', { width: 390, height: 844 });
   await page.goto(`${baseURL}/settings/members?tab=invites`);
-  const email = page.getByRole('textbox', { name: 'Invite email' });
+  const email = page.getByRole('textbox', { name: 'Email addresses' });
   const roles = page.getByRole('button', { name: /^Roles/ });
-  const create = page.getByRole('button', { name: 'Create invite' });
+  const create = page.getByRole('button', { name: /^Make (links|1 link)$/ });
   await expect(email).toBeVisible();
   for (const control of [email, roles, create]) {
     const box = (await control.boundingBox())!;
@@ -99,12 +106,12 @@ test('on a phone the invite form fits one screen with Create invite at its foot 
   }
   const mail = (await email.boundingBox())!;
   const send = (await create.boundingBox())!;
-  expect(send.y, 'Create invite is below the email field').toBeGreaterThan(mail.y);
+  expect(send.y, 'the button is below the email field').toBeGreaterThan(mail.y);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll').toBe(true);
   await email.fill('phone-invite@example.com');
   await create.click();
-  await expect(page.getByRole('textbox', { name: 'One-time invite link' })).toBeVisible();
-  await expect(page.getByRole('article').filter({ hasText: 'phone-invite@example.com' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Invite link for phone-invite@example.com' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Invites' }).getByRole('listitem').filter({ hasText: 'phone-invite@example.com' })).toBeVisible();
 });
 
 test('on a phone the email checklist is one column and every step is inside the screen', async ({ page }) => {
@@ -126,7 +133,7 @@ test('on a phone the email checklist is one column and every step is inside the 
   expect(new Set(lefts).size, 'the steps share one column').toBe(1);
 });
 
-test('a person who may invite but not revoke gets a new link and is told the earlier link still works', async ({ page, browser }) => {
+test('a person who may invite but not revoke gets a new link for the same invite', async ({ page, browser }) => {
   await newDesk(page, 'E2E new link no revoke');
   const headers = { Origin: baseURL };
   const suffix = Date.now();
@@ -143,10 +150,10 @@ test('a person who may invite but not revoke gets a new link and is told the ear
   expect(made.status(), await made.text()).toBe(201);
   await inviter.goto(`${baseURL}/settings/members?tab=invites`);
   await inviter.getByRole('button', { name: 'Actions for kim@example.com' }).click();
-  await expect(inviter.getByRole('menuitem')).toHaveText(['New invite link']);
-  await inviter.getByRole('menuitem', { name: 'New invite link' }).click();
-  await expect(inviter.getByText('New link made. The earlier link still works until it expires, or until someone who may revoke invites revokes it.')).toHaveAttribute('role', 'status');
+  await expect(inviter.getByRole('menuitem')).toHaveText(['Copy new link']);
+  await inviter.getByRole('menuitem', { name: 'Copy new link' }).click();
+  await expect(inviter.getByRole('textbox', { name: 'Invite link for kim@example.com' })).toBeVisible();
   const listed = await (await inviter.request.get(`${baseURL}/api/v1/auth/invites`)).json() as { items: { email: string; revoked_at: string | null }[] };
-  expect(listed.items.filter((invite) => invite.email === 'kim@example.com' && invite.revoked_at === null)).toHaveLength(2);
+  expect(listed.items.filter((invite) => invite.email === 'kim@example.com' && invite.revoked_at === null)).toHaveLength(1);
   await context.close();
 });

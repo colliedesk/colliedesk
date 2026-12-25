@@ -108,6 +108,7 @@ func TestAgentJourneys(t *testing.T) {
 		"sandbox_reply":      sandboxReplyJourney,
 
 		"resolve_with_fields": resolveWithFieldsJourney,
+		"invite_team":         inviteTeamJourney,
 	}
 	if names, listed := slices.Sorted(maps.Keys(journeys)), slices.Sorted(maps.Keys(budgets)); !slices.Equal(names, listed) {
 		t.Fatalf("%s lists the journeys %v, the test runs %v: every journey has one budget", agentJourneyBudgets, listed, names)
@@ -587,6 +588,26 @@ func resolveWithFieldsJourney(t *testing.T, e *env) *agentJourney {
 	j.call("colliedesk_conversation_update", map[string]any{"conversation_id": id, "status": "resolved", "notify": false, "fields": map[string]any{"Product": "Chair"}})
 	if got := restConversation(t, e, a, id); got["status"] != "resolved" {
 		t.Errorf("conversation = %v", got)
+	}
+	return j
+}
+
+// --- invite_team: invite the five people who start on Monday.
+
+func inviteTeamJourney(t *testing.T, e *env) *agentJourney {
+	w := e.newWorkspace("Monday Team Desk", "admin@monday-team.example.com")
+	emails := []any{"ana@monday.example.com", "ben@monday.example.com", "cai@monday.example.com", "dee@monday.example.com", "eli@monday.example.com"}
+
+	j := e.startJourney(w.adminTier, "", w.id)
+	invited := j.call("colliedesk_invite_create", map[string]any{"emails": emails})
+
+	for index := range emails {
+		if at(t, invited, "people", index, "outcome") != "invited" {
+			t.Errorf("person %d = %v", index, at(t, invited, "people", index))
+		}
+	}
+	if _, body := e.rest(http.MethodGet, "/api/v1/auth/invites", nil, w.admin); len(at(t, body, "items").([]any)) != len(emails) {
+		t.Errorf("invites = %v", body)
 	}
 	return j
 }

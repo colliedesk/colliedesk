@@ -85,6 +85,10 @@ func (c *call) refuse(err error, notFound string) error {
 		if failure.RetryAfter != "" {
 			wait = " Try again in " + failure.RetryAfter + " seconds."
 		}
+		// Only this email waits: the rest of the workspace goes on, and so does a link.
+		if failure.Code == "resend_too_soon" || failure.Code == "email_limit" {
+			return c.refusal("rate_limited", "Nothing was sent: "+failure.Message+wait+` delivery "link" makes a link to pass on now.`)
+		}
 		return c.refusal("rate_limited", "Colliedesk is rate limiting this workspace."+wait)
 	}
 	return failure
