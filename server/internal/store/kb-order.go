@@ -18,6 +18,34 @@ const (
 	kbArticleOrder    = `position, lower(title), number`
 )
 
+// kbArticlesBy sorts the articles a of a collection whose article_order is mode (an SQL expression):
+// manual by position (an SQL expression; the help center lists an article from another home with 0),
+// title A to Z, newest by first publication (a draft by when it was written), updated the most recently
+// changed first. Every order then falls back to title (an SQL expression: a translated list sorts by
+// its own titles) and number, so a page boundary never moves.
+func kbArticlesBy(mode, position, title string) string {
+	return `CASE WHEN ` + mode + `='manual' THEN ` + position + ` END, CASE WHEN ` + mode + `='newest' THEN COALESCE(a.published_at, a.created_at) END DESC,
+		CASE WHEN ` + mode + `='updated' THEN a.updated_at END DESC, lower(` + title + `), a.number`
+}
+
+// kbArticleCollection joins ko, the home collection of articles a, for kbArticleMode.
+const kbArticleCollection = ` LEFT JOIN kb_collections ko ON ko.workspace_id=a.workspace_id AND ko.id=a.collection_id`
+
+// kbArticleMode is the article_order of ko, the collection kbArticleCollection joins.
+const kbArticleMode = `COALESCE(ko.article_order, 'manual')`
+
+// kbFirstListing joins fl, the first place the help center lists article a among the collections that
+// inside (an SQL condition on l.id) keeps: its home or a collection it is also listed in, first by the
+// path of kbTreeOrder's tree, the home first in a tie; and ko, that collection, for kbArticleMode. In fl
+// another home's article (fl.extra) comes after the collection's own ones, with position 0 as there.
+func kbFirstListing(inside string) string {
+	return ` LEFT JOIN LATERAL (SELECT l.id, l.extra, k.path FROM (SELECT a.collection_id AS id, false AS extra
+			UNION ALL SELECT x.collection_id, true FROM kb_article_collections x
+			WHERE x.workspace_id=a.workspace_id AND x.article_id=a.id AND x.collection_id<>a.collection_id) l
+		LEFT JOIN tree k ON k.id=l.id WHERE ` + inside + ` ORDER BY k.path NULLS LAST, l.extra LIMIT 1) fl ON true
+		LEFT JOIN kb_collections ko ON ko.workspace_id=a.workspace_id AND ko.id=fl.id`
+}
+
 // kbArticleEnd is the position of an article added to collection (an SQL expression) of workspace $1:
 // after the last one once the collection was ordered by hand, else 0, which keeps the title order.
 func kbArticleEnd(collection string) string {
@@ -43,6 +71,16 @@ const kbTreeOrder = `WITH RECURSIVE ranked AS (
 // cleanKBOrder checks the shape of an order: ids, each once, and no article at the top. The ids come
 // back in lowercase, as the database prints them.
 func cleanKBOrder(order *domain.KBOrder) error {
+	if order.HelpCenterID != nil {
+		if order.ParentID != nil {
+			return &domain.InvalidKBError{Message: "help_center_id orders the home of a help center: send it with parent_id null, or leave it out to order a collection's children."}
+		}
+		if !savedReplyID.MatchString(*order.HelpCenterID) {
+			return &domain.InvalidKBError{Message: "help_center_id is the id of one of the workspace's help centers (GET /api/v1/help-centers lists them)."}
+		}
+		id := strings.ToLower(*order.HelpCenterID)
+		order.HelpCenterID = &id
+	}
 	if order.ParentID != nil {
 		if !savedReplyID.MatchString(*order.ParentID) {
 			return &domain.InvalidKBError{Message: "parent_id is a collection id, or null for the top."}
@@ -116,11 +154,16 @@ func sameMembers(a, b []string) bool {
 // must name exactly what the parent holds outside the trash; otherwise nothing changes and the error is a
 // *domain.KBOrderStaleError holding the current lists. A parent that is not a live collection of the
 // workspace is domain.ErrKBCollectionNotFound. updated_at stays: an order is not an edit of the items.
+// With order.HelpCenterID set it orders that help center's home (setHelpCenterHomeOrder); a help
+// center the workspace does not have is domain.ErrHelpCenterNotFound.
 func (s *Store) SetKBOrder(ctx context.Context, workspaceID string, order domain.KBOrder) (domain.KBOrder, error) {
 	if err := cleanKBOrder(&order); err != nil {
 		return domain.KBOrder{}, err
 	}
 	result, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.KBOrder, error) {
+		if order.HelpCenterID != nil {
+			return setHelpCenterHomeOrder(ctx, tx, workspaceID, order)
+		}
 		if err := lockKB(ctx, tx, workspaceID); err != nil {
 			return domain.KBOrder{}, err
 		}

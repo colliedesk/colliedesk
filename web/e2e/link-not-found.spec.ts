@@ -15,7 +15,7 @@ for (const viewport of [{ width: 1365, height: 900 }, { width: 390, height: 844 
       await page.goto(`${servers.main}/conversations/${id}`);
       const timeline = page.getByRole('region', { name: 'Timeline' });
       await expect(timeline.getByRole('heading', { name: 'Conversation not found' })).toBeVisible();
-      await expect(timeline).toContainText('The link may be wrong, or the conversation was deleted or merged, or you cannot see it.');
+      await expect(timeline).toContainText('The link may be wrong, or the conversation was deleted or is in another workspace.');
       await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
       await expect(page.getByText('This conversation could not be loaded.')).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Send reply' })).toHaveCount(0);

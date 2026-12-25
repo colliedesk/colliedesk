@@ -150,6 +150,7 @@ func (a *API) updateConversation(response http.ResponseWriter, request *http.Req
 		AssigneeID json.RawMessage `json:"assignee_id"`
 		TagIDs     *[]string       `json:"tag_ids"`
 		Notify     *bool           `json:"notify"`
+		Fields     json.RawMessage `json:"fields"`
 	}
 	_, err := readBody(request)
 	if err != nil || decodeJSON(request, &input) != nil {
@@ -165,6 +166,11 @@ func (a *API) updateConversation(response http.ResponseWriter, request *http.Req
 		}
 		assignee = &value
 	}
+	fields, err := fieldValueChanges(input.Fields)
+	if err != nil {
+		writeStoreError(response, err)
+		return
+	}
 	identity := principal(request)
 	quiet := input.Notify != nil && !*input.Notify
 	if invalidStatusChange(response, input.Status) || a.refuseStatusThatTells(response, request, identity, []string{request.PathValue("id")}, input.Status, quiet) {
@@ -172,6 +178,7 @@ func (a *API) updateConversation(response http.ResponseWriter, request *http.Req
 	}
 	item, err := a.store.UpdateConversation(request.Context(), identity.Workspace.ID, request.PathValue("id"), store.ConversationUpdate{
 		Status: input.Status, Priority: input.Priority, AssigneeID: assignee, TagIDs: input.TagIDs, ActorID: identity.Agent.ID, TokenID: tokenOf(request), Quiet: quiet,
+		Fields: fields,
 	})
 	if err != nil {
 		writeStoreError(response, err)

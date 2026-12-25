@@ -49,6 +49,7 @@ type Data struct {
 	Origin, MCPURL, ServerName, TokenEnv, URLEnv, TokenPrefix   string
 	ProtocolVersions                                            []string
 	Tools                                                       int
+	DefaultTools                                                int // the tools of the default toolset
 	Snippets                                                    map[string]string
 	Assets                                                      map[string]string // client-assets.txt: "darwin/arm64", "bundle", "checksums" to file name
 	Releases, Marketplace, PluginID, PluginMCPURL, PluginServer string
@@ -64,11 +65,21 @@ func NewData(specs []mcpserver.Spec, assetList string) (Data, error) {
 	data := Data{
 		Origin: ExampleOrigin, MCPURL: ExampleOrigin + mcpserver.Path, ServerName: ServerName,
 		TokenEnv: mcpbridge.TokenEnv, URLEnv: mcpbridge.URLEnv, TokenPrefix: mcpbridge.TokenPrefix,
-		ProtocolVersions: mcp.SupportedProtocolVersions(), Tools: len(specs), Assets: assets,
+		ProtocolVersions: mcp.SupportedProtocolVersions(), Tools: len(specs), DefaultTools: defaultTools(specs), Assets: assets,
 		Releases: Releases, Marketplace: Marketplace, PluginID: PluginID, PluginMCPURL: PluginMCPURL, PluginServer: PluginServer,
 	}
 	data.Snippets = snippets(data)
 	return data, nil
+}
+
+func defaultTools(specs []mcpserver.Spec) int {
+	count := 0
+	for _, spec := range specs {
+		if spec.Toolset == mcpserver.DefaultToolset {
+			count++
+		}
+	}
+	return count
 }
 
 // snippets are the commands and files a person copies, keyed for the templates and the web app.

@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { createWorkspace, servers, uniqueSuffix } from './support/cli';
 import { redeemLink } from './support/browser';
+import { IdentityProvider } from './support/identity-provider';
+import { signUp } from './support/signup';
 
 // docs/user/knowledge-base.md "Link an article in a reply". The reply is sent as it is stored, as
 // text/plain (server/internal/email/compose_article_link_test.go); delivering it over SMTP is the
@@ -66,4 +68,78 @@ test('knowledge base: Articles in the reply box links a published article as its
   const article = await page.request.get(url);
   expect(article.status()).toBe(200);
   expect(await article.text()).toContain(title);
+});
+
+// docs/user/help-center-requests.md "Articles for signed-in customers": an article for signed-in customers has a page
+// only customers who signed in on the help center read. While no help center it is on takes Customer requests nobody
+// can sign in: the editor says so and leads to that switch, and a reply takes the article's text. Once requests are on,
+// the warning goes and a reply links the article. On the cloud server: turning requests on needs a server that sends mail.
+const provider = new IdentityProvider();
+test('knowledge base: an article for signed-in customers says nobody can read it until Customer requests is on, then a reply links it', async ({ page }) => {
+  test.setTimeout(120_000);
+  const baseURL = servers.cloud;
+  const suffix = uniqueSuffix();
+  expect((await signUp(page, provider, `owner-${suffix}@acme.example`, `e2e-members-${suffix}`)).status()).toBe(201);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const headers = { Origin: baseURL };
+  expect((await page.request.put(`${baseURL}/api/v1/help-center`, { headers, data: { enabled: true, title: '', locale: 'en' } })).status()).toBe(200);
+  const collection = await page.request.post(`${baseURL}/api/v1/kb/collections`, { headers, data: { name: 'Partners' } });
+  expect(collection.status()).toBe(201);
+  const title = `Distributor credit notes ${suffix}`;
+  const created = await page.request.post(`${baseURL}/api/v1/kb/articles`, {
+    headers, data: { collection_id: (await collection.json() as { id: string }).id, title, body_md: 'Credit notes show on your next invoice.', status: 'published', visibility: 'signed_in' },
+  });
+  expect(created.status()).toBe(201);
+  const article = await created.json() as { id: string; url: string; visibility_warning: string | null };
+  expect(article.visibility_warning).toMatch(/turn on Customer requests\.$/);
+
+  // The editor: the choice is checked, its tip is beside its name, and the warning leads to the switch.
+  await page.goto(`${baseURL}/knowledge/articles/${article.id}`);
+  const box = page.getByRole('radiogroup', { name: 'Who can see this' });
+  await expect(box.getByRole('radio', { name: /^Signed-in customers/ })).toBeChecked();
+  await expect(box.getByRole('radio')).toHaveCount(4);
+  await expect(box.getByRole('button', { name: 'About Signed-in customers', exact: true })).toBeVisible();
+  const side = page.locator('.kb-visibility-box');
+  await expect(side.locator('.warning-note')).toContainText(article.visibility_warning!);
+  await expect(side.getByRole('link', { name: /^Open .+ settings$/ })).toHaveAttribute('href', '/knowledge/settings#help-center-requests-heading');
+
+  // The list: Who can see keeps it, and its row says who.
+  await page.goto(`${baseURL}/knowledge`);
+  await page.getByRole('combobox', { name: 'Who can see', exact: true }).selectOption({ label: 'Signed-in customers' });
+  await expect(page).toHaveURL(/visibility=signed_in/);
+  const row = page.locator('li').filter({ hasText: title });
+  await expect(row.getByText('Signed-in customers', { exact: true })).toBeVisible();
+
+  const contact = await page.request.post(`${baseURL}/api/v1/contacts`, { headers, data: { name: 'Lan Customer', email: `lan-${suffix}@customer.example` } });
+  expect(contact.status()).toBe(201);
+  const conversation = await page.request.post(`${baseURL}/api/v1/conversations`, { headers, data: { subject: `Credit ${suffix}`, contact_id: (await contact.json() as { id: string }).id } });
+  expect(conversation.status()).toBe(201);
+  const { id } = await conversation.json() as { id: string };
+
+  // Nobody can sign in yet: the reply takes the article's text.
+  await page.goto(`${baseURL}/conversations/${id}`);
+  const body = page.getByLabel('Message body').last();
+  await expect(body).toBeEnabled();
+  const articles = page.getByRole('button', { name: 'Articles' });
+  await articles.click();
+  const picker = page.getByRole('dialog', { name: 'Articles' });
+  const option = picker.getByRole('option', { name: title });
+  await expect(option).toHaveAccessibleDescription('Signed-in customers Inserts its text: this customer can’t sign in to read it.');
+  await option.click();
+  await expect(body).toHaveValue('Credit notes show on your next invoice.');
+  await body.fill('');
+
+  // Customer requests on (replies leave by the email channel): the reply links the article.
+  expect((await page.request.put(`${baseURL}/api/v1/channels/email`, { headers, data: { support_address: `support-${suffix}@acme.example` } })).status()).toBe(200);
+  const centers = await (await page.request.get(`${baseURL}/api/v1/help-centers`)).json() as { help_centers: Array<{ id: string; primary: boolean }> };
+  const primary = centers.help_centers.find((center) => center.primary)!;
+  expect((await page.request.patch(`${baseURL}/api/v1/help-centers/${primary.id}`, { headers, data: { request_form: true } })).status()).toBe(200);
+  await articles.click();
+  await expect(option).toHaveAccessibleDescription('Signed-in customers Links to a page the customer reads after signing in.');
+  await option.click();
+  await expect(body).toHaveValue(`${title}\n${article.url}`);
+
+  await page.goto(`${baseURL}/knowledge/articles/${article.id}`);
+  await expect(box.getByRole('radio', { name: /^Signed-in customers/ })).toBeChecked();
+  await expect(side.locator('.warning-note')).toHaveCount(0);
 });

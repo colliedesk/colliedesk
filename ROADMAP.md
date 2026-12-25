@@ -24,13 +24,16 @@ uptime and self-hosted installs.
 - **Help Scout importer**: conversations of one inbox, replies, notes, attachments (checksummed),
   inline images, tags and customers, with a reconcile report and undo.
 - **Knowledge base and public help center**: Markdown articles in collections with history and a
-  trash, a media library with images and videos, a public help center without scripts,
-  your Freshdesk solution articles imported, and article links in replies.
+  trash, a media library with images and videos, a public help center that works without scripts,
+  your Freshdesk solution articles imported, and article links in replies. Articles end with a
+  helpful vote, a still-need-help step and related articles.
 - Team settings: invite, deactivate and reactivate agents.
 - **MCP server** so your AI agent (Claude, Codex, Cursor) can work the queue: search, read and
   triage conversations and add private notes, with read, draft-only, send and admin agent tokens; an
   admin token runs workspace settings, the team and channels, and risky actions wait for a person.
 - Workspace isolation, per-workspace timezone with per-agent override, full workspace export.
+- A sandbox workspace with sample conversations, where replies look sent and reach nobody, for trying an
+  AI agent safely.
 - **One-command install** and a signed container image.
 - **Tested upgrades**: every release is upgraded from the previous one on real-shaped data before it
   ships, with an upgrade guide, rollback from a backup and a one-workspace restore.
@@ -38,14 +41,32 @@ uptime and self-hosted installs.
   locked and can still export everything.
 - **AI included**: reply drafts and triage suggestions from your own knowledge base and solved
   tickets, with their sources shown; your own provider key or the server's; optionally a draft for
-  every customer message and suggestions that apply themselves (with Undo). AI never sends a reply
-  in a conversation.
+  every customer message and suggestions that apply themselves (with Undo). AI sends a reply by itself
+  only where an admin turned on Auto, and only from articles that earned it.
+- **Customer data in drafts**: reply drafts look up plans, orders or invoices through your own MCP
+  servers, only with the read-only tools you allow; a draft that looked something up is always sent by a
+  person.
+- **Procedures for reply drafts**: write once how your team handles a kind of request, or let AI
+  suggest some from your resolved conversations; try it on past
+  conversations, and drafts follow the one that fits, with only the tools it names; a person sends every
+  reply that follows one.
+- **Auto-answer**: off until an admin turns it on; AI sends a reply by itself only from articles whose
+  drafts a person sent as written 10 times and, with imported history, after a check on past
+  conversations found none wrong; every reply waits 5 minutes with Stop, is checked by a person at
+  first, and tells the customer how to reach a person.
 - **Help chat**: an AI on your help center (its chat page, every article, and your own site) that
   answers customers only from your published articles, shows its sources, and hands the chat to
   your team as a conversation; with its own monthly limit and every transcript kept for the team.
 - **Results**: your numbers in Colliedesk next to the history you imported from Freshdesk (first
   response, time to resolve, reopens, volume, AI drafts), each opening the conversations it counts,
   with a share link and a weekly email to admins.
+- **No Colliedesk branding on anything your customers see**: emails, help center, help chat and
+  rating page. [What your customers see](docs/user/workspace.md#what-your-customers-see) lists the
+  addresses on Colliedesk Cloud that can still show it.
+- **Time logging**: log minutes on a conversation, billable or not, and see and export the time of a
+  period per company.
+- **Conversation fields**: text, number, dropdown and date fields on every conversation, needed to
+  resolve if you say so, filtered in saved views, and brought over from Freshdesk with their values.
 
 ## Next
 
@@ -55,25 +76,13 @@ uptime and self-hosted installs.
 
 ## Then: AI included
 
-- A backtest before you pay: how drafts would have answered your own past tickets ([#99](https://github.com/colliedesk/colliedesk/issues/99)).
-- Auto-answer only for topics where drafts proved accurate, with a human in the loop.
 - Usage metering; bring your own AI key.
 
 ## Later
 
-- Keep Colliedesk in sync with Freshdesk until you switch, so there is no freeze day ([#98](https://github.com/colliedesk/colliedesk/issues/98)).
 - Slack notifications ([#102](https://github.com/colliedesk/colliedesk/issues/102)).
-- Simple rules on arrival: assign, tag, set priority ([#103](https://github.com/colliedesk/colliedesk/issues/103)).
-- AI drafts that look up customer data through your MCP servers, read-only ([#104](https://github.com/colliedesk/colliedesk/issues/104)).
-- Macros: a saved reply plus actions in one step ([#117](https://github.com/colliedesk/colliedesk/issues/117)).
-- Log time on conversations and export it per company ([#119](https://github.com/colliedesk/colliedesk/issues/119)).
-- Customer satisfaction rating after a conversation is resolved ([#120](https://github.com/colliedesk/colliedesk/issues/120)).
-- Reports: volume, first response and resolution time per agent and tag ([#121](https://github.com/colliedesk/colliedesk/issues/121)).
+- Procedures, further: steps that change data waiting for a person's approval, and replies AI may send by itself under one ([#825](https://github.com/colliedesk/colliedesk/issues/825)).
 - Importer for Zendesk ([#122](https://github.com/colliedesk/colliedesk/issues/122)).
-- Live chat widget into the same inbox ([#124](https://github.com/colliedesk/colliedesk/issues/124)).
-- A sandbox workspace for testing an AI agent safely ([#116](https://github.com/colliedesk/colliedesk/issues/116)).
-- No Colliedesk branding on anything your customers see ([#125](https://github.com/colliedesk/colliedesk/issues/125)).
-- Help center articles end with a helpful vote, a still-need-help step and related articles ([#338](https://github.com/colliedesk/colliedesk/issues/338)).
 
 How items get here: ideas start in [Discussions → Ideas](https://github.com/colliedesk/colliedesk/discussions/categories/ideas),
 where upvotes show how many teams need them. An idea we agree with becomes an issue labelled

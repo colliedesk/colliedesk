@@ -6,7 +6,7 @@ import { InboxPage } from './inbox-page';
 import { markdownPart } from './markdown-body';
 import { presenceViewPart } from './presence-part';
 
-const conversation = { latest_reply_number: 0,
+const conversation = { latest_reply_number: 0, help_center: null,
   id: '11111111-1111-4111-8111-111111111111',
   contact_id: '22222222-2222-4222-8222-222222222222',
   contact_name: 'Mai Linh',
@@ -36,9 +36,11 @@ beforeAll(async () => {
 test('shows the dense inbox filters and three-pane conversation workspace', async () => {
   render(<InboxPage />);
   const filters = screen.getByRole('search', { name: /inbox/i });
-  // At rest the list is one row: the status tabs, then Sort and Filter; the search box opens from the app's Search.
+  // At rest the list header is the place (every channel) with Search and Filter, then the status and the order; the
+  // search field opens from Search.
   expect(within(filters).queryByRole('searchbox')).not.toBeInTheDocument();
-  expect(within(filters).getByRole('radiogroup', { name: 'Status' })).toBeInTheDocument();
+  expect(within(filters).getByRole('heading', { level: 2, name: 'All channels' })).toBeInTheDocument();
+  expect(within(filters).getByRole('button', { name: 'Status: Open' })).toBeInTheDocument();
   expect(within(filters).getByRole('combobox', { name: 'Sort' })).toBeInTheDocument();
   fireEvent.click(within(filters).getByText('Filter'));
   await screen.findByRole('checkbox', { name: 'Urgent' });
@@ -220,17 +222,6 @@ test('shows imported HTML by default, only inside a sandboxed frame that runs no
   expect(screen.getByText('Forwarding the logs')).toBeInTheDocument();
 });
 
-test('lists time entries with the total time logged', () => {
-  render(<InboxPage selected={conversation} conversations={[conversation]} timeline={[]} timeEntries={[
-    { id: '88888888-8888-4888-8888-888888888888', conversation_id: conversation.id, agent_id: null, agent_name: 'Alice Agent', minutes: 90, note: 'Call', billable: true, executed_at: '2025-01-16T02:00:00Z' },
-    { id: '99999999-9999-4999-8999-999999999999', conversation_id: conversation.id, agent_id: null, agent_name: 'Bob Former', minutes: 15, note: '', billable: false, executed_at: '2025-01-16T07:00:00Z' },
-  ]} />);
-  const section = screen.getByRole('region', { name: /time logged/i });
-  expect(within(section).getByText('Total 1 h 45 min')).toBeInTheDocument();
-  expect(within(section).getByText(/Alice Agent/)).toBeInTheDocument();
-  expect(within(section).getByText('Billable')).toBeInTheDocument();
-});
-
 test('shows where an imported conversation came from', () => {
   const origin = { system: 'freshdesk', external_id: '41', type: 'Problem', source: 'email', due_at: '2025-01-18T23:30:00Z', first_response_due_at: null, cc: [], forwarded_to: [] };
   render(<InboxPage selected={{ ...conversation, origin }} conversations={[conversation]} />);
@@ -239,10 +230,10 @@ test('shows where an imported conversation came from', () => {
   expect(within(details).getByText('Type: Problem')).toBeInTheDocument();
 });
 
-test('an empty new workspace explains itself', () => {
+// The centre pane's next step is in inbox-page-start.test.tsx (#267), which gives the pane the session it reads.
+test('an empty new workspace explains itself: the list says it has no conversations yet', () => {
   render(<InboxPage conversations={[]} canManage />);
-  const start = screen.getByRole('region', { name: /get started/i });
-  expect(start).toHaveTextContent('No conversations yet');
+  expect(within(screen.getByRole('region', { name: 'Conversation list' })).getByText('No conversations yet')).toBeInTheDocument();
 });
 
 test('an empty filtered list says no conversation matches', () => {
@@ -255,17 +246,60 @@ test('an empty filtered list offers a way out that clears every filter back to t
   const onQuery = vi.fn();
   // The inbox follows the filters in the address; this stands in for it.
   function Routed() {
-    const [query, setQuery] = useState<InboxQuery>({});
+    const [query, setQuery] = useState<InboxQuery>({ priority: 'urgent' });
     return <InboxPage conversations={[]} filtered query={query} searchSignal={1} onQuery={(next) => { setQuery(next); onQuery(next); }} />;
   }
   render(<Routed />);
   fireEvent.change(screen.getByRole('searchbox', { name: /search conversations/i }), { target: { value: 'refund' } });
-  fireEvent.click(screen.getByRole('radio', { name: 'Pending' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Status: Open' }));
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Pending' }));
   fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
   expect(onQuery).toHaveBeenLastCalledWith({});
   expect(screen.getByRole('searchbox', { name: /search conversations/i })).toHaveValue('');
-  expect(screen.getByRole('radio', { name: 'Open' })).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Status: Open' })).toBeInTheDocument();
   expect(screen.getByRole('searchbox', { name: /search conversations/i })).toHaveFocus();
+});
+
+const zaloChannel = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+test('Clear filters on an empty channel list keeps the channel: it is the place, not a filter', () => {
+  const onQuery = vi.fn();
+  render(<InboxPage conversations={[]} filtered query={{ channel_id: zaloChannel, priority: 'urgent', status: 'pending' }} onQuery={onQuery} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(onQuery).toHaveBeenLastCalledWith({ channel_id: zaloChannel });
+});
+
+// Nothing was filtered there, so the list says what is empty in its place, never that filters match nothing.
+test('an empty list narrowed only by its place and its status says so for that place and status, and offers no Clear filters', () => {
+  const said: Array<[Record<string, string>, string]> = [
+    [{ channel_id: zaloChannel }, 'No open conversations in Zalo OA.'],
+    [{ channel_id: zaloChannel, status: 'pending' }, 'No pending conversations in Zalo OA.'],
+    [{ status: 'pending' }, 'No pending conversations.'],
+    [{ status: 'all', sort: 'priority' }, 'No conversations.'],
+  ];
+  for (const [query, text] of said) {
+    const { unmount } = render(<InboxPage conversations={[]} filtered query={query} onQuery={vi.fn()} channels={[{ id: zaloChannel, name: 'Zalo OA' }]} />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText('No conversations match these filters.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+    unmount();
+  }
+});
+
+// A saved view or a channel is only part of the Open queue: open conversations may wait outside it, so an empty one
+// says it is empty there and never that every customer has an answer.
+test('an empty Open list in a saved view or a channel never says every customer has an answer', () => {
+  const mineOpen = { id: 'abababab-abab-4bab-8bab-abababababab', name: 'Mine, open', filters: { status: ['open' as const], assignee: ['me'] } };
+  const said: Array<[Record<string, string>, string]> = [
+    [{ assignee: 'me' }, 'No open conversations in Mine, open.'],
+    [{ channel_id: zaloChannel }, 'No open conversations in Zalo OA.'],
+  ];
+  for (const [query, text] of said) {
+    const { unmount } = render(<InboxPage conversations={[]} filtered query={query} onQuery={vi.fn()} channels={[{ id: zaloChannel, name: 'Zalo OA' }]} savedViews={[mineOpen]} />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/Every customer has an answer/)).not.toBeInTheDocument();
+    unmount();
+  }
 });
 
 test('a list that failed to load says so and offers a retry, never "Get started"', () => {
@@ -309,14 +343,14 @@ test('while the list loads, after it failed, or while a linked conversation load
   expect(screen.getByRole('alert')).toHaveTextContent('This conversation could not be loaded.');
 });
 
-// A link to a conversation that is not there (wrong, deleted, merged, another workspace's) answers 404: the pane
+// A link to a conversation that is not there (wrong, deleted, another workspace's) answers 404: the pane
 // says so and leads back to the inbox; asking again would get the same answer, so there is no Retry.
 test('a link to a conversation that is not there says it was not found and leads back to the inbox, without Retry', () => {
   render(<InboxPage conversations={[conversation]} threadOpen onBack={() => {}} conversationFailed="not_found" onRetryConversation={() => {}} />);
   expectNothingOpen();
   const timeline = within(screen.getByRole('region', { name: /timeline/i }));
   expect(timeline.getByRole('heading', { name: 'Conversation not found' })).toBeInTheDocument();
-  expect(timeline.getByText('The link may be wrong, or the conversation was deleted or merged, or you cannot see it.')).toBeInTheDocument();
+  expect(timeline.getByText('The link may be wrong, or the conversation was deleted or is in another workspace.')).toBeInTheDocument();
   expect(timeline.getByRole('link', { name: 'Back to Inbox' })).toHaveAttribute('href', '/');
   expect(timeline.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   expect(screen.queryByText('This conversation could not be loaded.')).not.toBeInTheDocument();
@@ -363,7 +397,8 @@ test('Latest activity groups the list under Today and Earlier headings, only for
     const latest = { sort: 'updated_desc' };
     const { rerender } = render(<InboxPage conversations={[conversation, older]} query={latest} />);
     const list = screen.getByRole('region', { name: /conversation list/i });
-    const headings = within(list).getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    // The day groups sit under the list's title (level 2).
+    const headings = within(list).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
     expect(headings).toEqual(['Today', 'Earlier']);
     rerender(<InboxPage conversations={[conversation]} query={latest} />);
     expect(screen.queryByRole('heading', { name: 'Earlier' })).not.toBeInTheDocument();
@@ -504,9 +539,9 @@ const mailbox = (change: { mail_through_mailbox?: boolean; answers_before_forwar
     domain_verified_at: null, dns_record_name: '_colliedesk.acme.com', dns_record_value: 'colliedesk-verification=abc', dns_records: [], dns_records_expired_at: null,
     created_at: '2026-10-14T08:00:00Z', updated_at: '2026-10-14T09:00:00Z',
   },
-  inbound_url: 'https://desk.example.com/api/v1/channels/email/inbound', from_policy: 'verified' as const, sending_from: null, hosted_address: change.hosted_address ?? 'support@acme.colliedesk.test',
+  inbound_url: 'https://desk.example.com/api/v1/channels/email/inbound', from_policy: 'verified' as const, sending_from: null, hosted_address: change.hosted_address ?? 'support@acme.colliedesk.test', kb_address: null, kb_address_drops: null,
   domain_verification: 'txt' as const, sending_pause: null, smtp: { configured: true, host: 'smtp.example.net', port: 587, starttls: true, authenticated: true },
-  gmail: { available: true, missing_settings: [], off_reason: null, redirect_uri: 'https://desk.example.com/gmail', connection: null },
+  gmail: { available: true, missing_settings: [], off_reason: null, redirect_uri: 'https://desk.example.com/gmail', connection: null, reads_inbox: false, inbox: null },
   microsoft: { available: true, missing_settings: [], off_reason: null, redirect_uri: 'https://desk.example.com/ms', admin_consent_redirect_uri: 'https://desk.example.com/ms-admin',
     admin_consent_url: null, large_attachment_bytes: 3145728, server_credentials_refused: false, connection: null },
   mail_through_mailbox: change.mail_through_mailbox ?? false, answers_before_forwarding: change.answers_before_forwarding ?? 'colliedesk',

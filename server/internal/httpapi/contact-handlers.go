@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -106,22 +107,50 @@ func parseContactIDs(raw string) (ids []pgtype.UUID, problem string) {
 	return ids, ""
 }
 
-// maxContactName bounds a contact's name, as the MCP tools do.
-const maxContactName = 200
+// maxContactName and maxCompanyName bound a contact's name and company, as the MCP tools do.
+const (
+	maxContactName = 200
+	maxCompanyName = 200
+)
 
 func (a *API) updateContact(response http.ResponseWriter, request *http.Request) {
 	var input struct {
-		Name string `json:"name"`
+		Name         *string         `json:"name"`
+		Organization json.RawMessage `json:"organization"`
 	}
-	name := ""
-	if err := decodeJSON(request, &input); err == nil {
-		name = strings.TrimSpace(input.Name)
+	refuse := func(message string) {
+		writeError(response, http.StatusBadRequest, "invalid_request", message)
 	}
-	if name == "" || utf8.RuneCountInString(name) > maxContactName {
-		writeError(response, http.StatusBadRequest, "invalid_request", fmt.Sprintf("A name of 1 to %d characters is required.", maxContactName))
+	if err := decodeJSON(request, &input); err != nil || (input.Name == nil && input.Organization == nil) {
+		refuse(fmt.Sprintf("Send name (1 to %d characters) or organization (at most %d, null to clear), or both.", maxContactName, maxCompanyName))
 		return
 	}
-	contact, err := a.store.RenameContact(request.Context(), principal(request).Workspace.ID, request.PathValue("id"), name)
+	var name, organization *string
+	if input.Name != nil {
+		trimmed := strings.TrimSpace(*input.Name)
+		if trimmed == "" || utf8.RuneCountInString(trimmed) > maxContactName {
+			refuse(fmt.Sprintf("A name of 1 to %d characters is required.", maxContactName))
+			return
+		}
+		name = &trimmed
+	}
+	if input.Organization != nil {
+		var company *string
+		if err := json.Unmarshal(input.Organization, &company); err != nil {
+			refuse("organization is text, or null to clear it.")
+			return
+		}
+		cleared := ""
+		if company != nil {
+			cleared = strings.TrimSpace(*company)
+		}
+		if utf8.RuneCountInString(cleared) > maxCompanyName || strings.ContainsRune(cleared, 0) {
+			refuse(fmt.Sprintf("organization is at most %d characters.", maxCompanyName))
+			return
+		}
+		organization = &cleared
+	}
+	contact, err := a.store.UpdateContact(request.Context(), principal(request).Workspace.ID, request.PathValue("id"), name, organization)
 	if err != nil {
 		writeStoreError(response, err)
 		return

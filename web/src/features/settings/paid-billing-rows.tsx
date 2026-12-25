@@ -16,6 +16,8 @@ interface PaidBillingRowsProps {
   migration?: MigrationState;
   // dialogOpen is true while a dialog sits over the page: its button is then the only ink button.
   dialogOpen?: boolean;
+  // invite is false in a sandbox, which nobody is invited into.
+  invite?: boolean;
   onRequestMigration: () => void;
   onManage: () => void;
 }
@@ -41,7 +43,7 @@ function MigrationRow({ migration, timezone, primary, onRequest }: { migration: 
 // PaidBillingRows is Plan and billing for a workspace that has a paid plan: one row for each thing an admin
 // comes to read (plan, next charge, seats, storage, migration, invoices), each with at most one small
 // button, and Cancel plan as a quiet link under them. A complimentary plan has no charge, portal or cancel.
-export function PaidBillingRows({ billing, timezone, migration, dialogOpen = false, onRequestMigration, onManage }: PaidBillingRowsProps) {
+export function PaidBillingRows({ billing, timezone, migration, dialogOpen = false, invite = true, onRequestMigration, onManage }: PaidBillingRowsProps) {
   const complimentary = billing.complimentary;
   const planName = messages.plans[billing.plan];
   const price = complimentary || !billing.purchased_plan ? undefined : purchasedPrice(billing.purchased_plan);
@@ -58,7 +60,7 @@ export function PaidBillingRows({ billing, timezone, migration, dialogOpen = fal
             : <span><strong>{planName}</strong>{price && ` · ${price.detail}`}</span>}
         </Row>
         {!complimentary && periodEnd && <Row label={billingMessages.rowNextCharge}><span>{cancelled ? billingMessages.rowNoCharge(periodEnd) : price ? billingMessages.chargeOn(price.amount, periodEnd) : periodEnd}</span></Row>}
-        <Row label={billingMessages.rowAgents} action={<a className="button" href="/settings/members?tab=invites#invites-heading">{billingMessages.invitePeople}</a>}>
+        <Row label={billingMessages.rowAgents} action={invite && <a className="button" href="/settings/members?tab=invites#invites-heading">{billingMessages.invitePeople}</a>}>
           <span>{billingMessages.seatsOf(billing.usage.agents, billing.limits.agents, billing.usage.pending_invites)}</span>
           <Meter label={billingMessages.rowAgents} used={seats} limit={billing.limits.agents} />
         </Row>

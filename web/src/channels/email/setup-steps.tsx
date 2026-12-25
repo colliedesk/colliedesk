@@ -67,9 +67,11 @@ interface ForwardProps {
   onProvider: (provider: Provider) => void;
   onContinue: () => void;
   onSkip: () => void;
+  // tryIt is the test message, offered until something arrived: it needs no forwarding.
+  tryIt: ReactNode;
 }
 
-export function ForwardStep({ channel, settings, canManage, timezone, provider, onProvider, onContinue, onSkip }: ForwardProps) {
+export function ForwardStep({ channel, settings, canManage, timezone, provider, onProvider, onContinue, onSkip, tryIt }: ForwardProps) {
   const client = useQueryClient();
   const refresh = () => Promise.all(['email-channel', 'channel', 'channels'].map((key) => client.invalidateQueries({ queryKey: key === 'channel' ? [key, channel.id] : [key] })));
   const hosted = settings.hosted_address;
@@ -82,6 +84,7 @@ export function ForwardStep({ channel, settings, canManage, timezone, provider, 
   // channel working, yet no customer mail came through the mailbox (the inbox says so too).
   const noCustomerMail = received && settings.mail_through_mailbox === false;
   return <div className="setup-body">
+    {!received && <div className="setup-try"><p>{m.tryFirst}</p>{tryIt}</div>}
     {hosted && <div className="copy-field setup-copy">
       <label className="invite-link"><span className="field-label">{m.forwardTo}</span><input readOnly value={hosted} /></label>
       <span className="button-row"><CopyButton className="primary-action" value={hosted} copiedText={settingsMessages.addressCopied}>{m.copy}</CopyButton></span>

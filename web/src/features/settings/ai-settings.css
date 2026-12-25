@@ -165,12 +165,15 @@
   .ai-narrow { display: none; }
   .ai-add { width: var(--touch); justify-content: center; padding: 0; }
   /* The tabs sit close and fade over a short edge, so the first tab the strip cuts is partly in sight: it reads as scrolling. */
-  .ai-tabs-row > .seg-tabs { gap: var(--space-3); }
+  .ai-tabs-row > .seg-tabs { gap: var(--space-2); }
   .ai-tabs-row > .seg-tabs button { padding: 0; }
   .ai-tabs-row > .seg-tabs.fade-end { mask-image: linear-gradient(to right, #000 calc(100% - var(--space-4)), transparent); }
   .ai-tabs-row > .seg-tabs.fade-start { mask-image: linear-gradient(to right, transparent, #000 var(--space-4)); }
   .ai-tabs-row > .seg-tabs.fade-start.fade-end { mask-image: linear-gradient(to right, transparent, #000 var(--space-4), #000 calc(100% - var(--space-4)), transparent); }
 }
+/* At 360 px that gap would end the strip between two tabs, and so would it at 375 and 320 px: a wider one leaves part of a tab in sight. */
+@media (min-width: 21rem) and (max-width: 22.5rem) { .ai-tabs-row > .seg-tabs { gap: calc(var(--space-2) + 2px); } }
+@media (max-width: 20.9375rem), (min-width: 23rem) and (max-width: 23.5rem) { .ai-tabs-row > .seg-tabs { gap: var(--space-4); } }
 .ai-meter-left { color: var(--text-3); font-size: var(--fs-label); }
 /* The automatic mode under a feature: its own switch, what it does, the parts it applies and how it went. */
 .ai-auto { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "lead side" "desc side" "parts parts"; gap: 2px var(--space-4);
@@ -203,7 +206,7 @@
 .ai-estimate-note { margin: 0; color: var(--text-2); }
 @media (max-width: 44rem) { .ai-auto-side .ai-auto-stat { display: none; } }
 /* A link that does what a button does looks like one, and is a full touch target on a phone. */
-.ai-link-button { min-height: var(--control, 32px); display: inline-flex; align-items: center; border: 1px solid var(--line-control); border-radius: var(--radius);
+.ai-link-button { min-height: var(--control); display: inline-flex; align-items: center; border: 1px solid var(--line-control); border-radius: var(--radius);
   padding: 0 var(--space-3); font-size: var(--fs-small); font-weight: 600; text-decoration: none; }
 @media (pointer: coarse), (max-width: 30rem) { .ai-link-button { min-height: var(--touch); } }
 /* The models a key may use, ticked instead of typed: picked ones first, the first is the default. */
@@ -214,7 +217,7 @@
 .ai-models-head .help { color: var(--text-3); font-size: var(--fs-label); }
 .ai-models-list { display: grid; max-height: 13rem; margin: var(--space-2) 0 0; padding: var(--space-1); overflow-y: auto; overscroll-behavior: contain; list-style: none;
   border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-1); }
-.ai-models-list label { display: flex; align-items: center; padding-block: var(--space-1); gap: var(--space-2); min-height: 32px; border-radius: var(--radius-sm); padding: 0 var(--space-2); cursor: pointer; }
+.ai-models-list label { display: flex; align-items: center; padding-block: var(--space-1); gap: var(--space-2); min-height: 28px; border-radius: var(--radius-sm); padding: 0 var(--space-2); cursor: pointer; }
 .ai-models-list label:hover { background: var(--surface-2); }
 .form-dialog .ai-models-list input[type="checkbox"] { width: var(--space-4); }
 .ai-models-list label:has(input:disabled) { cursor: not-allowed; color: var(--text-3); }
@@ -257,15 +260,15 @@
 .aic-said { display: grid; gap: 2px; }
 .aic-said b { color: var(--text-3); font-size: var(--fs-label); font-weight: 500; }
 .aic-said p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.aic-answer { display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
+.aic-answer :is(p, ul, ol) { margin: 0; white-space: normal; }
+.aic-answer :is(ul, ol) { padding-left: var(--space-5); }
 .aic-sources { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .aic-sources li { display: grid; border-radius: var(--radius); box-shadow: var(--shadow-1); background: var(--surface-1); padding: var(--space-1) var(--space-2); font-size: var(--fs-small); }
 .aic-sources small { color: var(--text-3); font-size: var(--fs-label); }
 .aic-turn-foot { display: flex; flex-wrap: wrap; gap: var(--space-3); color: var(--text-3); font-size: var(--fs-label); }
 .aic-cap { display: grid; gap: var(--space-1); margin-top: var(--space-2); }
 .aic-cap input { max-width: 10rem; }
-.aic-try { display: grid; gap: var(--space-2); padding: var(--space-4); min-width: 0; }
-.aic-try p { margin: 0; }
-.aic-try-form { display: grid; gap: var(--space-2); }
 
 /* What a feature does by itself where no channel says otherwise, and the channels that say otherwise. */
 .ai-auto-note { grid-area: parts; margin: var(--space-1) 0 0; font-size: var(--fs-small); }
@@ -273,7 +276,7 @@
   font-size: var(--fs-small); }
 .ai-differ-label { color: var(--text-2); }
 .ai-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; min-width: 0; }
-.ai-chip { display: inline-flex; align-items: center; min-height: 32px; max-width: 100%; border-radius: 999px; background: var(--surface-0);
+.ai-chip { display: inline-flex; align-items: center; min-height: 28px; max-width: 100%; border-radius: 999px; background: var(--surface-0);
   box-shadow: 0 0 0 1px var(--line); padding: 0 var(--space-3); color: var(--text-1); font-size: var(--fs-small); text-decoration: none; overflow-wrap: anywhere; }
 .ai-chip:hover { background: color-mix(in srgb, var(--text-1) 5%, var(--surface-0)); }
 .ai-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -303,3 +306,62 @@
 .ai-intake-facts dd { margin: 0; font-size: var(--fs-ui); color: var(--text-2); }
 .ai-intake-agree { display: flex; align-items: flex-start; gap: var(--space-3); min-height: var(--control); font-size: var(--fs-ui); }
 .ai-intake-agree input { margin: 2px 0 0; flex-shrink: 0; }
+/* Auto-answer readiness, under the Reply drafts level (ai-draft-readiness.tsx): the box of .ai-auto, one column. */
+.ai-draft-readiness { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); margin-top: var(--space-1); border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--surface-0); padding: var(--space-2) var(--space-3); min-width: 0; }
+.ai-draft-readiness > .link-button { justify-self: start; }
+.ai-draft-readiness-head { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; min-width: 0; }
+.ai-draft-readiness-head strong { font-size: var(--fs-small); font-weight: 600; }
+.ai-draft-readiness-loading { display: grid; gap: var(--space-2); font-size: var(--fs-small); line-height: 20px; }
+/* A gate list: a 3 px mark and words (the mark is never the only cue). Closed is strong, waiting quiet, open the ok colour. */
+.gate-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-small); min-width: 0; }
+.gate-list li { display: grid; justify-items: start; border-left: 3px solid var(--line-strong); padding-left: var(--space-2); overflow-wrap: anywhere; min-width: 0; }
+.gate-list li[data-gate="open"] { border-left-color: var(--ok); }
+.gate-list li[data-gate="waiting"] { border-left-color: var(--line); }
+.gate-list li > a { display: flex; align-items: center; min-height: var(--control); max-width: 100%; }
+/* Line 2: the words, then a link on its own row (no separator): a 44 px link inside a wrapped sentence opens a gap. */
+.gate-list .gate-state { display: flex; flex-direction: column; align-items: flex-start; color: var(--text-2); font-weight: 400; }
+.gate-list .gate-nums { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); color: var(--text-2); font-weight: 400; font-variant-numeric: tabular-nums; }
+.gate-list .gate-ws { color: var(--text-1); font-weight: 500; }
+@media (max-width: 44rem), (pointer: coarse) {
+  .gate-list li a, .ai-draft-readiness .link-button { display: inline-flex; align-items: center; min-height: var(--touch); }
+}
+/* Auto on Reply drafts (#281): one column at every width (lead, words, side), so three segments, the lock and today's
+   numbers never crush the words in the 27.5 rem sheet. A locked segment says so in its colour and cursor. */
+.ai-auto.ai-auto-draft-level { grid-template-columns: minmax(0, 1fr); grid-template-areas: "lead" "desc" "side" "parts"; }
+.ai-auto-draft-level .ai-auto-side { justify-content: flex-start; }
+.seg-choice-option:has(input:disabled) { color: var(--text-3); cursor: not-allowed; }
+.seg-choice-option:has(input:disabled) input { cursor: not-allowed; }
+.ai-auto-check-link { font-size: var(--fs-small); }
+/* The dialog that lets AI send: the ready articles (at most 3 first), the facts, the consequence. */
+.ai-send-ready { display: grid; gap: var(--space-2); }
+.ai-send-ready-head { margin: 0; font-weight: 600; }
+.ai-send-ready > .link-button { justify-self: start; }
+.ai-send-consequence { margin: 0; color: var(--text-1); font-weight: 500; }
+@media (max-width: 44rem) {
+  .ai-dialog .form-dialog-footer > button { flex: 1 1 0; min-height: var(--touch); }
+}
+@media (max-width: 44rem), (pointer: coarse) {
+  .ai-auto-check-link, .ai-send-ready > .link-button, .gate-ws a { display: inline-flex; align-items: center; min-height: var(--touch); }
+}
+.ai-auto-draft-level .ai-auto-side .ai-auto-stat { margin-left: 0; }
+/* The workspace's check, first in the dialog that lets AI send: a 3 px ok mark, then its words and numbers. */
+.auto-ws { display: grid; gap: 2px; border-left: 3px solid var(--ok); padding-left: var(--space-2); font-size: var(--fs-small); }
+.auto-ws p { margin: 0; }
+.auto-ws .gate-state, .auto-ws .gate-nums { color: var(--text-2); font-variant-numeric: tabular-nums; }
+/* #281 PR 5: the workspace's check on past conversations in the readiness list: a wrong answer in the danger colour with a
+   cross and the word, the next step, the button that starts a check, and model names that break only after / and -. */
+.gate-list .gate-wrong { color: var(--danger); font-weight: 600; }
+.gate-list .gate-wrong svg { width: 12px; height: 12px; margin-right: 2px; vertical-align: -1px; }
+.gate-list .gate-next { margin: var(--space-1) 0 0; color: var(--text-2); font-weight: 400; }
+.gate-list .gate-start { justify-self: start; margin-top: var(--space-1); white-space: normal; }
+.gate-list .gate-nums a { color: inherit; }
+.ai-model-name { overflow-wrap: break-word; word-break: normal; }
+@media (max-width: 44rem), (pointer: coarse) {
+  .gate-list .gate-start, .gate-list .gate-nums a { min-height: var(--touch); display: inline-flex; align-items: center; }
+}
+
+/* The AI chat tab's way to the test chat (Settings → Help chat): a 44 px target by touch, the line kept. */
+@media (max-width: 44rem), (pointer: coarse) {
+  .aic-test-link .notice-actions a { display: inline-block; padding-block: calc((var(--touch) - 1lh) / 2); margin-block: calc((1lh - var(--touch)) / 2); }
+}

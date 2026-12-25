@@ -30,6 +30,15 @@ type Store struct {
 	paidStorage int64
 	// objects is attachment storage, used to verify and discard objects; nil skips both.
 	objects attachments.Storage
+	// appHost and helpCenterDomain name the help center hosts a reply's links are read on; see
+	// WithHelpCenterHosts.
+	appHost, helpCenterDomain string
+	// aboutLines start the line of a customer's email that names the article it was written from; see
+	// WithArticleAboutLines.
+	aboutLines []string
+	// surveyLinks says this server has an address a customer can open, so it asks for ratings; see
+	// WithSurveyLinks.
+	surveyLinks bool
 }
 
 func New(pool *pgxpool.Pool) *Store {
@@ -92,3 +101,6 @@ func (s *Store) now() time.Time {
 	}
 	return time.Now().UTC()
 }
+
+// Now is the store's clock, for an adapter that runs in the store's transaction.
+func (s *Store) Now() time.Time { return s.now() }

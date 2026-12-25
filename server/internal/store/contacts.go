@@ -41,11 +41,13 @@ func insertContact(ctx context.Context, tx pgx.Tx, workspaceID, name, email stri
 
 // contactForEmail finds the contact of an address, or adds it with name, for mail and forms that arrive
 // from it. A contact merged into another answers with the one it was merged into, so new mail from a
-// merged address joins the kept contact instead of the duplicate.
+// merged address joins the kept contact instead of the duplicate. A known address locks its row
+// (DO SELECT FOR NO KEY UPDATE) without writing it, so a merge running at the same time is waited
+// for and its result read.
 func contactForEmail(ctx context.Context, tx pgx.Tx, workspaceID, name, email string) (string, error) {
 	var contactID string
 	err := tx.QueryRow(ctx, `INSERT INTO contacts(workspace_id,name,email) VALUES($1,$2,$3)
-		ON CONFLICT(workspace_id,email) DO UPDATE SET email=contacts.email RETURNING COALESCE(merged_into_id,id)::text`, workspaceID, name, email).Scan(&contactID)
+		ON CONFLICT(workspace_id,email) DO SELECT FOR NO KEY UPDATE RETURNING COALESCE(merged_into_id,id)::text`, workspaceID, name, email).Scan(&contactID)
 	if err != nil {
 		return "", fmt.Errorf("find or create contact: %w", err)
 	}
@@ -81,7 +83,7 @@ func getContact(ctx context.Context, tx pgx.Tx, workspaceID, id string) (domain.
 	return detail, nil
 }
 
-const contactColumns = `id::text,name,email,organization,merged_into_id::text,created_at,updated_at,
+const contactColumns = `id::text,name,email,NULLIF(organization,''),merged_into_id::text,created_at,updated_at,
 	(SELECT COALESCE(json_agg(json_build_object('channel_id',i.channel_id,'kind',i.kind,'value',i.value,'display_name',i.display_name)
 		ORDER BY i.created_at,i.id),'[]') FROM contact_identities i WHERE i.workspace_id=contacts.workspace_id AND i.contact_id=contacts.id)`
 
@@ -171,27 +173,35 @@ func listContacts(ctx context.Context, tx pgx.Tx, workspaceID string, filter Con
 	return contacts, hasMore, nil
 }
 
-// RenameContact changes the name the team sees and later emails address; the email stays.
-func (s *Store) RenameContact(ctx context.Context, workspaceID, id, name string) (domain.Contact, error) {
+// UpdateContact changes the name the team sees and later emails address, or the company; nil ones
+// stay and the email stays. An empty organization is stored as such, not NULL: a later import or
+// sync fills only a missing company, so it does not bring a cleared one back.
+func (s *Store) UpdateContact(ctx context.Context, workspaceID, id string, name, organization *string) (domain.Contact, error) {
 	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.Contact, error) {
-		contact, err := scanContact(tx.QueryRow(ctx, `UPDATE contacts SET name=$3,updated_at=now() WHERE workspace_id=$1 AND id=$2
-			RETURNING `+contactColumns, workspaceID, id, name))
+		contact, err := scanContact(tx.QueryRow(ctx, `UPDATE contacts SET name=COALESCE($3,name),organization=COALESCE($4,organization),updated_at=now()
+			WHERE workspace_id=$1 AND id=$2 RETURNING `+contactColumns, workspaceID, id, name, organization))
 		if err != nil {
-			return domain.Contact{}, fmt.Errorf("rename contact: %w", err)
+			return domain.Contact{}, fmt.Errorf("update contact: %w", err)
 		}
 		return contact, nil
 	})
 }
 
 const contactMergeColumns = `m.id::text,m.contact_id::text,m.conversation_ids::text[],m.merged_by_agent_id::text,m.created_at,m.undone_at,
-	k.id::text,k.name,k.email,k.organization,k.merged_into_id::text,k.created_at,k.updated_at`
+	k.id::text,k.name,k.email,NULLIF(k.organization,''),k.merged_into_id::text,k.created_at,k.updated_at,
+	(SELECT ch.id::text FROM channels ch WHERE ch.workspace_id=m.workspace_id AND ch.id=m.merged_by_channel_id),
+	(SELECT ch.name FROM channels ch WHERE ch.workspace_id=m.workspace_id AND ch.id=m.merged_by_channel_id)`
 
 func scanContactMerge(row pgx.Row) (domain.ContactMerge, error) {
 	var merge domain.ContactMerge
 	contact := &merge.MergedContact
+	var channelID, channelName *string
 	if err := row.Scan(&merge.ID, &merge.ContactID, &merge.ConversationIDs, &merge.MergedByAgentID, &merge.MergedAt, &merge.UndoneAt,
-		&contact.ID, &contact.Name, &contact.Email, &contact.Organization, &contact.MergedIntoID, &contact.CreatedAt, &contact.UpdatedAt); err != nil {
+		&contact.ID, &contact.Name, &contact.Email, &contact.Organization, &contact.MergedIntoID, &contact.CreatedAt, &contact.UpdatedAt, &channelID, &channelName); err != nil {
 		return domain.ContactMerge{}, err
+	}
+	if channelID != nil && channelName != nil {
+		merge.MergedByChannel = &domain.ChannelName{ID: *channelID, Name: *channelName}
 	}
 	contact.Identities = []domain.ContactIdentity{}
 	merge.MergedAt = domain.UTC(merge.MergedAt)
@@ -295,9 +305,9 @@ func (s *Store) MergeContacts(ctx context.Context, workspaceID, keptID, duplicat
 			return domain.ContactMerge{}, fmt.Errorf("mark contact merged: %w", err)
 		}
 		var mergeID string
-		if err := tx.QueryRow(ctx, `INSERT INTO contact_merges(workspace_id,contact_id,merged_contact_id,conversation_ids,merged_by_agent_id,token_id)
-			VALUES($1,$2,$3,$4::uuid[],NULLIF($5,'')::uuid,NULLIF($6,'')::uuid) RETURNING id::text`,
-			workspaceID, keptID, duplicateID, moved, actor.AgentID, actor.TokenID).Scan(&mergeID); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO contact_merges(workspace_id,contact_id,merged_contact_id,conversation_ids,merged_by_agent_id,token_id,merged_by_channel_id)
+			VALUES($1,$2,$3,$4::uuid[],NULLIF($5,'')::uuid,NULLIF($6,'')::uuid,NULLIF($7,'')::uuid) RETURNING id::text`,
+			workspaceID, keptID, duplicateID, moved, actor.AgentID, actor.TokenID, actor.ChannelID).Scan(&mergeID); err != nil {
 			return domain.ContactMerge{}, fmt.Errorf("record contact merge: %w", err)
 		}
 		return getContactMerge(ctx, tx, workspaceID, mergeID)

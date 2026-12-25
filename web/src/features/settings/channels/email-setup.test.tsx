@@ -9,7 +9,7 @@ import type { ChannelsSearch } from './channels-route';
 const mocks = vi.hoisted(() => {
   class InvalidRequestError extends Error {}
   class ConflictError extends InvalidRequestError { detail?: Record<string, unknown>; }
-  const api = { me: vi.fn(), config: vi.fn(), updateWorkspaceSlug: vi.fn(), messages: vi.fn() };
+  const api = { me: vi.fn(), config: vi.fn(), updateWorkspaceSlug: vi.fn(), messages: vi.fn(), emailChannel: vi.fn() };
   const channelsApi = { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), events: vi.fn(), email: vi.fn(), emailSecret: vi.fn(),
     emailVerifyDomain: vi.fn(), emailConnectGmail: vi.fn(), emailDisconnectGmail: vi.fn(), emailConnectMicrosoft: vi.fn(), emailDisconnectMicrosoft: vi.fn(),
     emailTestMessage: vi.fn(), emailForwardingConfirmation: vi.fn(), replayHeld: vi.fn(), discardHeld: vi.fn() };
@@ -23,7 +23,7 @@ const MAIN = '44444444-4444-4444-8444-444444444444';
 const BILLING = '66666666-6666-4666-8666-666666666666';
 const CONVERSATION = '77777777-7777-4777-8777-777777777777';
 const me = (role: 'admin' | 'agent' = 'admin') => ({
-  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null }, permissions: permissionsOf(role),
+  agent: { id: '11111111-1111-4111-8111-111111111111', email: 'sam@example.com', display_name: '', roles: rolesOf(role), timezone_override: null, public_name: null }, permissions: permissionsOf(role),
   workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'acme', name: 'Acme', timezone: 'UTC' }, timezone: 'UTC', plan: null,
 });
 const waiting = { state: 'waiting', reason_code: 'no_message_yet', message: null };
@@ -65,6 +65,7 @@ beforeEach(() => {
   api.messages.mockResolvedValue({ items: [] });
   channelsApi.events.mockResolvedValue({ items: [], next_cursor: null });
   channelsApi.emailForwardingConfirmation.mockRejectedValue(new Error('API 404'));
+  api.emailChannel.mockResolvedValue(settings(null, { kb_address: null, kb_address_drops: null }));
 });
 
 // waitingChannel is a channel whose support address is saved and that has received nothing yet.
@@ -93,6 +94,27 @@ test('the Email home of a workspace without an email address is the setup, at st
   expect(first).toHaveTextContent('Step 1 of 4');
   expect(within(first).getByRole('textbox', { name: 'Support address' })).toBeInTheDocument();
   for (const later of [/Forward its mail to Colliedesk/, /Send replies from/, /Try it with a test message/]) expect(step(later)).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('a workspace without an email address still sees its knowledge base address and the mail it dropped, in a card under the setup', async () => {
+  channelsApi.list.mockResolvedValue({ items: [], types: types(0) });
+  api.emailChannel.mockResolvedValue(settings(null, { kb_address: 'kb@acme.colliedesk.test', kb_address_drops: [{
+    reason: 'sender_hourly_cap', sender: { id: '11111111-1111-4111-8111-111111111111', name: 'Linh Trần' }, limit: 20, count: 3,
+    first_at: '2026-12-10T14:05:00Z', last_at: '2026-12-10T14:58:00Z' }] }));
+  show('type/email');
+  const card = await screen.findByRole('region', { name: 'Knowledge base address' });
+  expect(within(card).getByText('Forward or BCC a mail to kb@acme.colliedesk.test to save it as a draft article.')).toBeInTheDocument();
+  const drops = within(card).getByRole('region', { name: 'Mail to this address that was not kept' });
+  expect(within(drops).getByRole('listitem')).toHaveTextContent('Linh Trần: 3 messages, over 20 an hour from one sender');
+  expect(screen.getByRole('heading', { name: 'Connect your support email' })).toBeInTheDocument();
+});
+
+test('a server without a knowledge base address shows no card under the setup', async () => {
+  channelsApi.list.mockResolvedValue({ items: [], types: types(0) });
+  show('type/email');
+  expect(await screen.findByRole('heading', { name: 'Connect your support email' })).toBeInTheDocument();
+  await waitFor(() => expect(api.emailChannel).toHaveBeenCalled());
+  expect(screen.queryByRole('region', { name: 'Knowledge base address' })).not.toBeInTheDocument();
 });
 
 test('saving the support address of a new workspace creates the channel and continues its setup at step 2', async () => {
@@ -256,6 +278,51 @@ test('Skip for now leaves step 2 for step 3 and is remembered; the skipped step 
   expect(JSON.parse(localStorage.getItem(`colliedesk.email-setup.${MAIN}`) ?? '{}')).toMatchObject({ skipped: ['forward'] });
   fireEvent.click(within(step(/Forward its mail to Colliedesk/)).getByRole('button', { name: 'Set up' }));
   expect(step(/Forward its mail to Colliedesk/)).toHaveTextContent('Step 2 of 4');
+});
+
+test('step 2 offers the test message before any forwarding, and remembers its conversation', async () => {
+  waitingChannel();
+  channelsApi.emailTestMessage.mockResolvedValue({ conversation_id: CONVERSATION, message_id: '88888888-8888-4888-8888-888888888888', sent_to: 'sam@example.com' });
+  const { navigate } = show(`${MAIN}/setup`);
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  expect(forward).toHaveTextContent('Try it first. You can forward your mail later.');
+  // Copy the forwarding address stays the step's own filled button.
+  const send = within(forward).getByRole('button', { name: 'Send yourself a test message' });
+  expect(send).not.toHaveClass('primary-action');
+  fireEvent.click(send);
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/conversations/${CONVERSATION}`));
+  expect(channelsApi.emailTestMessage).toHaveBeenCalledWith(MAIN, expect.any(String));
+  expect(JSON.parse(localStorage.getItem(`colliedesk.email-setup.${MAIN}`) ?? '{}')).toMatchObject({ testConversation: CONVERSATION });
+});
+
+test('step 2 no longer offers the test message once mail arrived', async () => {
+  waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  show(`${MAIN}/setup`, { step: 'forward' });
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  expect(within(forward).queryByRole('button', { name: 'Send yourself a test message' })).not.toBeInTheDocument();
+});
+
+test('back after a test message answered before forwarding, the setup opens forwarding and does not claim that customer email arrives', async () => {
+  waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { sending_from: 'support@acme.com', mail_through_mailbox: false }));
+  localStorage.setItem(`colliedesk.email-setup.${MAIN}`, JSON.stringify({ testConversation: CONVERSATION }));
+  api.messages.mockResolvedValue({ items: [{ kind: 'outgoing', delivery: { status: 'sent' } }] });
+  show(`${MAIN}/setup`);
+  expect(await screen.findByRole('textbox', { name: 'Forward to this address' })).toBeInTheDocument();
+  await waitFor(() => expect(step(/Try it with a test message/)).toHaveTextContent('Reply delivered'));
+  expect(screen.queryByRole('status', { name: 'Email is set up' })).not.toBeInTheDocument();
+});
+
+test('back after an answered test message, forwarding opens before the replies still sent from the shared address; Continue then opens the replies', async () => {
+  // Colliedesk Cloud before a mailbox is connected: replies leave from the server's own address, so step 3 is to do too.
+  waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { mail_through_mailbox: false }));
+  localStorage.setItem(`colliedesk.email-setup.${MAIN}`, JSON.stringify({ testConversation: CONVERSATION }));
+  api.messages.mockResolvedValue({ items: [{ kind: 'outgoing', delivery: { status: 'sent' } }] });
+  show(`${MAIN}/setup`);
+  await waitFor(() => expect(screen.getByRole('group', { name: /Forward its mail to Colliedesk/ })).toHaveTextContent('Step 2 of 4'));
+  fireEvent.click(within(step(/Forward its mail to Colliedesk/)).getByRole('button', { name: 'Continue' }));
+  expect(step(/Send replies from/)).toHaveTextContent('Step 3 of 4');
 });
 
 test('step 3 recommends the reply choice that matches the provider tab picked in step 2', async () => {

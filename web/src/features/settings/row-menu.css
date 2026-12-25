@@ -7,7 +7,7 @@
 
 /* Inside a data list the row's own rules (a grid cell for each div, no overflow on a span) would squeeze or clip the
    button and its menu: the menu sits at the row's end, where its list can open over the rows below. */
-.data-list article > .row-menu-wrap, [aria-labelledby="invites-heading"] .data-list article > .row-menu-wrap { display: flex; grid-column: 2; width: auto; justify-self: end; }
+.data-list article > .row-menu-wrap { display: flex; grid-column: 2; width: auto; justify-self: end; }
 .team-list .team-actions { overflow: visible; }
 @media (pointer: coarse), (max-width: 40rem) { .row-menu-button { width: var(--touch); min-height: var(--touch); } }
 /* A row that lists its actions from the left (a phone) opens the list from the left too, so it stays on the screen. */

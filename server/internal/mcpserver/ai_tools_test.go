@@ -76,7 +76,7 @@ func TestAnAgentSetsAChannelsAILevelsThroughTheTools(t *testing.T) {
 	})
 	w := e.newWorkspace("AI Levels Desk", "admin@ai-levels.example.com")
 	admin := e.connect(w.adminTier, "")
-	created := e.ok(admin, "colliedesk_channels_create", map[string]any{"type": "web_form", "config": map[string]any{"allowed_origins": []string{}}})
+	created := e.ok(admin, "colliedesk_channels_save", map[string]any{"type": "web_form", "config": map[string]any{"allowed_origins": []string{}}})
 	channel := at(t, created, "channel", "id").(string)
 
 	levels := e.ok(admin, "colliedesk_channel_ai_get", map[string]any{"channel_id": channel})
@@ -94,10 +94,10 @@ func TestAnAgentSetsAChannelsAILevelsThroughTheTools(t *testing.T) {
 	if message := e.fails(admin, "colliedesk_channel_ai_set", map[string]any{"channel_id": channel, "slot": "intake", "scope": "", "level": "suggest"}); !strings.Contains(message, "Intake runs only on chat channels") {
 		t.Fatalf("intake on a web form: %q", message)
 	}
-	if consent := e.ok(admin, "colliedesk_ai_source_consent_set", map[string]any{"source_class": "images"}); consent["source_class"] != "images" || consent["consented_at"] == nil {
+	if consent := e.ok(admin, "colliedesk_ai_source_consent_set", map[string]any{"source_class": "images", "consent": true}); consent["source_class"] != "images" || consent["consented_at"] == nil {
 		t.Fatalf("consent = %v", consent)
 	}
-	if removed := e.ok(admin, "colliedesk_ai_source_consent_remove", map[string]any{"source_class": "images"}); removed["removed"] != true {
+	if removed := e.ok(admin, "colliedesk_ai_source_consent_set", map[string]any{"source_class": "images", "consent": false}); removed["removed"] != true {
 		t.Fatalf("removed = %v", removed)
 	}
 }

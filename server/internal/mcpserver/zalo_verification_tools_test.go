@@ -29,7 +29,10 @@ func TestAnAgentVerifiesAZaloWebhookAddressWithMCPAlone(t *testing.T) {
 		}
 		return config
 	}
-	created := e.ok(session, "colliedesk_channels_create", map[string]any{"type": "zalo", "config": map[string]any{"oa_id": "5550002", "app_id": "700004"}})
+	if message := e.fails(session, "colliedesk_channels_save", map[string]any{"name": "No type"}); !strings.Contains(message, "type") {
+		t.Errorf("a new channel without its type: %q", message)
+	}
+	created := e.ok(session, "colliedesk_channels_save", map[string]any{"type": "zalo", "config": map[string]any{"oa_id": "5550002", "app_id": "700004"}})
 	id, _ := created["channel"].(map[string]any)["id"].(string)
 	if got := config(created); got["verification_prefix_url"] != testOrigin+"/api/v1/channels/zalo/" || got["webhook_url"] != testOrigin+"/api/v1/channels/zalo/webhook" {
 		t.Fatalf("the addresses to give = %v, %v", got["verification_prefix_url"], got["webhook_url"])
@@ -42,7 +45,10 @@ func TestAnAgentVerifiesAZaloWebhookAddressWithMCPAlone(t *testing.T) {
 	if message, _ := status["message"].(string); !strings.Contains(message, "site_verification") {
 		t.Fatalf("a channel with no code and no delivery yet: status %v, want it to say to set site_verification", status)
 	}
-	updated := e.ok(session, "colliedesk_channels_update", map[string]any{"channel_id": id, "config": map[string]any{"site_verification": "zalo_verifierAgentCode_0001.html"}})
+	if message := e.fails(session, "colliedesk_channels_save", map[string]any{"channel_id": id, "type": "web_form"}); !strings.Contains(message, "type") {
+		t.Errorf("changing a channel's type: %q", message)
+	}
+	updated := e.ok(session, "colliedesk_channels_save", map[string]any{"channel_id": id, "config": map[string]any{"site_verification": "zalo_verifierAgentCode_0001.html"}})
 	if got := config(updated); got["site_verification"] != "AgentCode_0001" || got["verification_prefix_url"] != testOrigin+"/api/v1/channels/zalo/" {
 		t.Fatalf("after the code = %v", got)
 	}

@@ -1,10 +1,12 @@
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useRef } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { Conversation, ConversationViewer } from '../../api/schemas';
 import { dayGroup, formatDate, formatListTime, formatShortDate, zoneSuffix } from '../../lib/format-date';
-import { useNow } from '../../lib/use-now';
+import { useMinuteNow } from '../../lib/use-now';
 import { messages } from '../../messages';
 import { Part } from '../../ui/lazy-part';
+import { LoadingStatus } from '../../ui/loading-status';
+import { ListSkeleton } from './inbox-skeletons';
 import { ChevronLeftIcon, ChevronRightIcon } from '../../ui/icons';
 import { ownRef } from './conversation-ref';
 import { helpTipPart } from './help-tip-part';
@@ -26,6 +28,8 @@ interface ConversationListProps {
   filtered?: boolean;
   // The Open view is empty but the workspace has conversations: caught up, not new.
   nothingOpen?: boolean;
+  // What an empty list says where nothing but its place and status narrow it (the inbox page words it).
+  emptyText?: string;
   loading?: boolean;
   // refreshing: a refetch is running while the previous rows stay on screen.
   refreshing?: boolean;
@@ -42,10 +46,9 @@ interface ConversationListProps {
   viewers?: ReadonlyMap<string, ConversationViewer[]>;
   // grouped splits the rows under Today and Earlier; only the latest-activity order keeps the groups contiguous.
   grouped?: boolean;
-  // Sends the agent a test message on the default email channel; only where the workspace has one.
-  onTestMessage?: () => Promise<unknown>;
-  // The first setup step the person may do, as the one primary button of a brand-new workspace.
-  nextStep?: { label: string; href: string };
+  // brandNew: the workspace has no conversation yet (InboxPage decides it); the list says so in one line, and the
+  // centre pane offers the next step.
+  brandNew?: boolean;
 }
 
 // Where the inbox sends an admin to finish something in Settings.
@@ -59,23 +62,11 @@ function dotOf(item: Conversation, late: boolean): { tone: string; words: string
   return { tone: late ? 'urgent' : item.status, words: status };
 }
 
-export function ConversationList({ items, channelLabel, selectedId, timezone, onSelect, page, hasNextPage, onPage, filtered = false, nothingOpen = false, loading = false, refreshing = false,
-  failed = false, onRetry, onClearFilters, checkedIds, onToggle, draftIds, viewers, grouped = true, onTestMessage, nextStep }: ConversationListProps) {
-  const [testing, setTesting] = useState(false);
-  const [testFailed, setTestFailed] = useState<string>();
-  const testInFlight = useRef(false);
-  const sendTest = () => {
-    if (testInFlight.current) return;
-    testInFlight.current = true;
-    setTesting(true);
-    setTestFailed(undefined);
-    onTestMessage?.().catch((error: unknown) => setTestFailed(error instanceof Error && !error.message.startsWith('API ') ? error.message : messages.testMessageFailed))
-      .finally(() => { testInFlight.current = false; setTesting(false); });
-  };
-  // An empty list is only "new workspace" when it loaded; a failed request must never look empty.
-  const now = useNow(timezone);
+export function ConversationList({ items, channelLabel, selectedId, timezone, onSelect, page, hasNextPage, onPage, filtered = false, nothingOpen = false, emptyText, loading = false, refreshing = false,
+  failed = false, onRetry, onClearFilters, checkedIds, onToggle, draftIds, viewers, grouped = true, brandNew = false }: ConversationListProps) {
+  // Minutes, so how late a row is grows while the list stays open; the day groups follow at midnight too.
+  const now = useMinuteNow();
   const settled = !loading && !failed;
-  const brandNew = items.length === 0 && !filtered && !nothingOpen && settled && page === 1;
   const selecting = items.some((item) => checkedIds?.has(item.id));
   const scroll = useRef<HTMLDivElement>(null);
   const onArrows = useListKeys(scroll, items.map((item) => item.id), selectedId, onSelect);
@@ -93,21 +84,15 @@ export function ConversationList({ items, channelLabel, selectedId, timezone, on
   const shift = useRef(false);
   return (
     <div className="conversation-scroll" aria-busy={refreshing} ref={scroll} onKeyDown={onListKey} data-selecting={selecting || undefined}>
-      {loading && items.length === 0 && <p role="status" className="empty-copy">{messages.loading}</p>}
-      {brandNew && <section className="get-started" aria-label={messages.getStarted}>
-        <h2>{messages.noConversationsYet}</h2>
-        <p className="muted-copy">{messages.getStartedExplanation}</p>
-        {nextStep && <p><a className="button primary-action" href={nextStep.href}>{nextStep.label}</a></p>}
-        {onTestMessage && <p><button type="button" className="button" disabled={testing} onClick={sendTest}>{messages.sendTestMessage}</button>{' '}
-          <span className="muted-copy">{messages.sendTestMessageHint}</span>{testFailed && <span role="alert" className="error-copy"> {testFailed}</span>}</p>}
-      </section>}
+      {loading && items.length === 0 && <LoadingStatus onRetry={onRetry} shape={<ListSkeleton grouped={grouped} />} />}
+      {brandNew && items.length === 0 && settled && <div className="empty-copy"><p>{messages.noConversationsYet}</p></div>}
       {failed === 'results_refreshed' && <div className="empty-copy"><p className="heading-with-tip"><span role="alert" className="error-copy">{messages.resultsRefreshed}</span>
         <Part part={helpTipPart} render={(tip) => <tip.HelpTip label={messages.resultsRefreshedAbout} text={messages.resultsRefreshedWhy} />} /></p>
         <div className="button-row"><a href="/results" className="button">{messages.openResults}</a>
           {onClearFilters && <button type="button" onClick={onClearFilters}>{messages.clearFilter}</button>}</div></div>}
       {failed === true && <div className="empty-copy"><p role="alert" className="error-copy">{messages.conversationsFailed}</p>
         <button type="button" onClick={() => onRetry?.()}>{messages.tryAgain}</button></div>}
-      {items.length === 0 && !brandNew && settled && <div className="empty-copy"><p>{nothingOpen ? messages.noOpenConversations : messages.noConversations}</p>
+      {items.length === 0 && !brandNew && settled && <div className="empty-copy"><p>{nothingOpen ? messages.noOpenConversations : emptyText ?? messages.noConversations}</p>
         {filtered && onClearFilters && <button type="button" onClick={onClearFilters}>{messages.clearFilters}</button>}</div>}
       {items.map((item, index) => {
         const group = dayGroup(item.updated_at, timezone, now);
@@ -123,7 +108,7 @@ export function ConversationList({ items, channelLabel, selectedId, timezone, on
         const dot = dotOf(item, due?.late ?? false);
         return (
           <Fragment key={item.id}>
-          {startsGroup && <h2 className="group-label">{messages.dayGroups[group]}</h2>}
+          {startsGroup && <h3 className="group-label">{messages.dayGroups[group]}</h3>}
           <div className="conversation-item" data-conversation-id={item.id}>
           <label className="row-check">
             <input type="checkbox" aria-label={messages.selectRow(item.contact_name, item.subject, full)} checked={checkedIds?.has(item.id) ?? false}
@@ -143,7 +128,10 @@ export function ConversationList({ items, channelLabel, selectedId, timezone, on
                 </time>}
             </span>
             <span className="row-subject">{ownRef(item) && <span className="conv-ref">{ownRef(item)}</span>}<span className="conversation-subject">{item.subject}</span></span>
-            {item.latest_customer_message && <span className="row-excerpt">{item.latest_customer_message.excerpt}</span>}
+            {/* A visitor waiting in, or chatting on, the live chat (#124) is marked first on the line. */}
+            {(item.latest_customer_message || item.channel === 'help_chat') && <span className="row-excerpt">
+              {item.channel === 'help_chat' && <Part part={presenceViewPart} render={(view) => <view.LiveMark conversationId={item.id} timezone={timezone} />} />}
+              {item.latest_customer_message?.excerpt}</span>}
             <span className="time-full">{full}</span>
           </button>
           </div>

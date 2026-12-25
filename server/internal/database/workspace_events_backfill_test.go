@@ -119,6 +119,8 @@ func TestWorkspaceMilestonesBackfillReadsEachFactOnceFromTheExistingRows(t *test
 		`acme signed_up 2026-09-01T10:00:00Z backfill {}`,
 		`acme first_customer_message 2026-09-01T10:09:00Z backfill {"channel_id": "` + md5UUID(t, pool, "channel-acme-1") + `", "message_id": "` + md5UUID(t, pool, "msg-acme-spam") + `", "channel_type": "email", "conversation_id": "` + md5UUID(t, pool, "conv-acme-5") + `"}`,
 		`acme import_finished 2026-09-01T13:00:00Z backfill {"importer": "freshdesk"}`,
+		// Activation (20261130100500): the same reply, on a conversation a customer started by writing in.
+		`acme activated 2026-09-02T09:00:30Z backfill {"message_id": "` + md5UUID(t, pool, "msg-acme-reply") + `", "conversation_id": "` + md5UUID(t, pool, "conv-acme-1") + `"}`,
 		`acme first_reply 2026-09-02T09:00:30Z backfill {"message_id": "` + md5UUID(t, pool, "msg-acme-reply") + `", "conversation_id": "` + md5UUID(t, pool, "conv-acme-1") + `"}`,
 		`acme teammate_invited 2026-09-05T10:00:00Z backfill {"invite_id": "` + md5UUID(t, pool, "link-acme-3") + `"}`,
 		`acme paid 2026-09-06T10:00:00Z backfill {}`,

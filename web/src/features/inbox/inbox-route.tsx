@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
+import { articleRequestPart } from './article-request-part';
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useCreateAction, useCreateMutation } from '../../api/use-create';
-import { api, ReplyConflictError } from '../../api/client';
+import { api, NotFoundError, ReplyConflictError } from '../../api/client';
+import { savedViewsApi } from '../../api/saved-views';
 import type { BulkConversationChanges, UpdateConversationRequest } from '../../api/client';
-import { isNotFound } from '../../api/not-found';
 import type { Conversation } from '../../api/schemas';
 import { InboxPage } from './inbox-page';
-import { leaveList, listIsBehind, showList, showThread } from './list-return';
+import { leaveList, listIsBehind, passBehind, showList, showThread } from './list-return';
 import { contactPart, ContactsPart } from '../contacts/contact-part';
 import { lazyPart, PartUnavailable } from '../../ui/lazy-part';
-import { apiQuery, inboxQueryFromSearch, isDefaultQuery } from '../../lib/inbox-query';
+import { apiQuery, defaultSort, inboxQueryFromSearch, isDefaultQuery } from '../../lib/inbox-query';
 import type { InboxQuery, InboxQueryKey } from '../../lib/inbox-query';
+import { scopedChannel } from '../../lib/inbox-scope';
 import { track } from '../../lib/product-analytics';
 import { agentSignatureName } from '../../lib/saved-reply-variables';
 import { messages } from '../../messages';
@@ -21,11 +23,9 @@ import { useSettleTargets, useSLARefresh } from './sla-refresh';
 import { markdownPart } from './markdown-body';
 import { largeAttachmentWarning, outboundNotice } from './outbound-notice';
 import { retryRefusalText } from './refusal-text';
-import { aiDraftApi, earlierWritten, waitingWritten } from './ai-draft-api';
+import { aiDraftApi, decidedAutomatic, earlierWritten, waitingWritten } from './ai-draft-api';
 import { can } from '../../lib/can';
-import { stepPath } from '../onboarding/setup-flow-path';
 import { highlightedStep, readSkipped } from '../onboarding/setup-steps';
-import { setupMessages } from '../onboarding/setup-messages';
 import { useConversationPresence } from './use-conversation-presence';
 import { useInboxViewing } from './use-inbox-activity';
 import { autofixPreviewOn } from '../autofix/autofix-preview';
@@ -37,6 +37,9 @@ import type { TokenPermission } from '../../api/schemas';
 import { MentionsPane, useMarkMentionsRead } from './mentions-pane';
 import { mentionMessages } from './mention-messages';
 import { useScrollToHashWhenReady } from '../../lib/scroll-to-hash';
+import { helpCentersApi, helpCentersKey } from '../kb/help-centers-api';
+import { usePhone } from '../../lib/use-phone';
+import { restartQuery } from '../../lib/restart-query';
 
 // errorMessage reads the message of an API error body, when the answer is one.
 function errorMessage(result: unknown): string | undefined {
@@ -110,11 +113,21 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   const page = paging.key === filterKey ? paging.page : 1;
   const setPage = (next: number) => setPaging({ key: filterKey, page: next });
   const [selectedId, setSelectedId] = useState<string>();
+  // A row picked in the list shows at once, before the address follows. Once the address names another
+  // conversation (the pick landed, a search palette row, the browser's Back or Forward), that one is on screen.
+  const [address, setAddress] = useState(params.conversationId);
+  if (address !== params.conversationId) {
+    setAddress(params.conversationId);
+    if (params.conversationId) setSelectedId(params.conversationId);
+  }
   const query = useMemo(() => apiQuery(filters, page), [filters, page]);
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   // Opening a customer or a new conversation then waits for no download; a failure shows where it is used.
   // Once the inbox is idle, so opening a customer or a new conversation waits for no download.
   useEffect(() => { (window.requestIdleCallback ?? ((load: () => void) => setTimeout(load, 1000)))(contactPart.preload); }, []);
+  // The header's Request article comes from its own chunk: asked for with the inbox, it is there when a conversation
+  // opens, so the header's buttons do not move when it arrives.
+  useEffect(() => articleRequestPart.preload(), []);
   // Always refetch when the inbox opens: mail may have arrived while the agent was in Settings.
   const conversations = useQuery({ queryKey: ['conversations', query], queryFn: ({ signal }) => api.conversations(filters.search ? query : `${query}&counts=true`, signal), refetchOnMount: 'always',
     // A new search or filter keeps the old rows on screen until its response arrives.
@@ -123,6 +136,14 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   const searchTerm = filters.search ?? '';
   const searchSettled = searchTerm !== '' && conversations.isSuccess && !conversations.isPlaceholderData;
   const hasResults = (conversations.data?.items.length ?? 0) > 0;
+  // The order Due first gives this workspace's list, as the server last answered a request for it (waiting_longest
+  // while reply targets are off). It is kept across filter changes, so the Sort menu does not flip while a page loads.
+  const [dueSort, setDueSort] = useState<string>();
+  const answeredSort = conversations.isPlaceholderData ? undefined : conversations.data?.sort;
+  const askedSort = filters.sort ?? defaultSort;
+  useEffect(() => { if (askedSort === 'due' && answeredSort) setDueSort(answeredSort); }, [askedSort, answeredSort]);
+  // A cached answer counts at once, so the menu does not say Due first for a moment when the inbox opens again.
+  const shownDueSort = askedSort === 'due' && answeredSort ? answeredSort : dueSort;
   const reportedSearch = useRef('');
   useEffect(() => {
     if (!searchSettled || reportedSearch.current === searchTerm) return;
@@ -133,33 +154,59 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   const reportedOpen = useRef<string | undefined>(undefined);
   useEffect(() => {
     const id = params.conversationId;
-    if (!id || selectedId === id || reportedOpen.current === id) return;
+    if (!id || reportedOpen.current === id) return;
     reportedOpen.current = id;
     track('conversation_opened', { source: 'link' });
-  }, [params.conversationId, selectedId]);
+  }, [params.conversationId]);
   const filtered = !isDefaultQuery(filters);
-  // An empty Open view is either a new workspace or one that is caught up; one row of All tells which.
-  const checkAny = !filtered && page === 1 && conversations.data?.items.length === 0;
+  // An empty Open view is either a new workspace or one that is caught up. The answer's status counts tell which; an
+  // answer without them asks for one row of All.
+  const emptyOpen = !filtered && page === 1 && conversations.data?.items.length === 0;
+  const counts = conversations.isPlaceholderData ? undefined : conversations.data?.status_counts;
+  const checkAny = emptyOpen && !counts;
   const anyConversation = useQuery({ queryKey: ['conversations', 'any'], queryFn: () => api.conversations('page=1&page_size=1'), enabled: checkAny });
   // A failed check is not proof of an empty workspace, so it never shows the new-workspace steps.
-  const nothingOpen = checkAny && (anyConversation.isError || (anyConversation.data?.items.length ?? 0) > 0);
-  const activeID = selectedId ?? params.conversationId;
-  // With no conversation picked, the first row is the one on screen.
-  const shownID = activeID ?? (mentionsMode ? undefined : conversations.data?.items[0]?.id);
+  const nothingOpen = emptyOpen && (counts ? counts.open + counts.pending + counts.resolved + counts.closed > 0
+    : anyConversation.isError || (anyConversation.data?.items.length ?? 0) > 0);
+  // On a phone the list and a conversation take turns on the screen (layout.css): only the one the address names is
+  // in front of the person. Another is not open there: no presence, no mention marked read, no thread requests.
+  const phone = usePhone();
+  const activeID = phone ? params.conversationId : selectedId ?? params.conversationId;
+  // With no conversation picked, the first row is the one on screen. It stays the one on screen for this list until
+  // the person picks another, so a live refresh that puts a new row on top never swaps the thread and its reply box.
+  const firstRow = mentionsMode || phone ? undefined : conversations.data?.items[0]?.id;
+  const [pinned, setPinned] = useState<{ query: string; id: string }>();
+  // A pin made on the wide layout ends when the screen narrows to the phone one (a phone turned upright).
+  const pinnedID = !phone && !mentionsMode && pinned?.query === query ? pinned.id : undefined;
+  // Rows kept from the previous filters are not this list's first row.
+  const firstOfList = conversations.isPlaceholderData ? undefined : firstRow;
+  useEffect(() => { if (!pinnedID && firstOfList) setPinned({ query, id: firstOfList }); }, [pinnedID, firstOfList, query]);
+  const shownID = activeID ?? pinnedID ?? firstRow;
   const listed = conversations.data?.items.find((item) => item.id === shownID);
   // A conversation the agent opened stays on screen after it leaves the list, e.g. once resolved. It is
   // fetched alongside the list for a deep link, and seeded from every change so the panes never swap.
   // A chat conversation is read too when listed: only the conversation itself says which statuses would tell
-  // its customer (status_notices), which the header and the details offer a quiet way for.
+  // its customer (status_notices), which the header and the details offer a quiet way for; so is an imported
+  // one, whose detail says whether Freshdesk still answers it (synced_from).
   const opened = useQuery({ queryKey: ['conversations', 'one', shownID], queryFn: () => api.conversation(shownID!),
-    enabled: Boolean(shownID && (!listed || (mayTell(listed) && listed.status_notices === undefined))) });
+    enabled: Boolean(shownID && (!listed || listed.channel === 'imported' || (mayTell(listed) && listed.status_notices === undefined))) });
   // Header, composer and timeline all belong to one ticket. With an address in the URL that is the ticket the
   // address names, once its row or its detail has loaded; until then nothing is shown for it, never the first
   // row of the list, whose composer would send a reply to the wrong customer.
   const detail = opened.data?.id === shownID ? opened.data : undefined;
   // The row is the newer while a change refetches the list; it borrows the detail's notices while their status agrees.
-  const withNotices = listed && detail?.status_notices && detail.status === listed.status ? { ...listed, status_notices: detail.status_notices } : listed;
-  const selected = withNotices ?? detail ?? (activeID || mentionsMode ? undefined : conversations.data?.items[0]);
+  // Only the detail has them (status_notices, and rating_on and chat_notices that say which are a rating's or the chat's).
+  const withNotices = listed && detail?.status_notices && detail.status === listed.status ? { ...detail, ...listed } : listed;
+  const fresh = withNotices ?? detail;
+  // Whatever moves the conversation on screen out of the list (a reply puts it behind the waiting ones, off
+  // the page; Resolve, an assignee or a tag takes it out of a filter; a teammate's change arrives), its row is
+  // gone before its by-id read answers. Until then the panes keep the last of it shown, so the header, the
+  // timeline and the reply box with its draft never leave the screen. A read that fails (deleted) lets it go,
+  // and so does leaving it: a conversation opened again later never shows an earlier copy.
+  const lastShown = useRef<Conversation>(undefined);
+  if (fresh || lastShown.current?.id !== shownID) lastShown.current = fresh;
+  const kept = !fresh && !opened.isError && lastShown.current?.id === shownID ? lastShown.current : undefined;
+  const selected = fresh ?? kept;
   // A conversation the person opened (a row picked, or its address) heads Recent in the search palette.
   const workspaceId = me.data?.workspace?.id;
   const opening = activeID && selected?.id === activeID ? selected : undefined;
@@ -194,13 +241,16 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   const drafts = useQuery({ queryKey: ['ai-drafts', openID], queryFn: () => aiDraftApi.list(openID!), enabled: Boolean(openID) && reads('ai_assist:read') });
   const selectedDrafts = waitingWritten(drafts.data?.items);
   const earlierDrafts = earlierWritten(drafts.data?.items);
-  const [draftNotice, setDraftNotice] = useState<string>();
+  const shadowDrafts = useMemo(() => decidedAutomatic(drafts.data?.items), [drafts.data?.items]);
+  // What happened to a draft sent from the card belongs to its conversation: opening another one hides it.
+  const [draftNotice, setDraftNotice] = useState<{ conversationId: string; text: string }>();
   const afterDraft = (conversationId: string) => {
     void client.invalidateQueries({ queryKey: ['ai-drafts', conversationId] });
     void client.invalidateQueries({ queryKey: ['messages', conversationId] });
     return refresh();
   };
-  const timeEntries = useQuery({ queryKey: ['time-entries', openID], queryFn: () => api.timeEntries(openID!), enabled: Boolean(openID) });
+  // Asked for with the open ticket; the Time logged part of the details reads the answer.
+  useQuery({ queryKey: ['time-entries', openID], queryFn: () => api.timeEntries(openID!), enabled: Boolean(openID) });
   // The side lists come after everything the open ticket needs: a browser allows six HTTP/1.1 connections per
   // host, and a request that waits for one is a request the person waits for.
   const agents = useQuery({ queryKey: ['agents'], queryFn: api.agents, enabled: reads('team:read') });
@@ -217,10 +267,19 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   // The default mailbox says whether customer mail arrives through it yet (the line under the title). With no
   // conversation open it is the query above; with one open it was read with the list, or goes out beside it.
   const defaultMailbox = useQuery({ queryKey: ['email-channel'], queryFn: api.emailChannel, enabled: reads('channels:read') }).data;
-  const channelTypes = useQuery({ queryKey: ['channels', 'counts'], queryFn: api.channelCounts, enabled: reads('channels:read') }).data?.types;
+  const channelQuery = useQuery({ queryKey: ['channels', 'counts'], queryFn: api.channelCounts, enabled: reads('channels:read') });
+  const channelList = channelQuery.data;
+  const channelTypes = channelList?.types;
+  // The list's title names a channel from this list, and a saved view from the sidebar's (read after the page's own
+  // requests): the title asks for nothing of its own. A role that may not read channels, or a list that could not be
+  // read, gets no names, so the title says "A channel" instead of staying blank.
+  const channelNames = channelList?.items ?? ((me.data && !reads('channels:read')) || channelQuery.isError ? [] : undefined);
+  const savedViews = useQuery({ queryKey: ['saved-views'], queryFn: savedViewsApi.list, enabled: false }).data?.items;
   // An empty list is where the next setup step is offered; Quick start asks for the same steps, so this is one request.
   const listEmpty = conversations.data?.items.length === 0 && !filtered;
-  const setup = useQuery({ queryKey: ['setup'], queryFn: api.setupProgress, enabled: Boolean(listEmpty && me.data) });
+  // A sandbox has no setup and no mail to connect: its samples are the start, and its replies reach nobody (#116).
+  const sandbox = me.data?.workspace?.sandbox;
+  const setup = useQuery({ queryKey: ['setup'], queryFn: api.setupProgress, enabled: Boolean(listEmpty && me.data) && !sandbox });
   const emptyStep = highlightedStep(setup.data, me.data, me.data?.agent?.id ? readSkipped(me.data.agent.id) : false);
   const mailboxes = channelTypes?.find((info) => info.type === 'email')?.count ?? 0;
   // A type with two channels or more names the channel on each row and thread; with one, nothing changes.
@@ -229,6 +288,14 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     const ref = conversation.channel_ref;
     return ref && several.has(ref.type) ? (ref.deleted ? messages.removedChannel(ref.name) : ref.name) : undefined;
   };
+  // The help center the open conversation came through, once the workspace has two: one that is not the primary
+  // says so by itself, so the list is read only for the primary.
+  const cameThrough = selected?.help_center;
+  const helpCenterCount = useQuery({ queryKey: helpCentersKey, queryFn: helpCentersApi.list,
+    enabled: cameThrough?.primary === true && reads('help_center:read') }).data?.help_centers.length ?? 0;
+  const helpCenterLabel = cameThrough && (!cameThrough.primary || helpCenterCount > 1) ? messages.cameThrough(cameThrough.name) : undefined;
+  // Inside one channel the list's title already names it, so the rows leave it out; the open thread still says it.
+  const rowChannelLabel = scopedChannel(filters) ? () => undefined : channelLabel;
   // Shared with the app shell, so the limits cost no extra request.
   const config = useQuery({ queryKey: ['public-config'], queryFn: api.config }).data;
   const limits = config?.limits;
@@ -239,7 +306,9 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   const removed = via?.deleted === true && via.replies_via === null;
   const channelNotice = via && (removed ? messages.channelRemoved(via.name) : via.replies_via === null ? messages.repliesNotConnected
     : via.replies_via.enabled ? undefined : messages.channelOff(via.replies_via.name));
-  const outbound = channelNotice ?? outboundNotice(emailChannel.data, can(me.data, 'channels:update'));
+  // While an import keeps it in sync with Freshdesk, replies are written there (#98); notes still go.
+  const synced = detail?.synced_from === 'freshdesk';
+  const outbound = sandbox ? undefined : synced ? messages.syncedFromFreshdesk(selected?.origin?.external_id) : channelNotice ?? outboundNotice(emailChannel.data, can(me.data, 'channels:update'));
   // Which mailbox a reply leaves from, once there are two; and why, when the one it was pinned to is gone.
   const sender = via?.replies_via;
   const sendsFrom = !sender || outbound ? undefined : sender.instead_of ? messages.sendsInsteadOf(sender.instead_of.name, sender.name)
@@ -270,6 +339,22 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     setSelectedId(id);
     void navigate({ to: '/conversations/$conversationId', params: { conversationId: id }, search: filters });
   };
+  // A resolve opens the next conversation in place of the one resolved (#269), and Undo opens that one again: the address
+  // is replaced, not added to, so Back returns to the list (never to a resolved conversation) and the list stays behind.
+  const advance = (from: string, to: string) => {
+    passBehind(from, to);
+    reportedOpen.current = to;
+    setSelectedId(to);
+    void navigate({ to: '/conversations/$conversationId', params: { conversationId: to }, search: filters, replace: true });
+    showThread();
+  };
+  // The list as the cache holds it now: a resolve settles once the list was read again, before the page re-renders.
+  const rowsNow = () => client.getQueryData<{ items: Conversation[] }>(['conversations', query])?.items.map((item) => item.id);
+  // The next conversation's messages are asked for at the press, so it opens without waiting for them.
+  const prefetch = (id: string) => {
+    if (reads('messages:read')) void client.prefetchQuery({ queryKey: ['messages', id], queryFn: () => api.messages(id) });
+    void client.prefetchQuery({ queryKey: ['time-entries', id], queryFn: () => api.timeEntries(id) });
+  };
   // Back to the list the agent came from steps back in the history, so the browser's Back does not reopen the
   // conversation; a conversation reached by a link has no list behind it, so the list opens with its filters.
   const backToList = () => {
@@ -282,7 +367,7 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   // same; after a status change they wait for the refetch, since they depend on the status.
   const keepOpened = (changed: Conversation) => {
     client.setQueryData<Conversation>(['conversations', 'one', changed.id], (now) =>
-      changed.status_notices === undefined && now?.status === changed.status && now.status_notices ? { ...changed, status_notices: now.status_notices } : changed);
+      changed.status_notices === undefined && now?.status === changed.status && now.status_notices ? { ...now, ...changed } : changed);
     return refresh();
   };
   const agentId = me.data?.agent?.id;
@@ -325,8 +410,12 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
       if (kind === 'outgoing') settleTargets();
       return client.invalidateQueries({ queryKey: ['messages', conversationId] });
     },
-    // A reply refused for a newer one: the timeline shows it at once.
-    onError: (error, { conversationId }) => { if (error instanceof ReplyConflictError) void client.invalidateQueries({ queryKey: ['messages', conversationId] }); } });
+    // A reply refused for a newer one: the timeline shows it at once. One refused because a sync with Freshdesk
+    // started meanwhile reads the conversation again, so its notice and the locked reply show.
+    onError: (error, { conversationId }) => {
+      if (error instanceof ReplyConflictError) void client.invalidateQueries({ queryKey: ['messages', conversationId] });
+      else if ((error as { detail?: { code?: unknown } }).detail?.code === 'synced_from_freshdesk') void client.invalidateQueries({ queryKey: ['conversations', 'one', conversationId] });
+    } });
   const retryDelivery = useMutation({ mutationFn: ({ conversationId, messageId }: { conversationId: string; messageId: string }) => api.retryDelivery(conversationId, messageId),
     onSuccess: (retried) => client.invalidateQueries({ queryKey: ['messages', retried.conversation_id] }) });
   // The others see that this tab has the conversation open and whether a reply is being written; the first
@@ -343,38 +432,40 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     const replace = typedKeys.some((key) => (next[key] ?? '') !== (filters[key] ?? ''));
     void navigate({ to: params.conversationId ? '/conversations/$conversationId' : '/', params: params.conversationId ? { conversationId: params.conversationId } : {}, search: next, replace });
   };
-  return <PermissionsContext.Provider value={me.data?.permissions}><InboxPage hosted={config?.billing.enabled ?? false} workspaceId={me.data?.workspace?.id} conversations={conversations.data?.items} selected={selected} timeline={selected ? timeline.data?.items : undefined} timeEntries={selected ? timeEntries.data?.items : undefined}
+  return <PermissionsContext.Provider value={me.data?.permissions}><InboxPage hosted={config?.billing.enabled ?? false} workspaceId={me.data?.workspace?.id} conversations={conversations.data?.items} selected={selected} timeline={selected ? timeline.data?.items : undefined} timelineRules={selected ? timeline.data : undefined}
     agents={agents.data?.items} tags={tags.data?.items} timezone={me.data?.timezone}
-    nextStep={emptyStep ? { label: setupMessages.emptyInboxAction[emptyStep] ?? setupMessages.title[emptyStep], href: stepPath(emptyStep) } : undefined}
+    start={{ setup: sandbox ? undefined : setup.data, me: me.data, step: emptyStep, admins: me.data?.plan?.admins }}
     onTestMessage={mailboxes > 0 ? () => testMessage.run().then((test) => {
       void client.invalidateQueries({ queryKey: ['conversations'] });
       openConversation(test.conversation_id);
     }) : undefined}
-    statusCounts={conversations.data?.status_counts} page={page} hasNextPage={(conversations.data?.items.length ?? 0) === (conversations.data?.page_size ?? 50)} pageSize={conversations.data?.page_size ?? 50} onPage={setPage}
+    statusCounts={conversations.data?.status_counts} dueSort={shownDueSort} page={page} hasNextPage={(conversations.data?.items.length ?? 0) === (conversations.data?.page_size ?? 50)} pageSize={conversations.data?.page_size ?? 50} onPage={setPage}
     onSelect={(id) => { track('conversation_opened', { source: 'list' }); openConversation(id); }}
     threadOpen={threadOpen} onBack={backToList}
+    onAdvance={mentionsMode ? undefined : advance} rowsNow={rowsNow} onPrefetch={prefetch}
     query={filters}
+    channels={channelNames} savedViews={savedViews}
     viewsMenu={(!me.data || reads('saved_views:read')) && <SavedViewsPart query={filters} timezone={me.data?.timezone ?? 'UTC'} onApply={applyQuery} />}
     onQuery={applyQuery}
-    onUpdate={(conversationId, changes) => update.mutate({ conversationId, changes })}
+    onUpdate={(conversationId, changes) => update.mutateAsync({ conversationId, changes })}
     noticesFailed={Boolean(selected && opened.isError && mayTell(selected) && noticesOf(selected) === undefined)}
     onSetStatus={(conversationId, status, options) => update.mutateAsync({ conversationId, changes: options?.notify === false ? { status, notify: false } : { status } })}
-    onAddTag={(conversationId, tagId) => addTag.mutate({ conversationId, tagId })}
-    onRemoveTag={(conversationId, tagId) => removeTag.mutate({ conversationId, tagId })}
+    onAddTag={(conversationId, tagId) => addTag.mutateAsync({ conversationId, tagId })}
+    onRemoveTag={(conversationId, tagId) => removeTag.mutateAsync({ conversationId, tagId })}
     onMessage={(kind, body, files, cc, seen, aiDraft, key, mentions) => sent.mutateAsync({ conversationId: selected!.id, kind, body, files, cc, seen, aiDraft, key, mentions })}
     otherList={mentionsMode ? { label: mentionMessages.mentions, content: <MentionsPane timezone={me.data?.timezone ?? 'UTC'} selectedConversation={activeID} /> } : undefined}
     onFindSent={(conversationId, key) => api.sentUnderKey(conversationId, key)} aiDrafts={reads('ai_assist:read') ? me.data?.ai_features?.draft : undefined}
-    autofix={autofixPreviewOn() && config?.autofix?.available} aiTriage={me.data?.ai_features?.triage} onTriageApplied={() => void refresh()}
+    autofix={autofixPreviewOn() && config?.autofix?.available} aiTriage={me.data?.ai_features?.triage} ratings={me.data?.satisfaction?.enabled} onTriageApplied={() => void refresh()}
     savedReplies={savedReplies.data?.items} customerName={selected?.contact_name} agentName={agentSignatureName(me.data?.agent)}
     savedRepliesState={savedReplies.isPending ? 'loading' : savedReplies.isError ? 'failed' : 'ready'}
     // A new tab, so the draft and the files in this reply box stay where they are.
     onManageSavedReplies={() => { window.open('/settings/saved-replies', '_blank', 'noopener'); }}
     attachmentLimits={limits ? { bytes: limits.outgoing_attachments_bytes, files: limits.outgoing_attachments_files, warn: largeAttachmentWarning(emailChannel.data) } : undefined}
-    defaultMailbox={defaultMailbox} replyMailbox={selected && (!repliesVia || repliesVia.type === 'email') ? emailChannel.data : undefined}
-    outboundNotice={outbound} sendsFrom={sendsFrom} channelLabel={channelLabel} noReplies={removed} outboundLink={via?.replies_via ? (channelNotice ? `/settings/channels/${via.replies_via.id}` : `/settings/channels/${via.replies_via.id}?tab=replies`) : undefined} deliveryNotice={retryError ? retryRefusalText(retryError) : draftNotice} filtered={filtered} nothingOpen={nothingOpen} loading={conversations.isPending || (checkAny && anyConversation.isPending)} refreshing={conversations.isFetching && !conversations.isPending}
+    defaultMailbox={sandbox ? undefined : defaultMailbox} replyMailbox={!sandbox && selected && (!repliesVia || repliesVia.type === 'email') ? emailChannel.data : undefined}
+    outboundNotice={outbound} sendsFrom={sendsFrom} channelLabel={channelLabel} rowChannelLabel={rowChannelLabel} helpCenterLabel={helpCenterLabel} noReplies={removed || synced} outboundManage={synced ? can(me.data, 'imports:run') : undefined} outboundLink={synced ? '/settings/data' : via?.replies_via ? (channelNotice ? `/settings/channels/${via.replies_via.id}` : `/settings/channels/${via.replies_via.id}?tab=replies`) : undefined} deliveryNotice={retryError ? retryRefusalText(retryError) : draftNotice?.conversationId === selected?.id ? draftNotice?.text : undefined} filtered={filtered} nothingOpen={nothingOpen} loading={conversations.isPending || (checkAny && anyConversation.isPending)} refreshing={conversations.isFetching && !conversations.isPending}
     timelineLoading={Boolean(selected) && reads('messages:read') && timeline.isPending}
-    conversationFailed={activeID && !selected && opened.isError ? (isNotFound(opened.error) ? 'not_found' : true) : false} onRetryConversation={() => void opened.refetch()}
-    failed={conversations.isError && (conversations.error.message === 'API 410' ? 'results_refreshed' : true)} onRetry={() => void conversations.refetch()}
+    conversationFailed={activeID && !selected && opened.isError ? (opened.error instanceof NotFoundError ? 'not_found' : true) : false} onRetryConversation={() => void opened.refetch()} onRetryTimeline={() => void restartQuery(client, ['messages', openID])}
+    failed={conversations.isError && (conversations.error.message === 'API 410' ? 'results_refreshed' : true)} onRetry={() => void restartQuery(client, ['conversations', query])}
     currentAgentId={me.data?.agent?.id} onBulkUpdate={(ids, changes) => bulkUpdate.mutateAsync({ ids, changes })}
     onSpam={(ids, value) => spam.mutateAsync({ ids, spam: value })}
     canManage={can(me.data, 'ai_settings:update')} canManageChannels={can(me.data, 'channels:update')}
@@ -392,25 +483,26 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
           edit?.files);
       } catch (error) {
         if (!(error instanceof ReplyConflictError)) {
-          setDraftNotice(messages.draftRefused(error instanceof Error ? error.message : undefined));
+          setDraftNotice({ conversationId: draft.conversation_id, text: messages.draftRefused(error instanceof Error ? error.message : undefined) });
           throw error;
         }
         await afterDraft(draft.conversation_id);
-        setDraftNotice(error.newer.length > 0 && error.newer.every((reply) => reply.origin) ? messages.draftAfterImport : messages.draftAfterReply);
+        setDraftNotice({ conversationId: draft.conversation_id, text: error.newer.length > 0 && error.newer.every((reply) => reply.origin) ? messages.draftAfterImport : messages.draftAfterReply });
         return;
       }
       track('reply_draft_decided', { decision: 'sent' });
       setDraftNotice(undefined);
       await afterDraft(draft.conversation_id);
     }}
-    onDiscardDraft={async (draft) => { await aiDraftApi.discard(draft.conversation_id, draft.id); track('reply_draft_decided', { decision: 'discarded' }); await afterDraft(draft.conversation_id); }}
+    onDiscardDraft={async (draft) => { await aiDraftApi.discard(draft.conversation_id, draft.id); setDraftNotice(undefined); track('reply_draft_decided', { decision: 'discarded' }); await afterDraft(draft.conversation_id); }}
     earlierDrafts={earlierDrafts}
+    shadowDrafts={shadowDrafts}
     earlierDraftsNext={drafts.data?.next_before}
     onLoadOlderDrafts={openID ? async (before) => {
       const page = await aiDraftApi.list(openID, before);
       return { drafts: earlierWritten(page.items), next: page.next_before };
     } : undefined}
-    onRestoreDraft={reads('ai_assist:create') ? async (draft) => { await aiDraftApi.restore(draft.conversation_id, draft.id); await afterDraft(draft.conversation_id); } : undefined}
+    onRestoreDraft={reads('ai_assist:create') ? async (draft) => { await aiDraftApi.restore(draft.conversation_id, draft.id); setDraftNotice(undefined); await afterDraft(draft.conversation_id); } : undefined}
     contactMatches={searchTerm.trim() && <ContactsPart render={(chunk) => <chunk.ContactMatches search={searchTerm} />} />}
     searchSignal={searchSignal} />
     {starting && <ContactsPart failed={<StartUnavailable onClose={() => setStarting(false)} />}

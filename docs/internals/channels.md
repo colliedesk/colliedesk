@@ -15,7 +15,11 @@ exactly three parts:
    A type whose media are links implements `MediaSource` too.
 3. **Output** (`OutboundPart`): `Prepare` runs in the transaction that stores a reply (fixes the ids
    retries must reuse, applies the trial's rules); `Send` runs in the outbox worker. A type that sends
-   nothing names the type that does (`RepliesVia`: the web form replies by email).
+   nothing names the type that does (`RepliesVia`: the web form replies by email). A type that sends
+   and names one too is a **fallback type** (help chat, #124): its own sender delivers while it can reach
+   the customer now, and the carrier delivers otherwise (`DeliveryFallback` from `Prepare`,
+   `OutcomeFallback` from `Send`), with the carrier's rules. A scope may carry its own per-sender
+   limit (`Scope.RateLimits`; help chat's live lines count per chat, apart from the hand-offs).
 
 Everything else is shared and knows no type: the store's ingest (`store/channel-ingest.go`, the only
 writer of conversations, contacts and messages from a channel), the journal (`channel_inbound_events`),
@@ -71,7 +75,11 @@ gate closed, error, past its time) waits for a person; the rules never decide in
 
 1. The code is the table, not the design's: an open command whose thread key finds a conversation
    joins it; a reference the join policy refuses lets the next reference try, while a refused thread key
-   ends the search (`join_policy`).
+   ends the search (`join_policy`). In a chat's scope (a message with a scope: one-to-one and groups;
+   not email, web forms or the help chat), a thread key whose conversation's last incoming or
+   outgoing message (never a note) is `rules.IdleGap` (2 h, fixed) before the message's `SentAt` (a batch's
+   first, not the flush time) is refused too; references are never refused by it, since a quote is
+   evidence of its own. AI intake is not bound by it (owner's decision, 26 Nov 2026).
 2. **Shared scopes** (`Definition.SharedScopes`, a chat's groups): a reference to another sender's
    message (its journal row's `sender_key`) is no match there (`reference_other_customer`, default), so
    a reply to someone else never files the message in their request. Only a shared scope reads the
@@ -268,6 +276,11 @@ media template message of its own; that a group takes the same template is not c
 
 ## Decisions
 
+- **A sandbox queues nothing** (#116). The trigger `sandbox_outbox` on `channel_outbox` turns a queued
+  row of a sandbox into `sent` with `simulated`, on insert and on a change of `status`, so no code path
+  has to remember; the claim also skips sandboxes. A new way out that does not pass the outbox needs a
+  row in `sandboxRoutes` (`httpapi/sandbox-routes.go`) and in `waysOut`
+  (`TestEveryWayOutOfTheServerIsKnownToTheSandbox`).
 - **Journal timing.** An Async type (a chat webhook that must answer within seconds) commits the raw
   event first and a worker processes it. A Sync type (email from a forwarder, a form post) writes its
   journal row in the processing transaction: its sender retries an error, and committing first would
@@ -310,6 +323,17 @@ media template message of its own; that a group takes the same template is not c
   when the workspace has it, else the type that carries other replies (`CarriesOtherReplies`, email) by
   its default. The first reply pins. A pinned channel that is off fails `channel_off`; it never falls
   back to the default.
+- **A fallback type** shows its replies leaving through its carrier (`ReplyType` names the carrier,
+  `replies_via` is the email channel, as before), and `enqueueReply` asks the type itself first
+  (`enqueueOwn`): only when its own channel lives and is on, the customer has an identity of its
+  `ReplyTo` kind there, and `Prepare` does not answer `DeliveryFallback`. Otherwise the reply takes the
+  carrier route unchanged, and the delivery records `fallback_from` and `fallback_reason` (the API's
+  `delivery.via` and `via_reason`). A retry asks the type first too. In the outbox, a fallback type's
+  delivery whose channel went off or was removed, or whose `Send` answers `OutcomeFallback`, moves the
+  **same row** to the carrier (`FallBackDelivery`): it holds the claim (`claim_token`, `status='queued'`)
+  like `FinishOutbox`, routes and prepares as the carrier, resets the attempts, gives the message the
+  carrier's channel and id (so email threads), and a carrier refusal (a trial) makes the row `failed`
+  with the carrier's code. `channeltest` runs the send contract only for types without a carrier.
 - **The web form's older address** (`/public/forms/<slug>`) belongs to the form with `legacy_slug`,
   set on the workspace's first form; every form also answers `/public/web-forms/<id>`.
 - **Removing** is a soft delete: the row keeps its name for old conversations; settings and secrets go.
@@ -342,7 +366,8 @@ a database with two channels of a type, naming them.
   other address once a custom domain is active, a claim's CNAME target) moves a GET with a 301; a write
   to a type's help center route gets the help center's 404 there instead, because a browser follows a
   301 with a GET and would drop the body. A page posts to the address it was served from.
-- Every help center answer carries the help center's headers (`script-src 'none'`,
+- Every help center answer carries the help center's headers (`script-src 'none'` except on a page with a
+  search box, which allows the search script by its address: help-center.md,
   `frame-ancestors 'none'`, `X-Frame-Options: DENY`); a route that serves a page with a script or one
   meant for a frame sets its own policy on that answer only.
 

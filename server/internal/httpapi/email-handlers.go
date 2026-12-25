@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/mail"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +35,11 @@ type emailChannelSettings struct {
 	SendingFrom *string              `json:"sending_from"`
 	// HostedAddress is where to forward mail on the hosted cloud; nil when that feature is off.
 	HostedAddress *string `json:"hosted_address"`
+	// KBAddress is the workspace's knowledge base address, where a member forwards mail to make a draft
+	// article; nil when the server offers none or a mailbox already forwards to kb@.
+	KBAddress *string `json:"kb_address"`
+	// KBAddressDrops is the mail to KBAddress dropped over an hourly cap lately; nil when KBAddress is.
+	KBAddressDrops []domain.KBEmailDrop `json:"kb_address_drops"`
 	// SendingPause is set while the workspace's email sending is paused after spam complaints.
 	SendingPause *domain.EmailPause `json:"sending_pause"`
 	// DomainVerification is "provider" when the email provider lists the DNS records to publish, else "txt".
@@ -184,10 +188,16 @@ func (a *API) writeEmailSettings(response http.ResponseWriter, request *http.Req
 	}
 	settings := a.emailSettings(workspace.Slug, channel, state.Pause, mailbox, serverRefused)
 	settings.MailSwitch = mailSwitchOf(state, a.config.Email.HostedMailDomain)
+	kbTaken := false
 	for _, item := range state.Channels {
 		if channel != nil && item.ChannelID == channel.ChannelID {
 			settings.MailThroughMailbox = item.Forwarded
 		}
+		kbTaken = kbTaken || item.HostedLocal == email.KBLocal
+	}
+	// A mailbox made before the knowledge base address that forwards to kb@ keeps it.
+	if address := email.HostedLocalAddress(email.KBLocal, workspace.Slug, a.config.Email.HostedMailDomain); address != "" && !kbTaken && a.offersKBAddress() {
+		settings.KBAddress, settings.KBAddressDrops = &address, state.KBDrops
 	}
 	writeJSON(response, http.StatusOK, settings)
 }
@@ -363,10 +373,7 @@ func (a *API) foreignHostedAddress(workspaceSlug, address string) bool {
 }
 
 // plainAddress accepts a bare addr-spec only: no display name, no comments, no line breaks.
-func plainAddress(value string) bool {
-	parsed, err := mail.ParseAddress(value)
-	return err == nil && parsed.Name == "" && parsed.Address == value && len(value) <= 254 && !strings.ContainsAny(value, "\r\n<>")
-}
+func plainAddress(value string) bool { return email.PlainAddress(value) }
 
 func (a *API) deleteEmailChannel(response http.ResponseWriter, request *http.Request) {
 	workspaceID := principal(request).Workspace.ID

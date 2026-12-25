@@ -5,7 +5,9 @@ Colliedesk has no passwords. You sign in with a one-time link.
 - **Pairing link**: printed by the `create-workspace` or `pair` command for a specific person.
 - **Invite link**: created by an admin in **Settings → Members → Invites** (see [Invite your team](invites.md)).
 
-Each link works once and expires after 15 minutes. Colliedesk stores only a hash of the link,
+Each link works once. A pairing link expires after 15 minutes. An invite link lasts 7 days for someone with
+no account in the workspace, and 15 minutes when it signs in an account that already exists. Colliedesk
+stores only a hash of the link,
 so nobody, including us, can read it back later. If a link is invalid, expired or already used,
 ask your admin for a new one. An invite link names its workspace, who invited you and your roles before
 you join, and says which of these happened when it no longer works ([Invite your team](invites.md)).
@@ -24,6 +26,14 @@ Enter your email address, then the six-digit code Clerk sends to that address. Y
 create a Clerk account first: the same form works for everyone, and an agent who has been invited can
 sign in this way even before they have one.
 
+On Colliedesk Cloud the page offers **Continue with Google** and an **Email address** field with
+**Continue**. The sign-in service (Clerk) loads when you first use the form, so the page is ready to type
+in at once, also on a phone. After **Continue** you see Clerk's page for the code; **Continue with Google**
+goes to Google. If Clerk asks for anything else, such as a check that you are a person, it shows in the
+same place. If the sign-in service cannot be loaded, the page says so: check your connection or ad blocker,
+then select **Try again** (or **Try Google again**). Your email stays in the field. While your Clerk
+session in this browser is still valid, the page signs you in by itself, without a new code.
+
 Signing in does not by itself add you to a workspace. Your verified primary email must belong to an
 agent in at least one workspace. If it belongs to several workspaces, choose the workspace after
 authentication. Colliedesk then creates its own ordinary browser session; the identity provider does
@@ -31,21 +41,29 @@ not receive or manage that Colliedesk session.
 
 Where each workspace has its own address (`<workspace>.colliedesk.com` on Colliedesk Cloud), the main
 address (`app.colliedesk.com`) takes a person with one workspace straight to it. A person with several
-workspaces is asked which one to open every time.
+workspaces is asked which one to open every time, on a page titled **Choose a workspace**. It names the
+email you signed in with and lists your workspaces by name, each with its address and your role there.
+Select one to open it. To sign in with a different email, select **Use another email**.
 
 ### Switch workspace
 
-When your email belongs to more than one workspace, the account menu (your name at the foot of the
-sidebar, or your avatar on a phone) lists your other workspaces under **Switch workspace**.
+Inside a workspace on Colliedesk Cloud, the account menu (your name at the foot of the sidebar, or your
+avatar on a phone) has **Switch workspace…**.
 
 1. Open the account menu.
-2. Select the workspace to open.
+2. Select **Switch workspace…**.
+3. Select the workspace to open. With the keyboard, use the up and down arrows, then Enter. Escape closes
+   the list.
 
 It opens signed in, without a new code, while your cloud sign-in in this browser is still valid. You
-stay signed in to the workspace you came from. The list comes from the email you verified with the
-sign-in provider. It leaves out a workspace where you were deactivated. If you signed in with a link
-and not with cloud sign-in, the menu has no list. In that case, open `app.colliedesk.com/sign-in` to
-choose a workspace.
+stay signed in to the workspace you came from. The current workspace is first in the list, marked
+**Current**. The list comes from the email you verified with the sign-in provider. It leaves out a
+workspace where you were deactivated. If it is your only workspace, the list says so and offers
+**Create a workspace**.
+
+If the list cannot be read, it says **Could not load your other workspaces**. This happens when you
+signed in with a link and not with cloud sign-in, or when the sign-in provider cannot be reached. Select
+**Try again**, or select **Choose on app.colliedesk.com** to pick the workspace on the main address.
 
 ## Create a workspace (hosted cloud)
 
@@ -62,21 +80,25 @@ simply signed in. The Team 25 card links to `/sign-in?intent=trial&plan=team25`:
 usual, and [Plan and billing](billing.md) then shows Team 25 first. No other `plan` value does anything.
 
 The same page asks three short questions, each with a fixed list of answers: what you want
-Colliedesk to do for you first, your role, and where you heard of Colliedesk. Your first goal decides
-which step [Quick start](setup-guide.md) (the setup guide) lists and recommends first (for example **Import from Freshdesk** when you are moving
-off a helpdesk), and the answers help us send you emails that fit. On the trial page the web form needs
-an answer to each. A visitor who came to buy (`/sign-in?buy=founding`) or for a plan
-(`plan=team25`) is asked for the workspace name only: the three questions sit under "Tell us about your
-team (optional)", closed, and any answer given is kept. For API clients `goal`, `role` and `source` are
-always optional, each on its own.
+Colliedesk to do for you first, your role, and where you heard of Colliedesk. Every question can be left
+out: the workspace name is the only answer the form needs. Your first goal decides which step
+[Quick start](setup-guide.md) (the setup guide) recommends (for example the import when you are moving off a
+helpdesk), and the answers help us send you emails that fit. A visitor who came to buy (`/sign-in?buy=founding`)
+or for a plan (`plan=team25`) finds the three questions under "Tell us about your team (optional)", closed, and
+any answer given is kept.
+
+Once you enter the emailed code, the page has one title, **Create your workspace**, whichever link you came
+from: the words about the code and the sign-in are gone, since that step is done. Role and source sit one under
+the other. **Use another account** goes back to the email step. **Start free trial** opens
+[About your team](setup-guide.md#about-your-team), five short questions that shape your setup plan.
 
 The Founding link (`/sign-in?buy=founding`) is titled **Join Founding**. Under the title it repeats the offer,
 "$99 every 3 months · up to 10 agents · 30-day money-back guarantee", and says what happens: you enter
 your work email and the emailed code, name your workspace, and pay. Like the trial page, it tells someone who
 already has a workspace that the same form signs them in.
 
-- **This email already started a trial.** Each mailbox gets one trial. Sign in to that workspace
-  instead (**Sign in to your workspace**), or ask us for help.
+- **This email already started a trial.** Each mailbox gets one trial. The form then keeps only
+  **Sign in to your workspace**, the main button, and **Use another account**; or ask us for help.
 - **Too many workspaces from this network.** At most 3 a day per network address. Try again tomorrow.
 - **This name is not available.** Some names of well-known brands are reserved. Choose another
   name, or contact us if it is your own brand.
@@ -88,3 +110,8 @@ an invite link.
 
 Self-hosted instances without cloud configuration behave exactly as before and do not load the cloud
 sign-in code. One-time pairing and invite links remain available when cloud sign-in is enabled.
+
+## For developers and AI agents
+
+- A client that creates a workspace with `POST /api/v1/auth/cloud/signup` may leave out the three
+  sign-up answers: `goal`, `role` and `source` are each optional.

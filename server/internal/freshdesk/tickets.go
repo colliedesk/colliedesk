@@ -16,6 +16,9 @@ func (r *run) importTickets(ctx context.Context) error {
 		}
 		r.progress.tick("importing tickets", index+1, len(r.refs))
 	}
+	if err := r.flushFields(ctx); err != nil {
+		return err
+	}
 	return r.flushStats(ctx)
 }
 
@@ -30,10 +33,22 @@ func (r *run) importTicket(ctx context.Context, ref ticketRef) error {
 	}
 	if found && entry.Status == ledgerDone && entry.SourceUpdatedAt != nil && !ref.updatedAt.After(*entry.SourceUpdatedAt) {
 		if ref.stats != nil && entry.TargetID != nil {
-			return r.fillStats(ctx, *entry.TargetID, ref.stats, ref.status)
+			if err := r.fillStats(ctx, *entry.TargetID, ref.stats, ref.status); err != nil {
+				return err
+			}
+		}
+		if entry.TargetID != nil && r.hasTicketFields() {
+			if entry.Meta.Fields == nil {
+				return r.fillTicketFields(ctx, ref, *entry.TargetID)
+			}
+			// Not on a sync pass: a name still without a field would list the fields on every idle one.
+			if r.opts.Mode != ModeSync {
+				return r.placeKeptFields(ctx, ref.id, *entry.TargetID)
+			}
 		}
 		return nil
 	}
+	r.changed++
 	ticket, err := r.fetchTicket(ctx, ref)
 	if errors.Is(err, errNotFound) {
 		r.deleted = append(r.deleted, key)
@@ -61,12 +76,16 @@ func (r *run) importTicket(ctx context.Context, ref ticketRef) error {
 		existing = entry.TargetID
 	}
 	ticket.Stats = ref.stats
-	conversationID, err := r.writeConversation(ctx, ticket, r.ticketMailboxes(ctx, ticket, conversations), contactID, existing, ref.archived)
+	conversationID, fields, err := r.writeConversation(ctx, ticket, r.ticketMailboxes(ctx, ticket, conversations), contactID, existing, ref.archived)
 	if err != nil {
 		return r.ticketFailed(ctx, key, err)
 	}
+	if ticket.CustomFields == nil {
+		// A read without custom fields says nothing about them.
+		fields = entry.Meta.Fields
+	}
 
-	meta := ticketMeta{Archived: ref.archived, Messages: 1 + len(conversations), TimeEntries: len(entries)}
+	meta := ticketMeta{Archived: ref.archived, Messages: 1 + len(conversations), TimeEntries: len(entries), Fields: fields}
 	refresh := r.refresher(ref)
 	failed := r.importMessage(ctx, key, conversationID, entityDescription, key, r.descriptionMessage(ticket), ticket.Attachments, refresh)
 	countFiles(&meta, ticket.Attachments)

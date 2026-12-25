@@ -16,14 +16,18 @@ import (
 // jobColumns are what a Job shows; never the key or the reports.
 const jobColumns = `id::text,kind,source,domain,account_source,undo_of::text,state,phase,options,preview,progress,status,error_code,error_message,
 	imported_conversations,sealed_key IS NOT NULL,interim_report IS NOT NULL,report IS NOT NULL,cancel_requested_at IS NOT NULL,
-	CASE WHEN state='retry_wait' THEN next_run_at END,created_by::text,created_at,started_at,finished_at,updated_at`
+	CASE WHEN state='retry_wait' THEN next_run_at END,created_by::text,created_at,started_at,finished_at,updated_at,
+	last_synced_at,next_run_at,sync_changed,sync_behind,sync_error_code,sync_error_message,sync_error_at,key_saved_at,sync_stopped_at,switched_at,
+	switch_accepted_incomplete`
 
 func scanJob(row pgx.Row) (Job, error) {
 	var job Job
 	var options, preview, progress []byte
 	err := row.Scan(&job.ID, &job.Kind, &job.Source, &job.Domain, &job.AccountSource, &job.UndoOf, &job.State, &job.Phase, &options, &preview, &progress,
 		&job.Status, &job.ErrorCode, &job.ErrorMessage, &job.ImportedConversations, &job.HasKey, &job.HasInterimReport, &job.HasReport, &job.CancelRequested,
-		&job.NextRunAt, &job.CreatedBy, &job.CreatedAt, &job.StartedAt, &job.FinishedAt, &job.UpdatedAt)
+		&job.NextRunAt, &job.CreatedBy, &job.CreatedAt, &job.StartedAt, &job.FinishedAt, &job.UpdatedAt,
+		&job.sync.lastSyncedAt, &job.sync.nextRunAt, &job.sync.changed, &job.sync.behind, &job.sync.errorCode, &job.sync.errorMessage, &job.sync.errorAt,
+		&job.sync.keySavedAt, &job.sync.stoppedAt, &job.sync.switchedAt, &job.sync.acceptedIncomplete)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotFound
 	}
@@ -33,6 +37,9 @@ func scanJob(row pgx.Row) (Job, error) {
 	// The API answers in UTC whatever the session time zone.
 	job.CreatedAt, job.UpdatedAt = domain.UTC(job.CreatedAt), domain.UTC(job.UpdatedAt)
 	job.NextRunAt, job.StartedAt, job.FinishedAt = domain.UTCOptional(job.NextRunAt), domain.UTCOptional(job.StartedAt), domain.UTCOptional(job.FinishedAt)
+	for _, at := range []**time.Time{&job.sync.lastSyncedAt, &job.sync.nextRunAt, &job.sync.errorAt, &job.sync.keySavedAt, &job.sync.stoppedAt, &job.sync.switchedAt} {
+		*at = domain.UTCOptional(*at)
+	}
 	if err := json.Unmarshal(options, &job.Options); err != nil {
 		return Job{}, fmt.Errorf("decode import options: %w", err)
 	}
@@ -56,22 +63,27 @@ type claimed struct {
 	id, workspaceID, token string
 }
 
-// claimDue leases up to limit due jobs of every workspace that this process can open the key of: sealed
+// claimDue leases up to limit due jobs. A sync pass comes after every job a person waits for (a preview, a
+// start, an undo), so a busy worker never makes them wait behind the passes of other workspaces. It leases of every workspace that this process can open the key of: sealed
 // with a key id of its ring, or held in its memory. A job no process can open (another server's memory,
 // a key that left every ring) is taken once nobody leased or saved it for one lease, and then waits for
 // its key; a retry counts from when it came due. Only a job found running counts toward the
 // crash-loop guard.
+//
+// A new pass of a sync, or the last catch-up of a switch, starts with no progress: the counts of the pass
+// before are not this one's (a pass resumed after a crash keeps them).
 func claimDue(ctx context.Context, db *database.DB, instance string, keyIDs []string, now time.Time, limit int, lease time.Duration) ([]claimed, error) {
 	var out []claimed
 	err := db.Privileged(ctx, database.PrivilegeImportJobClaim, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `WITH due AS (
 				SELECT id FROM import_jobs
-				WHERE state IN ('previewing','queued','running','retry_wait') AND next_run_at<=$1 AND (lease_until IS NULL OR lease_until<=$1)
+				WHERE state IN ('previewing','queued','running','retry_wait','syncing') AND next_run_at<=$1 AND (lease_until IS NULL OR lease_until<=$1)
 					AND (kind='undo' OR sealed_key_id=ANY($5) OR (sealed_key IS NULL AND owner_instance=$2) OR COALESCE(lease_until, GREATEST(updated_at, next_run_at)+$4::interval)<=$1)
-				ORDER BY next_run_at LIMIT $3 FOR UPDATE SKIP LOCKED)
+				ORDER BY state='syncing', next_run_at LIMIT $3 FOR UPDATE SKIP LOCKED)
 			UPDATE import_jobs j SET claim_token=gen_random_uuid(), lease_until=$1+$4::interval, attempts=j.attempts+1,
 				attempts_without_progress=j.attempts_without_progress+CASE WHEN j.state='running' THEN 1 ELSE 0 END,
-				state=CASE WHEN j.state='previewing' THEN 'previewing' ELSE 'running' END, updated_at=$1
+				state=CASE WHEN j.state='previewing' THEN 'previewing' ELSE 'running' END,
+				progress=CASE WHEN j.state='syncing' OR (j.phase='switch' AND j.state='queued') THEN NULL ELSE j.progress END, updated_at=$1
 			FROM due WHERE j.id=due.id
 			RETURNING j.id::text, j.workspace_id::text, j.claim_token::text`, now, instance, limit, lease.String(), keyIDs)
 		if err != nil {
@@ -169,8 +181,21 @@ func updateAnd(ctx context.Context, db *database.DB, item claimed, also func(con
 // status, error code, error message, now.
 const endSQL = `state=$4, status=$5, error_code=$6, error_message=$7, sealed_key=NULL, sealed_key_id=NULL,
 	claim_token=NULL, lease_until=NULL, cancel_requested_at=NULL, finished_at=$8, updated_at=$8,
-	imported_conversations=CASE WHEN kind='import' AND account_source IS NOT NULL THEN (SELECT count(*) FROM import_items i
+	imported_conversations=` + importedConversationsSQL
+
+// importedConversationsSQL counts the account's tickets in the workspace, as a job ends.
+const importedConversationsSQL = `CASE WHEN kind='import' AND account_source IS NOT NULL THEN (SELECT count(*) FROM import_items i
 		WHERE i.workspace_id=import_jobs.workspace_id AND i.source=import_jobs.account_source AND i.entity='ticket' AND i.status='done') END`
+
+// syncActiveStates are the states of an import kept in sync that a stop, an undo or a switch acts on.
+const syncActiveStates = `('queued','running','retry_wait','waiting_key','syncing','sync_paused')`
+
+// stopSyncSQL stops the sync of an import (phase sync or switch) at once: finished, key erased, its
+// claim taken back so a pass running now loses its lease at its next heartbeat. Arguments: $1 workspace,
+// $2 job, $3 now.
+const stopSyncSQL = `UPDATE import_jobs SET state='finished', sealed_key=NULL, sealed_key_id=NULL, claim_token=NULL, lease_until=NULL,
+	cancel_requested_at=NULL, finished_at=$3, updated_at=$3, sync_stopped_at=$3, imported_conversations=` + importedConversationsSQL + `
+	WHERE workspace_id=$1 AND id=$2 AND kind='import' AND phase IN ('sync','switch') AND state IN ` + syncActiveStates
 
 func nullable(value string) *string {
 	if value == "" {

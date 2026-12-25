@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/colliedesk/colliedesk/server/internal/netguard"
 	"io"
 	"log/slog"
 	"net/mail"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/attachments"
+	"github.com/colliedesk/colliedesk/server/internal/autoanswer"
 	"github.com/colliedesk/colliedesk/server/internal/channels"
 	"github.com/colliedesk/colliedesk/server/internal/channels/outbox"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
@@ -70,6 +72,12 @@ type Options struct {
 	// SwitchedOff names the mailbox providers (google, microsoft) the operator switched off: their replies
 	// wait, with the reason, and are sent once the provider is on again. The keep-alive still runs.
 	SwitchedOff map[string]bool
+	// AppOrigin is the server's public address, where the feedback links of a reply AI sent by itself lead
+	// (/f/<token>); one a customer cannot open (empty, localhost, a private address) leaves the links out,
+	// and the lines still say AI wrote the reply and how to reach a person. PrivateNetwork (the operator's
+	// ai.allow_private_base_urls: a server on a network of its own, or a test) counts a private one.
+	AppOrigin      string
+	PrivateNetwork bool
 }
 
 // Worker drains the email outbox.
@@ -150,7 +158,61 @@ func (w *Worker) Send(ctx context.Context, out channels.Outbound, kit channels.S
 	return sender.deliver(ctx, item)
 }
 
+// withFeedback writes the feedback link of a reply AI sent by itself into the delivery (#281). Without it the
+// reply still goes, with its line saying AI wrote it.
+func (w *Worker) withFeedback(ctx context.Context, item *store.Delivery) {
+	// A customer could not open a link to a server without a public address (#281: such a server never sends
+	// by itself, and a reply sent before APP_ORIGIN changed keeps its line to reach a person).
+	if !item.AutoReplied || item.AutoDraftID == "" || !netguard.LinkableOrigin(w.options.AppOrigin, w.options.PrivateNetwork) {
+		return
+	}
+	token, err := w.store.AutoAnswerFeedbackToken(ctx, item.WorkspaceID, item.AutoDraftID)
+	if err != nil {
+		w.options.Logger.Error("make the feedback link of a reply AI sent", "error", err)
+		return
+	}
+	item.FeedbackURL = strings.TrimRight(w.options.AppOrigin, "/") + "/f/" + token
+}
+
+// autoAnswerFooter is what the email of a reply AI sent says under it, in the primary help center's
+// language: AI wrote it from the team's articles, the two links (#281 Q14), and always the way to a person.
+func autoAnswerFooter(item store.Delivery) string {
+	words := autoanswer.TextFor(item.AutoAnswerLocale)
+	footer := "\n\n--\n" + fmt.Sprintf(words.Written, item.WorkspaceName)
+	if item.FeedbackURL == "" {
+		// Every reply AI sends says how to reach a person, link or not (owner decision 29/11/2026).
+		return footer + "\n" + words.ReachPerson
+	}
+	return footer + "\n" + words.Question + "\n" + words.HelpedLink + "\n" + item.FeedbackURL + "?v=helped\n" +
+		words.DidntLink + "\n" + item.FeedbackURL + "?v=didnt\n" + words.ReplyAnyway
+}
+
+// withSurvey writes the page of a rating request into the delivery (#120): the email carries its two links,
+// never the database. A server whose address a customer cannot open no longer sends one.
+func (w *Worker) withSurvey(ctx context.Context, item *store.Delivery) error {
+	if item.SurveyID == "" {
+		return nil
+	}
+	if !netguard.LinkableOrigin(w.options.AppOrigin, w.options.PrivateNetwork) {
+		return errNoSurveyLinks
+	}
+	token, err := w.store.SatisfactionToken(ctx, item.WorkspaceID, item.SurveyID)
+	if err != nil {
+		return err
+	}
+	item.SurveyURL = strings.TrimRight(w.options.AppOrigin, "/") + "/r/" + token
+	return nil
+}
+
+var errNoSurveyLinks = errors.New("This server has no public address, so the rating request cannot carry its links: whoever runs it sets APP_ORIGIN.")
+
 func (w *Worker) deliver(ctx context.Context, item store.Delivery) channels.SendResult {
+	w.withFeedback(ctx, &item)
+	if err := w.withSurvey(ctx, &item); errors.Is(err, errNoSurveyLinks) {
+		return channels.Failed(err.Error())
+	} else if err != nil {
+		return channels.Retry(truncate(err.Error()))
+	}
 	if item.SupportAddress == "" {
 		return channels.Failed("The email channel is not connected.")
 	}
@@ -203,10 +265,17 @@ func (w *Worker) deliver(ctx context.Context, item store.Delivery) channels.Send
 // compose renders the reply from the given identity. Reply-To carries the conversation token on every
 // transport, so the customer's answer threads even when a relay or Gmail rewrites our Message-ID.
 func (w *Worker) compose(item store.Delivery, from mail.Address, copies []string, files []email.File) ([]byte, error) {
-	return email.Compose(email.Outgoing{Files: files,
+	body := item.Body
+	if item.AutoReplied {
+		body += autoAnswerFooter(item)
+	}
+	if item.SurveyURL != "" {
+		body = store.SatisfactionEmailText(item.AutoAnswerLocale, item.Subject, item.SurveyURL)
+	}
+	return email.Compose(email.Outgoing{Files: files, AutoReplied: item.AutoReplied,
 		FromName: from.Name, FromAddress: from.Address, ReplyTo: w.replyTo(item),
 		ReplyToName: item.SenderName,
-		ToName:      item.ContactName, ToAddress: item.ContactEmail, Cc: copies, Subject: item.Subject, Body: item.Body,
+		ToName:      item.ContactName, ToAddress: item.ContactEmail, Cc: copies, Subject: item.Subject, Body: body,
 		MessageID: item.EmailMessageID, InReplyTo: item.InReplyTo, References: item.References, Date: w.options.Now(), Opening: item.Opening,
 	})
 }
@@ -296,7 +365,7 @@ func (w *Worker) identity(item store.Delivery) (mail.Address, string, bool) {
 		return mail.Address{}, "", false
 	}
 	address := email.PlatformReplyFrom(item.ReplyToken, item.EmailMessageID, w.options.MailFromDomain)
-	return mail.Address{Name: item.SenderName + " via Colliedesk", Address: address}, address, true
+	return mail.Address{Name: item.SenderName, Address: address}, address, true
 }
 
 func truncate(value string) string {
