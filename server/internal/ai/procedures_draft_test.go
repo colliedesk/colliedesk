@@ -590,7 +590,15 @@ func TestThePickAndTheLookupsShareOneDeadline(t *testing.T) {
 	hold := make(chan struct{})
 	slow := picks("p1")
 	slow.Hold = hold
-	time.AfterFunc(400*time.Millisecond, func() { close(hold) })
+	// The answer waits from the moment the pick is asked for, which is after the deadline started: a timer set
+	// before the draft ran out early on a busy machine.
+	go func() {
+		for len(l.fake.Requests()) == 0 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		time.Sleep(300 * time.Millisecond)
+		close(hold)
+	}()
 	l.fake.Script(slow, writes("Hello."))
 	draft := l.draft(t)
 	if request := l.lastRequest(t); pickOf(draft) != "picked" || !request.NoMoreTools {
