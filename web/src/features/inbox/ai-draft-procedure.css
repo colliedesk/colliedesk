@@ -1,0 +1,13 @@
+/* Which procedure a draft follows, over its text, and the choice in Draft with AI. In the AI draft chunk. */
+.ai-procedure { display: flex; align-items: flex-start; gap: 0 6px; margin: 0; color: var(--text-2); font-size: var(--fs-small); line-height: 20px; }
+.ai-procedure > svg { flex: none; width: 14px; height: 14px; margin-top: 3px; color: var(--text-3); }
+.ai-procedure > span { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ai-procedure :is(a, b) { color: var(--text-1); font-weight: 500; }
+.ai-procedure[data-failed] > svg { color: var(--warn); }
+/* It hands the request to a person: the box of "Someone else wrote last" (.ai-who), so the two warnings read alike. */
+.ai-draft-form .ai-draft-procedure { display: grid; grid-template-columns: auto minmax(0, 16rem); align-items: center; justify-content: start; gap: var(--space-2); }
+.ai-draft-form .ai-draft-procedure select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+@media (max-width: 30rem) { .ai-draft-form .ai-draft-procedure { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); } }
+@media (pointer: coarse), (max-width: 30rem) {
+  .ai-procedure :is(a, .link-button) { display: inline-flex; align-items: center; min-height: var(--touch); margin-block: calc((20px - var(--touch)) / 2); padding: 0; }
+}

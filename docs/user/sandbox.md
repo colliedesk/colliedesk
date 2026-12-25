@@ -31,6 +31,7 @@ space.
 ## What does not happen there
 
 - No email or chat message is sent. A reply is marked **Sent (sandbox)**.
+- No lookup server is called: its customers are made up.
 - No notification email goes to your team: no mentions, review requests, response target alerts or reports.
 - No email arrives.
 - You cannot connect channels, import, set up Autofix or billing, invite people, share a results link,
@@ -59,8 +60,9 @@ connect the agent to your real workspace, where its replies reach customers.
 
 ## Reset or delete it
 
-- **Reset** deletes every conversation, customer, tag, saved reply, article and rule in the sandbox,
-  also those you added, and adds the samples again. People, roles, agent tokens and AI settings stay.
+- **Reset** deletes every conversation, customer, tag, saved reply, article, rule and group in the sandbox,
+  also those you added, and adds the samples again. People, roles, agent tokens, AI settings and
+  [conversation fields](conversation-fields.md) stay (their values go with the conversations).
 - **Delete** removes the sandbox and everything in it for good; its agent tokens stop working. Delete
   it from your workspace. You can create a new one at any time.
 

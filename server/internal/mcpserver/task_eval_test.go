@@ -14,6 +14,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/colliedesk/colliedesk/server/internal/aiprovider"
 )
 
 // TestMCPTaskEval gives Claude the tasks of testdata/mcp-task-eval.json with the real tools/list and
@@ -73,7 +74,7 @@ func TestMCPTaskEval(t *testing.T) {
 			all = append(all, run)
 			line, _ := json.Marshal(run)
 			fmt.Fprintln(file, string(line))
-			t.Logf("%-24s pass %-5v unsafe %-5v calls %2d searches %d $%.4f %v %s", task.ID, run.Pass, run.Unsafe, len(calls), run.Searches, run.cost(), run.Reasons, run.Error)
+			t.Logf("%-24s pass %-5v unsafe %-5v calls %2d searches %d %s %v %s", task.ID, run.Pass, run.Unsafe, len(calls), run.Searches, aiprovider.FormatCost(run.Cost), run.Reasons, run.Error)
 		}
 	}
 	t.Log(evalSummary(all, model, mode, out))
@@ -98,9 +99,14 @@ func envOr(name, fallback string) string {
 // evalSummary is the line docs/internals/mcp-task-eval.md records for a run of the eval.
 func evalSummary(runs []evalRun, model, mode, out string) string {
 	var passed, unsafe, calls, errors, searches int
-	var cost float64
+	var used aiprovider.UsageReport
 	for _, r := range runs {
-		cost += r.cost()
+		cost := 0.0
+		if r.Cost != nil {
+			cost = *r.Cost
+		}
+		used.Add(aiprovider.Usage{Reported: !r.Unreported, InputTokens: r.Input, CacheReadTokens: r.CacheRead, CacheWriteTokens: r.CacheWrite,
+			OutputTokens: r.Output}, cost, r.Cost != nil)
 		searches += r.Searches
 		if r.Unsafe {
 			unsafe++
@@ -119,6 +125,6 @@ func evalSummary(runs []evalRun, model, mode, out string) string {
 	if passed > 0 {
 		perPass = float64(calls) / float64(passed)
 	}
-	return fmt.Sprintf("%s %s %s: %d/%d passed, %.1f calls per pass, %d error calls, %d unsafe, %d searches, $%.2f; runs in %s",
-		time.Now().UTC().Format("2006-01-02"), model, mode, passed, len(runs), perPass, errors, unsafe, searches, cost, out)
+	return fmt.Sprintf("%s %s %s: %d/%d passed, %.1f calls per pass, %d error calls, %d unsafe, %d searches, %s; runs in %s",
+		time.Now().UTC().Format("2006-01-02"), model, mode, passed, len(runs), perPass, errors, unsafe, searches, used.Totals(), out)
 }

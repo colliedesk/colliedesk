@@ -23,7 +23,7 @@ func (r *run) importSync(ctx context.Context) error {
 	for _, step := range []struct {
 		name string
 		run  func(context.Context) error
-	}{{"loading agents", r.loadAgents}, {"listing tickets", r.listTickets}} {
+	}{{"loading agents", r.loadAgents}, {"reading imported fields", r.loadTicketFields}, {"reading imported groups", r.loadTicketGroups}, {"listing tickets", r.listTickets}} {
 		r.progress.phase(step.name)
 		if err := step.run(ctx); err != nil {
 			return err
@@ -63,6 +63,12 @@ func (r *run) importSync(ctx context.Context) error {
 	if r.more {
 		// What the pass did not reach is not part of its report: the next pass lists it again.
 		r.refs, r.listedUpTo = r.refs[:done], lastListed
+	}
+	if err := r.flushGroups(ctx); err != nil {
+		return err
+	}
+	if err := r.flushFields(ctx); err != nil {
+		return err
 	}
 	return r.flushStats(ctx)
 }

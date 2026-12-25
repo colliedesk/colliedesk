@@ -41,6 +41,8 @@ var (
 	noAutofix     = refused("A sandbox connects to no coding agent or GitHub. Set up Autofix in your workspace.")
 	noBilling     = refused("A sandbox has no plan or billing of its own. Do this in your workspace.")
 	noSupport     = refused("A sandbox sends nothing to anyone. Send this from your workspace.")
+	noInvites     = refused("Members come into a sandbox from its workspace. Invite people in your workspace.")
+	noLookups     = refused("A sandbox connects to no lookup server: its customers are samples. Do this in your workspace.")
 	ownAIKey      = allowed("the AI provider is the workspace's own key (the included AI is off on Cloud)")
 	closedSite    = allowed("the sandbox's help center cannot be turned on, so nothing of it is public")
 	nothingToStop = allowed("it removes or revokes something the sandbox cannot have been given")
@@ -61,11 +63,14 @@ var sandboxRoutes = map[string]sandboxRule{
 
 	"POST /api/v1/billing/migration-request": noSupport,
 	"POST " + problemReportPath:              noSupport,
-	"POST /api/v1/auth/invites":              refused("Members come into a sandbox from its workspace. Invite people in your workspace."),
+	"POST /api/v1/auth/invites":              noInvites,
+	"POST /api/v1/auth/invites/bulk":         noInvites,
+	"POST /api/v1/auth/invites/{id}/resend":  noInvites,
 
 	"POST /api/v1/ai/chat/preview":                  ownAIKey,
 	"POST /api/v1/conversations/{id}/ai-drafts":     ownAIKey,
 	"POST /api/v1/ai/backtests":                     ownAIKey,
+	"POST /api/v1/ai/procedures/suggestions":        ownAIKey,
 	"POST /api/v1/conversations/{id}/ai-triage":     ownAIKey,
 	"POST /api/v1/kb/gaps/{id}/draft":               ownAIKey,
 	"POST /api/v1/kb/gaps/import-drafts/{id}/start": ownAIKey,
@@ -75,6 +80,12 @@ var sandboxRoutes = map[string]sandboxRule{
 	"PATCH /api/v1/ai/providers/{id}":               ownAIKey,
 	"PUT /api/v1/ai/providers/{id}/key":             ownAIKey,
 	"POST /api/v1/ai/providers/{id}/check":          ownAIKey,
+
+	"POST /api/v1/ai/lookup-servers":                noLookups,
+	"PATCH /api/v1/ai/lookup-servers/{id}":          noLookups,
+	"PUT /api/v1/ai/lookup-servers/{id}/credential": noLookups,
+	"POST /api/v1/ai/lookup-servers/{id}/check":     noLookups,
+	"DELETE /api/v1/ai/lookup-servers/{id}":         nothingToStop,
 
 	"POST /api/v1/imports":             noImports,
 	"POST /api/v1/imports/{id}/start":  noImports,

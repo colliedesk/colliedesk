@@ -61,7 +61,10 @@ type replySentError struct{ err error }
 func (e *replySentError) Error() string { return e.err.Error() }
 func (e *replySentError) Unwrap() error { return e.err }
 func (e *replySentError) reason() string {
+	var missing *domain.RequiredFieldsError
 	switch {
+	case errors.As(e.err, &missing):
+		return missing.Error()
 	case errors.Is(e.err, store.ErrConversationSpam):
 		return "the conversation is in Spam, which keeps its status."
 	case errors.Is(e.err, domain.ErrSavedReplyTrashed):

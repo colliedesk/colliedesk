@@ -792,3 +792,36 @@ func MemberCallerTx(ctx context.Context, tx pgx.Tx, workspaceID string, agentID 
 	}
 	return Caller{AgentID: *agentID, Permissions: heldBy(roles)}, nil
 }
+
+// InviterMayStillGive reports whether the person responsible for an invite (who made it, or who last sent
+// it again) is active and holds every permission of the roles it gives. An invite no person is responsible
+// for works as it is.
+func InviterMayStillGive(ctx context.Context, tx pgx.Tx, workspaceID, linkID string) (bool, error) {
+	var inviterID *string
+	var active bool
+	if err := tx.QueryRow(ctx, `SELECT p.created_by_agent_id::text, a.id IS NOT NULL AND a.deactivated_at IS NULL FROM pairing_links p
+		LEFT JOIN agents a ON a.workspace_id=p.workspace_id AND a.id=p.created_by_agent_id
+		WHERE p.workspace_id=$1 AND p.id=$2`, workspaceID, linkID).Scan(&inviterID, &active); err != nil {
+		return false, fmt.Errorf("find the inviter: %w", err)
+	}
+	if inviterID == nil {
+		return true, nil
+	}
+	if !active {
+		return false, nil
+	}
+	inviter, err := MemberCallerTx(ctx, tx, workspaceID, inviterID)
+	if err != nil {
+		return false, err
+	}
+	rows, err := tx.Query(ctx, `SELECT `+roleColumns+` FROM roles r JOIN invite_roles i ON i.workspace_id=r.workspace_id AND i.role_id=r.id
+		WHERE r.workspace_id=$1 AND i.link_id=$2 AND r.deleted_at IS NULL`, workspaceID, linkID)
+	if err != nil {
+		return false, fmt.Errorf("list invite roles: %w", err)
+	}
+	given, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (roleRecord, error) { return scanRole(row) })
+	if err != nil {
+		return false, fmt.Errorf("list invite roles: %w", err)
+	}
+	return len(inviter.missing(heldBy(given))) == 0, nil
+}

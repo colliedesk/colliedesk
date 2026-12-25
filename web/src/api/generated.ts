@@ -582,7 +582,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Redeems a one-time link (pairing, invite or hand-off) for a session. On a workspace's own host `<slug>.<HELP_CENTER_DOMAIN>` only that workspace's links are accepted; another workspace's link is refused like an invalid one and stays unused. */
+        /** @description Redeems a one-time link (pairing, invite or hand-off) for a session. On a workspace's own host `<slug>.<HELP_CENTER_DOMAIN>` only that workspace's links are accepted; another workspace's link is refused like an invalid one and stays unused. An invite signs someone new in only while the person responsible for it (who made it, or last sent it again) is active and holds every permission of its roles; otherwise 401 `invalid_link`, with a message to ask an admin for a new invite. */
         post: operations["redeemLink"];
         delete?: never;
         options?: never;
@@ -600,6 +600,23 @@ export interface paths {
         /** @description Describes an invite link without using it: the workspace, who invited, the invited email, the roles it gives, when it expires, and whether it still works (`pending`) or was `used`, `revoked` or has `expired`. The invite page shows it before the person joins; redeeming still works afterwards. Any token that is not an invite (unknown, mistyped, a pairing or hand-off link) gets 401 `invalid_link`, the answer an invalid link gets from `POST /api/v1/auth/redeem`, so the preview never tells whether a token exists. The token is already in the address of the page that asks (`/sign-in?token=`), so a query adds no exposure. On a workspace's own host `<slug>.<HELP_CENTER_DOMAIN>` only that workspace's invites are described; another workspace's gets the same 401. Tokens no link has count toward the same limit as redeem. */
         get: operations["previewInvite"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/invite-opened": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Records that a person opened an invite page: the page calls it on their first real action (a touch, click, key, scroll or pointer move), never on load, so a mail scanner does not count. It never uses the link; only the first call of an invite is recorded. Any token that is not an invite answers as `GET /api/v1/auth/invite-preview` does, and counts toward the same limit. */
+        put: operations["markInviteOpened"];
         post?: never;
         delete?: never;
         options?: never;
@@ -733,8 +750,25 @@ export interface paths {
         };
         get: operations["listInvites"];
         put?: never;
-        /** @description Creates an invite and returns its one-time URL once, to a person or an agent token alike. Needs `team:invite`, and every permission of the roles it gives (403 `role_exceeds_yours`). The invited person gets these roles on joining, added to any they hold. Inviting someone already in the workspace signs in as them, so it needs a person session holding `team:manage_roles` and every permission that member holds (403 `role_exceeds_yours`); an agent token gets 409 `already_a_member`. The link signs in only the member it was made for while its creator may still change their roles: a link made before its address joined no longer signs in. A `role_ceiling` (the old field) is refused with 400. */
+        /** @description Creates an invite and returns its one-time URL once, to a person or an agent token alike. Needs `team:invite`, and every permission of the roles it gives (403 `role_exceeds_yours`). The invited person gets these roles on joining, added to any they hold. Inviting someone already in the workspace signs in as them, so it needs a person session holding `team:manage_roles` and every permission that member holds (403 `role_exceeds_yours`); an agent token gets 409 `already_a_member`. The link signs in only the member it was made for while its creator may still change their roles: a link made before its address joined no longer signs in. A `role_ceiling` (the old field) is refused with 400. The link works once: 7 days for a person with no account here, 15 minutes for someone already in the workspace (it opens their account). This route never emails it (see `POST /api/v1/auth/invites/bulk`). */
         post: operations["createInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/invites/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Invites up to 50 people with one set of roles, and answers what happened to each address. Not all or nothing: every address that can be invited is, and the others say why they were not. Addresses are compared without regard to case; a repeated one counts once. Seats are given in the order the addresses are listed. With `delivery` `email` the server emails each person their own link; with `link` nothing is sent and each item holds its link, shown once. Left out, it is `email` when this server can send mail and `link` otherwise. No one already in the workspace changes: they answer `already_member` (`PUT /api/v1/agents/{id}/roles` changes their roles). An address that already has a working invite answers `already_invited` and is not emailed again (`POST /api/v1/auth/invites/{id}/resend` does that). The caller needs `team:invite` and every permission of the roles (403 `role_exceeds_yours`). */
+        post: operations["createInvites"];
         delete?: never;
         options?: never;
         head?: never;
@@ -754,6 +788,25 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["revokeInvite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/invites/{id}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends an invite again, or makes another link to copy, keeping the same invite: its expiry starts again (7 days, or 15 minutes for someone already in the workspace) and every earlier link keeps working until one is used or the invite is revoked. The caller is checked as for a new invite: `team:invite`, every permission of the invite's roles, and, for an invite to someone already in the workspace, the right to change their roles (an agent token gets 409 `already_a_member`). From then on the caller is the person responsible for the invite (`created_by_email`). An expired invite takes a seat again. One email of an invite goes at most every 60 seconds. */
+        post: operations["resendInvite"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1282,7 +1335,7 @@ export interface paths {
         head?: never;
         /**
          * Change up to 50 conversations at once
-         * @description All or nothing: one transaction. A conversation id that is missing or belongs to another workspace answers 404 and changes nothing; the response does not say which id. Status, assignee and tags follow the same rules as `PATCH /conversations/{id}`: a status change that lists a conversation in Spam answers 409 `conversation_spam` and changes nothing. Tags in `remove_tag_ids` are removed, then tags in `add_tag_ids` are added. A status change is told to each customer in their chat a few seconds after it commits, not inside it, so it costs the same for 50 conversations as for one; a conversation whose status changes again before then is told only the later change.
+         * @description All or nothing: one transaction. Resolving or closing answers 409 `required_fields_missing` and changes nothing while any listed open or pending conversation has a required field empty; `missing` lists each with its fields. A conversation id that is missing or belongs to another workspace answers 404 and changes nothing; the response does not say which id. Status, assignee and tags follow the same rules as `PATCH /conversations/{id}`: a status change that lists a conversation in Spam answers 409 `conversation_spam` and changes nothing. Tags in `remove_tag_ids` are removed, then tags in `add_tag_ids` are added. A status change is told to each customer in their chat a few seconds after it commits, not inside it, so it costs the same for 50 conversations as for one; a conversation whose status changes again before then is told only the later change.
          */
         patch: operations["bulkUpdateConversations"];
         trace?: never;
@@ -1302,8 +1355,103 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Changes a conversation. A status the team sets is told to the customer in the conversation's chat when its chat channel has words for that status (`settings.notices.status_pending`, `status_resolved`, `status_closed`, and `reopened` for open), as the channel's own message quoting what they wrote first; `notify: false` changes it quietly (and a conversation resolved quietly closes by itself quietly). A removed channel tells nothing. A conversation in Spam keeps its status until it is marked Not spam (`PUT /api/v1/conversations/spam`): a status change answers 409 `conversation_spam`. A caller without `messages:send` is refused (403 `permission_missing`) when the change would tell a customer; `notify: false` changes it without telling them. The conversation's `status_notices` says beforehand which statuses would tell. Where the workspace asks for ratings (`PATCH /api/v1/workspace/satisfaction`), setting an open or pending conversation of an email customer to resolved or closed also asks them, an hour later, by email, whether the team's help was good or bad (`satisfaction` on the conversation): that tells the customer too, needs `messages:send` the same way, and `notify: false` asks nothing. */
+        /** @description Changes a conversation. A status the team sets is told to the customer in the conversation's chat when its chat channel has words for that status (`settings.notices.status_pending`, `status_resolved`, `status_closed`, and `reopened` for open), as the channel's own message quoting what they wrote first; `notify: false` changes it quietly (and a conversation resolved quietly closes by itself quietly). A removed channel tells nothing. A conversation in Spam keeps its status until it is marked Not spam (`PUT /api/v1/conversations/spam`): a status change answers 409 `conversation_spam`. A caller without `messages:send` is refused (403 `permission_missing`) when the change would tell a customer; `notify: false` changes it without telling them. The conversation's `status_notices` says beforehand which statuses would tell. Resolving or closing an open or pending conversation while a field marked required on close is empty answers 409 `required_fields_missing` with `missing` naming them, and nothing changes; send their values in `fields` in the same call. Where the workspace asks for ratings (`PATCH /api/v1/workspace/satisfaction`), setting an open or pending conversation of an email customer to resolved or closed also asks them, an hour later, by email, whether the team's help was good or bad (`satisfaction` on the conversation): that tells the customer too, needs `messages:send` the same way, and `notify: false` asks nothing. */
         patch: operations["updateConversation"];
+        trace?: never;
+    };
+    "/api/v1/conversation-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The fields the team keeps on every conversation (Order number, Product, Plan), in their order: those in use first, then the archived ones. Without `archived` both are listed; `archived=false` lists only the fields in use, `archived=true` only the archived ones. `counts=true` adds `conversations`, how many conversations hold a value of each field (read for the Settings page; null otherwise). */
+        get: operations["listConversationFields"];
+        put?: never;
+        /** @description Adds a field. Names are unique ignoring case among the fields in use (409 `field_name_taken`). A workspace keeps at most 100 fields in use and 300 including archived ones (409 `field_limit`); a dropdown holds at most 1,000 options. The type cannot be changed afterwards: add another field and archive this one. */
+        post: operations["createConversationField"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/conversation-fields/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Removes a field for good, only when nothing ever used it: no conversation ever held a value of it (a cleared one included) and no saved view filters by it. Otherwise 409 `field_in_use`; archive the field instead. */
+        delete: operations["deleteConversationField"];
+        options?: never;
+        head?: never;
+        /** @description Changes a field: its name, whether a conversation needs it to be resolved or closed, its place, its options, or whether it is archived. An archived field is hidden from conversations and filter menus but keeps every value (they stay readable, filterable and in the export) and can be brought back (`archived: false`; 409 `field_name_taken` when another field has its name by now). `options` is the whole list in order: an option left out is refused (400) rather than removed; archive it (`archived: true`) instead, and an entry without `id` adds one. `type` is refused (400). Send the field's `updated_at` as you last read it; if someone changed it since, nothing changes (409 `changed_elsewhere`). */
+        patch: operations["updateConversationField"];
+        trace?: never;
+    };
+    "/api/v1/conversations/{id}/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The fields of one conversation: every field in use, with its value or null, and the archived fields that still hold one here. `missing_to_close` names the required fields still empty, which stop this conversation from being resolved or closed (empty when it can be, or is already resolved or closed). Set values with `fields` on PATCH /api/v1/conversations/{id}. */
+        get: operations["listConversationFieldValues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspace's groups (Billing, Technical, …): queues a conversation can belong to, at most one each. Groups sort work, they never limit access: whoever can read conversations still sees every group. Those in use come first by name, then the archived ones. Without `archived` both are listed; `archived=false` lists only the groups in use, `archived=true` only the archived ones. `counts=true` adds `conversations` and `open_conversations` of each group (read for the Settings page; null otherwise). Who is in a group and who is waiting to join (`members`, `waiting`) are listed only to a caller with `team:read`; `member_count` is always given. */
+        get: operations["listGroups"];
+        put?: never;
+        /** @description Adds a group, with its members in the same call. Names are unique ignoring case among the groups in use (409 `group_name_taken`). A workspace keeps at most 100 groups in use and 300 including archived ones (409 `group_limit`). Every id in `agent_ids` must be a team member of this workspace (400). */
+        post: operations["createGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Removes a group for good, only when nothing uses it: no conversation is in it, and no saved view or rule (those in the trash included) names it. Otherwise 409 `group_in_use`; archive the group instead. */
+        delete: operations["deleteGroup"];
+        options?: never;
+        head?: never;
+        /** @description Changes a group: its name or description, whether it is archived, who is in it (`add_agent_ids`, `remove_agent_ids`), or forgets someone waiting to join (`dismiss_waiting`, by `external_id`). An archived group is gone from pickers, the sidebar and rules, but its conversations keep it (shown as archived) and filters and views of it still open; bring it back with `archived: false` (409 `group_name_taken` when another group has its name by now). Someone removed here is not added again by a later import. Send the group's `updated_at` as you last read it when changing `name`, `description` or `archived`; if someone changed it since, nothing changes (409 `changed_elsewhere`). Adding and removing people needs no `updated_at`. */
+        patch: operations["updateGroup"];
         trace?: never;
     };
     "/api/v1/conversations/spam": {
@@ -2611,7 +2759,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Change a member's display name, public name or active state; send at least one of `display_name`, `public_name` and `active`. Roles change with `PUT /api/v1/agents/{id}/roles` (a `role` here is refused with 400). The caller needs `team:manage_roles` and every permission the member holds (403 `member_outranks_you`), and the workspace keeps at least one active member with the Admin role (409 `last_admin`). Deactivating an agent, in one transaction: sets `deactivated_at`, revokes the agent's sessions and unused sign-in links and invites, and moves the agent's open and pending conversations to `reassign_to` (to Unassigned when it is absent). Resolved and closed conversations keep their assignee. A deactivated agent cannot sign in and holds no seat. Reactivating clears `deactivated_at`, takes a seat again and does not restore assignments; the agent signs in through a new link. Sending the state an agent already has changes nothing. `public_name` is the name customers see on the help center articles the member wrote, when a help center shows authors (`show_author`); a deactivated member's articles keep showing it. */
+        /** @description Change a member's display name, public name or active state; send at least one of `display_name`, `public_name` and `active`. Roles change with `PUT /api/v1/agents/{id}/roles` (a `role` here is refused with 400). The caller needs `team:manage_roles` and every permission the member holds (403 `member_outranks_you`), and the workspace keeps at least one active member with the Admin role (409 `last_admin`). Deactivating an agent, in one transaction: sets `deactivated_at`, revokes the agent's sessions and unused sign-in links and invites, and moves the agent's open and pending conversations to `reassign_to` (to Unassigned when it is absent). Resolved and closed conversations keep their assignee. A deactivated agent cannot sign in and holds no seat. Reactivating clears `deactivated_at`, takes a seat again and does not restore assignments; the agent signs in through a new link. Sending the state an agent already has changes nothing. `public_name` is the name customers see on the help center articles the member wrote, when a help center shows authors (`show_author`); a deactivated member's articles keep showing it. Deactivating also revokes their unused sign-in links, the invites to their email and the invites they are responsible for; a waiting email of one is not sent. */
         patch: operations["updateAgent"];
         trace?: never;
     };
@@ -3093,7 +3241,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Applies a saved reply to the conversation in one call: its text, filled in for this conversation (`reply_text`: `{{customer.name}}` and `{{agent.name}}`), and its actions (status, priority, assignee, tags), as a person's change (a status change may tell the customer in their chat, or ask them for a rating by email; such a status needs `messages:send` too, as on PATCH /api/v1/conversations/{id}, else 403 and nothing changes). With `reply`, the reply is sent first, as POST /api/v1/conversations/{id}/messages sends it (needs `messages:send`, the same trial and Cc rules; `reply.body` left out sends `reply_text`), then the actions are applied; a reply that is refused applies nothing and answers the reply's refusal. With `message_id`, a reply already sent in this conversation is recorded with the actions. With neither, only the actions are applied. A part that cannot be applied is left and listed in `skipped` with why (the value is already set, the tag was deleted, the teammate cannot be assigned); the rest is applied. Undo with POST /api/v1/saved-reply-applications/{id}/undo; the reply stays sent. A reply in the trash is 422 `saved_reply_trashed`. A repeat with the same Idempotency-Key answers the first application and sends and applies nothing; the key with another body is refused with 422 `idempotency_key_reused`. */
+        /** @description Applies a saved reply to the conversation in one call: its text, filled in for this conversation (`reply_text`: `{{customer.name}}` and `{{agent.name}}`), and its actions (status, priority, assignee, tags), as a person's change (a status change may tell the customer in their chat, or ask them for a rating by email; such a status needs `messages:send` too, as on PATCH /api/v1/conversations/{id}, else 403 and nothing changes). With `reply`, the reply is sent first, as POST /api/v1/conversations/{id}/messages sends it (needs `messages:send`, the same trial and Cc rules; `reply.body` left out sends `reply_text`), then the actions are applied; a reply that is refused applies nothing and answers the reply's refusal. With `message_id`, a reply already sent in this conversation is recorded with the actions. With neither, only the actions are applied. A part that cannot be applied is left and listed in `skipped` with why (the value is already set, the tag was deleted, the teammate cannot be assigned); the rest is applied. Undo with POST /api/v1/saved-reply-applications/{id}/undo; the reply stays sent. A reply in the trash is 422 `saved_reply_trashed`. A saved reply that resolves or closes an open or pending conversation with a required field empty is refused with 409 `required_fields_missing` before anything is sent, and none of it is applied. A repeat with the same Idempotency-Key answers the first application and sends and applies nothing; the key with another body is refused with 422 `idempotency_key_reused`. */
         post: operations["applySavedReply"];
         delete?: never;
         options?: never;
@@ -3454,7 +3602,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter; a dry run lists the help centers earlier runs mapped, `planned` for a portal no run mapped yet). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). When Freshdesk shows a category only on other portals, a run takes its collection off the primary help center where an import put it there: `knowledge_base.taken_off_primary` lists them (a dry run: would take off), each with `collection_id`, `name`, `freshdesk_id` and `help_centers` (`help_center_id`, `name`) it stays on; in a dry run a help center not made yet has no `help_center_id` and its `name` is the portal's. `kept_on_primary` lists those left there, with `reason` placed_by_person (not placed by an import: a person chose where it is shown, or changed the collection before this version, or it was imported from the command line before this version) or help_center_off (`help_centers` names those to turn on, a help center without a custom domain also needs the primary on; then run the import again). `back_on_primary` lists those a run took off and put back as Freshdesk shows them on the primary portal again, `kept_off_primary` those it left off because a person placed them since. An undo report counts the collections it put back on the primary in `kb_collections_back_on_primary` and names those it left off in `kept_kb_collections_off_primary` (a person chose where they are shown). `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, `links` (`header`, `footer` and `social`, how many links were carried over to the help center's header_links, footer_links and social_links, each group only while the help center had none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became the help center's linkback_url; `already_set`, the groups the help center already had), and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Forums or the sign-in page, the old ticket links while the request form is off, a label it cannot hold, a link the help center has no place for, or a contact link it did not carry), each with `label`, `url` and `reason`. `article_counts` says whether the help center now shows each topic's number of articles: `state` turned_on (the old home page showed a number beside its folders), already_set (the setting was saved before and is kept), not_shown_on_old_portal, or unverified (the page could not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories and folders it does not know are left out) and `folders_with_count` (those that showed a number). `request_form` says whether the import turned on the primary help center's request form (Submit a request and My requests, the help center's `request_form`), read off the old header's and footer's links to its ticket pages (`/support/tickets/new`, `/support/tickets`): `state` turned_on, already_set (the help center had a request form channel, on or off, and it was kept; `detail` starts with `already on` or `kept off`), not_shown_on_old_portal (no ticket link), needs_email (the server cannot send email, so it was not turned on) or unverified (the page could not be read), with `detail`. While the form is on the ticket links are not listed in `not_copied` (the help center's header links its own pages); while it is off they are, with the reason.
+         * @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter; a dry run lists the help centers earlier runs mapped, `planned` for a portal no run mapped yet). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). When Freshdesk shows a category only on other portals, a run takes its collection off the primary help center where an import put it there: `knowledge_base.taken_off_primary` lists them (a dry run: would take off), each with `collection_id`, `name`, `freshdesk_id` and `help_centers` (`help_center_id`, `name`) it stays on; in a dry run a help center not made yet has no `help_center_id` and its `name` is the portal's. `kept_on_primary` lists those left there, with `reason` placed_by_person (not placed by an import: a person chose where it is shown, or changed the collection before this version, or it was imported from the command line before this version) or help_center_off (`help_centers` names those to turn on, a help center without a custom domain also needs the primary on; then run the import again). `back_on_primary` lists those a run took off and put back as Freshdesk shows them on the primary portal again, `kept_off_primary` those it left off because a person placed them since. An undo report counts the collections it put back on the primary in `kb_collections_back_on_primary` and names those it left off in `kept_kb_collections_off_primary` (a person chose where they are shown). `ticket_fields` (ImportTicketFieldsReport) lists each custom ticket field: what it became, how many tickets had a value at Freshdesk (`source`) and how many are in (`imported`; fewer makes the report FAILED), and `kept_changed_here`, values changed or cleared in Colliedesk, which runs leave alone. `not_mapped` names the fields and the tickets whose values are only on the conversation (`origin.custom_fields`). `ticket_groups` (ImportTicketGroupsReport) lists each Freshdesk group: the group it became, the tickets that were in it (`tickets_source`) against those in it here (`tickets_imported`), and its agents (`members_source`) against those in it (`members_in`), waiting for an account (`members_waiting`) or removed here (`members_removed_here`). Fewer of either makes the report FAILED, and a refused group list makes it UNVERIFIED. `missing_at_source` names groups tickets point at that Freshdesk no longer lists; those tickets keep it in `origin.group`. `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, `links` (`header`, `footer` and `social`, how many links were carried over to the help center's header_links, footer_links and social_links, each group only while the help center had none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became the help center's linkback_url; `already_set`, the groups the help center already had), and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Forums or the sign-in page, the old ticket links while the request form is off, a label it cannot hold, a link the help center has no place for, or a contact link it did not carry), each with `label`, `url` and `reason`. `article_counts` says whether the help center now shows each topic's number of articles: `state` turned_on (the old home page showed a number beside its folders), already_set (the setting was saved before and is kept), not_shown_on_old_portal, or unverified (the page could not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories and folders it does not know are left out) and `folders_with_count` (those that showed a number). `request_form` says whether the import turned on the primary help center's request form (Submit a request and My requests, the help center's `request_form`), read off the old header's and footer's links to its ticket pages (`/support/tickets/new`, `/support/tickets`): `state` turned_on, already_set (the help center had a request form channel, on or off, and it was kept; `detail` starts with `already on` or `kept off`), not_shown_on_old_portal (no ticket link), needs_email (the server cannot send email, so it was not turned on) or unverified (the page could not be read), with `detail`. While the form is on the ticket links are not listed in `not_copied` (the help center's header links its own pages); while it is off they are, with the reason.
          *     `portal_home.author` says whether the import turned on `show_author` on the primary help center: it reads one public article page of the old portal (`/support/solutions/articles/<id>`) and looks for the author's name outside the article's text; `state` turned_on, already_set (the help center's setting was kept), not_shown_on_old_portal or unverified (no article to check, or the page could not be read), `detail` the page read or why it was not checked, and `unlinked` how many imported articles have a Freshdesk author who is not on the team (they show no author until that person is invited and the import runs again).
          *     `links` is the section on the old Freshdesk help center addresses and the Freshdesk links in imported articles, translations and saved replies. Each article or collection leads to the help center that shows it (`<primary address>/<handle>/…` for a portal's help center, or that help center's own custom domain once active): for a link inside an article, the help center showing that article when it shows the item too, else the primary, else the other help centers in the order of `GET /api/v1/help-centers`. A help center counts only while it is on and serves its address (the primary, one with an active custom domain once the workspace is past its Cloud trial, or one below the primary while the primary is on); an item shown only on help centers that are off is left with reason `help_center_off`, and `detail` names the help centers to turn on before running the import again. A link an earlier run wrote to a help center that no longer shows the article (`<help center address>/a/<number>`), or, inside an article, to another help center than the article's own while that one is on and shows both, is written again to the one picked as above, while the item is unchanged since the import. `help_center` stays the primary's address; `help_centers` lists every help center an old address or link leads to, each with `help_center_id`, `name`, `address`, `open` (it serves its address now) and `redirected` (how many old addresses lead to it); a help center that shows an item but is off is listed with `open` false and `redirected` 0, and `detail` names it. `old_addresses` (`found`, `redirected`, `languages`, `unmapped` with `path` and `reason`), `rewritten` (`articles`, `translations`, `saved_replies`, `links`) and `left` (`entity`, `freshdesk_id`, `url`, `reason`) count the old addresses and list the links left as written; a reason is not_imported, not_public, changed_in_colliedesk, help_center_off, no_server_address, no_new_page, request_form_off (a link to the old ticket form or ticket list while the primary's request form is off; while it is on such a link points at `<primary address>/requests/new` or `/requests`), unknown_host or write_failed.
          */
@@ -3630,6 +3778,268 @@ export interface paths {
         put?: never;
         /** @description Sends one small request to the provider's first model and records the result on the provider (`check_status` ok or failing with `check_error_code`). The call is billed by the provider and counted in usage as a check. At most 10 checks a minute per workspace. */
         post: operations["checkAIProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/lookup-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The MCP servers the workspace connected so AI reply drafts can read customer data from them (docs/user/ai.md), each with its read-only tools and which are allowed. A credential is never returned, only its last four characters. `can_store_credentials` is false when the server has no `MAILBOX_TOKEN_KEYS`, so only a server that needs no credential can be added. */
+        get: operations["listAILookupServers"];
+        put?: never;
+        /** @description Connects an MCP server over Streamable HTTP. The server connects and reads its tools first and saves nothing when that fails (422 `lookup_check_failed` with `check_error_code`). Tools are all off until `PATCH` allows them. Drafts send what their tools return to the workspace's AI provider, and anyone who reads a draft sees it (`ai_assist:read`). The url never changes: add a new address as another server. It must be public https without userinfo, query or fragment unless the operator set `AI_ALLOW_PRIVATE_BASE_URLS=1`. At most 5 servers (409 `lookup_server_limit`); a label is unique (409 `lookup_server_name_taken`). Without `MAILBOX_TOKEN_KEYS` a credential cannot be stored (409 `secret_keys_missing`). Refused in a sandbox workspace (409 `sandbox_refused`). At most 10 checks a minute per workspace (429 `ai_checks_rate_limited`). */
+        post: operations["addAILookupServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/lookup-servers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Deletes a lookup server, its tools and its credential now. The log of past lookups stays. To undo, add the server again. */
+        delete: operations["removeAILookupServer"];
+        options?: never;
+        head?: never;
+        /** @description Renames a server, turns it off or on, or sets which tools drafts may call. `tools` is the whole allowed list: a tool left out is no longer allowed. Each entry carries the `fingerprint` of the tool as it was read, so a tool that changed since answers 409 `lookup_tool_changed` (`error.tool` names it) and nothing changes. Only a read-only tool (the server says `readOnlyHint`) with a supported input schema can be allowed. Each entry needs `customer_argument` (the top-level string argument Colliedesk fills with the conversation's contact email; the model never sees it) or `any_customer: true` (the tool can return any customer's data, shown under each draft as "Not limited to this customer"). At most 10 allowed tools in the workspace (409 `lookup_tool_limit`). Turning a tool on never happens by itself: a tool that changes is turned off again. Refused in a sandbox workspace (409 `sandbox_refused`). */
+        patch: operations["updateAILookupServer"];
+        trace?: never;
+    };
+    "/api/v1/ai/lookup-servers/{id}/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Replaces a server's credential. The new one is checked first; when the check fails nothing changes and the old one keeps working (422 `lookup_check_failed`). A server added with `auth_kind` none has no credential to replace (409 `lookup_no_credential`). */
+        put: operations["setAILookupServerCredential"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/lookup-servers/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Connects again and reads the tools again, recording the result (`check_status` ok or failing). An allowed tool that changed or disappeared is turned off and marked (`changed_at`). Refused in a sandbox workspace (409 `sandbox_refused`). At most 10 checks a minute per workspace (429 `ai_checks_rate_limited`). */
+        post: operations["checkAILookupServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/lookup-calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspace's log of lookups, newest first: which tool of which server, when and how it ended. It holds no input and no result; those are on the draft (`ai_assist:read`). `next_before` names the last one when older calls remain; send it as `before`. */
+        get: operations["listAILookupCalls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The procedures that tell AI reply drafts how to handle each kind of request (docs/user/ai-procedures.md), ordered by name ignoring case, each with its numbers for the last 30 days. `trash=true` lists the ones deleted in the last 30 days instead, most recently deleted first. `limit` is how many a workspace holds (those in the trash do not count) and `live_limit` how many can be live at once. */
+        get: operations["listAIProcedures"];
+        put?: never;
+        /** @description Writes a procedure. It is not live: turn it on with `PATCH` and `live` true. `tools` may name only read tools allowed on a lookup server of this workspace now (400 naming it otherwise). The name is unique among procedures outside the trash, ignoring case (409 `procedure_name_taken`); a workspace holds at most 50 outside the trash (409 `procedure_limit`: move one to the trash first). */
+        post: operations["createAIProcedure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/suggestions/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What asking AI to suggest procedures from the workspace's history would do, before it starts: how many conversations it would read (the newest resolved or closed ones with a reply from your team, at most 200), the calls it makes, what it costs on the server's provider (null on a workspace's own key, which bills it) and about how long it takes. Nothing is stored or sent. 409 `ai_feature_off` while reply drafts have no model. */
+        get: operations["estimateAIProcedureSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description AI reads the workspace's newest resolved conversations (customers' names and contact details hidden first), groups them into at most 8 kinds of request and writes a procedure for each from how your team answered. What it writes is NOT live and names no tool: a person reads it, then turns it on. Send `confirm` true and `estimate_micro_usd` as `GET /api/v1/ai/procedures/suggestions/estimate` said (null when it had none): confirming is the consent to send that history to the reply-draft provider, kept in the AI settings history. 409 `estimate_changed` carries the new estimate when the history or the prices changed since; 409 `already_running` while a run is live; 409 `procedure_limit` when the workspace has 50 procedures already; 409 `ai_feature_off` while reply drafts have no model; 402 `ai_allowance_reached` when this month's included AI cannot pay for it. With fewer than 20 solved conversations nothing is sent and the run ends `too_few`. Progress is `suggestion` of `GET /api/v1/ai/procedures`; stop it with `PATCH /api/v1/ai/procedures/suggestions/{id}`. */
+        post: operations["startAIProcedureSuggestions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/suggestions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Stops a live run of suggestions (`state` cancelled): no further call is made, so it costs nothing more (a call already running ends unrecorded, its usage stays); the procedures already written stay. Stopping a stopped run answers it unchanged; a run that ended otherwise is 409 `suggestion_ended`. A run of another workspace answers the same 404 as none. */
+        patch: operations["stopAIProcedureSuggestions"];
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description One procedure, also one in the trash (`deleted_at` set). A procedure of another workspace answers the same 404 as none. */
+        get: operations["getAIProcedure"];
+        put?: never;
+        post?: never;
+        /** @description Moves a procedure to the trash and stops it at once. Restore it within 30 days with `POST /api/v1/ai/procedures/{id}/restore` (it comes back not live). Send the `updated_at` you read (409 `changed_elsewhere`). */
+        delete: operations["deleteAIProcedure"];
+        options?: never;
+        head?: never;
+        /** @description Changes the text or the tools, turns the procedure on or off, or both. Send back the `updated_at` you read; when it changed since, nothing happens and the answer is 409 `changed_elsewhere`. A change of text or tools adds a version and does NOT change what a live procedure does: the version that runs (`live_version`) stays until `live` true, which makes the newest version (after this change) the one that runs; `live` false stops it. At most 20 are live (409 `procedure_live_limit`). `tools` follows the rules of `POST`, except that a tool the procedure already has may stay while it cannot be used (it shows `available` false). Turning a procedure on or off is kept in the AI settings history. A procedure AI suggested from your history (`needs_confirmation`) goes live the first time only with `confirm_live` true, after a person read it; without it the answer is 400 `confirm_needed` and nothing changes. 404 for one in the trash. */
+        patch: operations["updateAIProcedure"];
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Takes a procedure out of the trash, as it was, NOT live. Send its `updated_at` as you read it (409 `changed_elsewhere`). 409 `procedure_name_taken` when another procedure took its name meanwhile, 409 `procedure_limit` when 50 procedures are outside the trash already (move one to the trash first). 404 when it is not in the trash. */
+        post: operations["restoreAIProcedure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The versions of a procedure, newest first, in pages: who made each, through which agent token, and the text and tools it had. A procedure in the trash keeps its history. */
+        get: operations["listAIProcedureVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/{id}/versions/{version}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                version: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Makes an earlier version the newest one: its text and tools become a new version, nothing in the history is rewritten, and a live procedure keeps running what it ran. Send back the `updated_at` you read (409 `changed_elsewhere`). 409 `procedure_name_taken` when another procedure has that name now. A tool of the version that is not allowed any more is kept and shown unavailable. */
+        post: operations["restoreAIProcedureVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/procedures/{id}/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The conversations behind a procedure's numbers: the drafts written under it in the last 30 days, newest first, with the version they followed and how each ended. `outcome` narrows them to one number of the list (`sent`, `corrected`, `handed_off`, `resolved`). It names conversations, so it also needs `conversations:read`. */
+        get: operations["listAIProcedureDrafts"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7117,6 +7527,15 @@ export interface components {
             archive: components["schemas"]["ImportAccess"];
             canned_responses: components["schemas"]["ImportAccess"];
             knowledge_base: components["schemas"]["ImportAccess"];
+            ticket_fields_access?: components["schemas"]["ImportAccess"];
+            /** @description The custom ticket fields of the account and what each becomes; missing on a preview made before fields were imported. When `ticket_fields_access` is refused the fields' values are kept on their conversations as imported text and the report is UNVERIFIED at best. */
+            ticket_fields?: components["schemas"]["ImportTicketFieldPreview"][];
+            groups_access?: components["schemas"]["ImportAccess"];
+            /** @description The groups of the account and how many agents each holds; missing on a preview made before groups were imported. When `groups_access` is refused the tickets keep their group only as imported text and the report is UNVERIFIED at best. */
+            groups?: {
+                name: string;
+                members: number;
+            }[];
             /** @description The help center each Freshdesk portal would become, the portal with the most categories on the primary help center first; empty when the categories name no portal. Missing on a preview made before portals became help centers. The preview cannot see an earlier import: the import keeps the help centers an earlier run made. */
             help_centers?: components["schemas"]["ImportPortalHelpCenter"][];
             /** @description X-Ratelimit-Total; 0 when Freshdesk sent none */
@@ -8084,7 +8503,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "provider_added" | "provider_changed" | "provider_key_changed" | "provider_removed" | "slot_changed" | "automatic_limits_changed" | "chat_deleted" | "channel_level_changed" | "source_consent_changed" | "backtest_confirmed";
+            kind: "provider_added" | "provider_changed" | "provider_key_changed" | "provider_removed" | "slot_changed" | "automatic_limits_changed" | "chat_deleted" | "channel_level_changed" | "source_consent_changed" | "backtest_confirmed" | "lookup_server_added" | "lookup_server_changed" | "lookup_credential_changed" | "lookup_server_removed" | "lookup_tools_changed" | "procedure_live" | "procedure_off" | "procedure_suggestions_confirmed";
             /** Format: uuid */
             actor_agent_id: string | null;
             actor_name: string | null;
@@ -8133,6 +8552,10 @@ export interface components {
              * @description When today's intake decisions (or all automatic runs) are used up: the next UTC midnight.
              */
             intake_paused_until: string | null;
+            /** @description Lookups a UTC day while drafting, for drafts people ask for and drafts written by themselves alike. */
+            lookup_per_day: number;
+            /** @description Lookups sent today (UTC). */
+            lookups_today: number;
         };
         HelpChatWidgetConfig: {
             name: string;
@@ -9242,12 +9665,14 @@ export interface components {
              * @description Run again on the conversations of this ended backtest, with its judge; sample_size and judge are left out.
              */
             sample_of?: string;
+            /** @description With purpose procedures: the procedures to try, each as its newest version (all that are not in the trash when left out). */
+            procedures?: string[];
             /**
-             * @description backtest (the default), or auto_answer_gate: a check of the workspace for AI sending replies by itself ("Run the replay"). It replays 400 past conversations as of each reply with the model drafts use, leaving out those an earlier check that did not pass replayed (skipped_checked); graded by the drafts' own judge; sample_size, knowledge, judge, drafts and sample_of are left out. Only such a run opens auto-answer.
+             * @description procedures: try procedures on past conversations before they go live (docs/user/ai-procedures.md): AI picks one for each conversation as for a live draft, writes it without any lookup and grades it against the team's reply; drafts and sample_of are left out. backtest (the default), or auto_answer_gate: a check of the workspace for AI sending replies by itself ("Run the replay"). It replays 400 past conversations as of each reply with the model drafts use, leaving out those an earlier check that did not pass replayed (skipped_checked); graded by the drafts' own judge; sample_size, knowledge, judge, drafts and sample_of are left out. Only such a run opens auto-answer.
              * @default backtest
              * @enum {string}
              */
-            purpose: "backtest" | "auto_answer_gate";
+            purpose: "backtest" | "auto_answer_gate" | "procedures";
             /** @description Required true: the person confirmed the estimate. */
             confirm?: boolean;
             /** @description Required: the estimate the person confirmed (null when it had none). */
@@ -9273,7 +9698,7 @@ export interface components {
             /** @enum {string} */
             knowledge: "as_of_reply" | "current";
             /** @enum {string} */
-            purpose: "backtest" | "auto_answer_gate";
+            purpose: "backtest" | "auto_answer_gate" | "procedures";
             /** @description A check for auto-answer: the conversations it leaves out because an earlier check that did not pass replayed them (available counts the rest). 0 for a backtest. */
             skipped_checked: number;
             requested_size: number;
@@ -9285,7 +9710,7 @@ export interface components {
             resolved: number;
             /** @description Set when the allowance left pays for fewer replays than asked. */
             capped_to: number | null;
-            /** @description false below min_replies: a run replays none, sorts the inbox and ends not_enough_replies. */
+            /** @description false below min_replies: a run replays none, sorts the inbox and ends not_enough_replies; a trial of procedures is refused (400), and has no sorting. */
             enough_replies: boolean;
             min_replies: number;
             /** @description The sorting pass: the latest sort_size conversations of the inbox (not spam, with a customer message), one call each on the first draft model; null for a run again, which shows the earlier run's. */
@@ -9317,7 +9742,7 @@ export interface components {
                 /** @enum {string} */
                 knowledge: "as_of_reply" | "current";
             };
-            /** @description A draft and a grade per conversation replayed (per model), and a call per conversation sorted. */
+            /** @description A draft and a grade per conversation replayed (per model), a call per conversation sorted, and one that picks the procedure where procedures are used. */
             calls: number;
             /** @description What it would cost on the server's provider, in millionths of a US dollar; null when every call goes to a workspace's own provider, which bills it. */
             estimate_micro_usd: number | null;
@@ -9341,6 +9766,8 @@ export interface components {
             minutes: number;
             draft: components["schemas"]["AIBacktestEstimateModel"];
             judge: components["schemas"]["AIBacktestEstimateModel"];
+            /** @description A trial of procedures: conversations it leaves out because one of the procedures it tries was written from them; available counts the rest. 0 otherwise. */
+            procedure_sources_left_out: number;
         };
         AIBacktestTally: {
             close: number;
@@ -9357,7 +9784,7 @@ export interface components {
             /** @description Scored conversations with this tag; one with two tags counts in both. */
             replayed: number;
         };
-        /** @description Where the run's conversations are, the one source every sentence about it counts from (the report, the Results card, the email). A conversation replayed is drafted + failed: a draft was tried. */
+        /** @description Where the run's conversations are, the one source every sentence about it counts from (the report, the Results card, the email). A conversation replayed is drafted + failed (in a trial of procedures, + no_procedure). */
         AIBacktestCounts: {
             /** @description The conversations chosen to replay. */
             sampled: number;
@@ -9366,6 +9793,10 @@ export interface components {
             scored: number;
             /** @description Rows whose draft or grade failed (a refused or unreadable answer); each has its error_code. */
             failed: number;
+            /** @description A trial of procedures: conversations no procedure fitted, which are not drafted or graded (0 otherwise). */
+            no_procedure: number;
+            /** @description A trial of procedures: conversations AI could not choose a procedure for, counted in failed too (0 otherwise). */
+            pick_failed: number;
             /** @description Rows not replayed yet; they stay when a run stops. */
             pending: number;
             /** @description Rows an import undone took since. */
@@ -9458,10 +9889,33 @@ export interface components {
              */
             sample_of_run_id: string | null;
             /**
-             * @description auto_answer_gate: a check of the workspace for AI sending replies by itself; its auto-answer numbers are GET /api/v1/ai/backtests/{id}/auto-answer.
+             * @description auto_answer_gate: a check of the workspace for AI sending replies by itself; its auto-answer numbers are GET /api/v1/ai/backtests/{id}/auto-answer. procedures: a trial of procedures.
              * @enum {string}
              */
-            purpose: "backtest" | "auto_answer_gate";
+            purpose: "backtest" | "auto_answer_gate" | "procedures";
+            /** @description The procedures the run uses, at the version it uses: those a trial tries (purpose procedures), or those live when a backtest started. Empty when it uses none. */
+            procedures: {
+                /** Format: uuid */
+                id: string;
+                version: number;
+                name: string;
+            }[];
+            /** @description A trial: conversations left out of its sample because a procedure it tries was written from them (docs/user/ai-procedures.md), so its score is not measured on what it was taken from. 0 otherwise. */
+            procedure_sources_left_out: number;
+            /** @description Only in the report of one run; empty in the list and when the run uses no procedure. Per procedure: conversations it was chosen for (chosen of counts.sampled is its coverage), how they scored, how many needed a lookup (the trial looks nothing up) and how many it hands to a person. Each number lists its conversations with GET /api/v1/ai/backtests/{id}/rows?procedure=. */
+            by_procedure: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                version: number;
+                chosen: number;
+                scored: number;
+                close: number;
+                partly: number;
+                off: number;
+                needed_lookup: number;
+                handed_off: number;
+            }[];
             /** @description Every run of the comparison, in the order they run (a run alone lists itself). Only in the report of one run; empty in the list. Cost and time a draft count the draft call alone, never its grade. */
             group: {
                 /** Format: uuid */
@@ -9590,7 +10044,16 @@ export interface components {
                 name: string;
             }[];
             /** @enum {string} */
-            state: "queued" | "drafted" | "scored" | "failed";
+            state: "queued" | "drafted" | "scored" | "failed" | "no_procedure";
+            /** @description The procedure the row was written under, in a trial and in a backtest run while procedures were live; null when it followed none. */
+            procedure: null | {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                version: number;
+            };
+            /** @description The procedure said a person has to take this over. */
+            handed_off: boolean;
             /** @enum {string|null} */
             score: "close" | "partly" | "off" | null;
             /** @enum {string|null} */
@@ -9680,10 +10143,24 @@ export interface components {
             missing_info: string | null;
             /** @description The articles and solved conversations the draft used, named from the database. */
             sources: components["schemas"]["AISource"][];
-            /** @description An email address, a number, another customer's name, a word in an alphabet the conversation does not use, a masked detail ([email], [number], [company]) copied from a past conversation, or a link (with or without https://) that neither this conversation nor a knowledge base article the draft was given holds, in the draft but not in this conversation. Check before sending. */
+            /** @description The procedure this draft followed; null for a draft that followed none. */
+            procedure: null | components["schemas"]["AIDraftProcedure"];
+            /**
+             * @description How the choice of a procedure came out: picked; none (none fits, or a person chose to follow none; nothing was looked up); failed (AI could not choose: nothing was looked up, and it is never sent by itself). Null while nothing was chosen, when a person named a procedure, or when no procedure is live.
+             * @enum {string|null}
+             */
+            procedure_pick: "picked" | "none" | "failed" | null;
+            /**
+             * @description Who chose the procedure, or to follow none. Null while nothing was chosen or no procedure is live.
+             * @enum {string|null}
+             */
+            procedure_chosen_by: "ai" | "person" | null;
+            /** @description What AI read from the workspace's MCP servers while writing this draft: the lookups the last writing used, and the ones that failed, oldest first; empty when none. A draft with lookups is never sent by itself (`auto_send_excluded` looked_up). In a list, `result` is cut at 300 characters (`result_cut`); GET one draft for the whole stored result. The lines are written by the server, never by the model, and input and result are erased with the draft's text. */
+            lookups: components["schemas"]["AIDraftLookup"][];
+            /** @description An email address, a number, another customer's name, a word in an alphabet the conversation does not use, a masked detail ([email], [number], [company]) copied from a past conversation, or a link (with or without https://) that neither this conversation nor a knowledge base article the draft was given holds, in the draft but not in this conversation. unverified_customer: a lookup about the contact ran, but it is not proven that the contact wrote the latest message (the address that did is the value). Check before sending. */
             warnings: {
                 /** @enum {string} */
-                kind: "email" | "number" | "name" | "script" | "placeholder" | "link";
+                kind: "email" | "number" | "name" | "script" | "placeholder" | "link" | "unverified_customer";
                 value: string;
             }[];
             model: string | null;
@@ -9728,7 +10205,7 @@ export interface components {
              * @description Why AI would not have sent it: the first rule it failed. workspace_not_ready and article_not_ready are a candidate the gate kept back. Null when it would have sent it, and as auto_send_candidate is.
              * @enum {string|null}
              */
-            auto_send_excluded: "no_reply_needed" | "not_email" | "missing_info" | "warnings" | "no_article" | "not_public" | "not_open" | "sender_unverified" | "workspace_not_ready" | "article_not_ready" | null;
+            auto_send_excluded: "no_reply_needed" | "not_email" | "looked_up" | "procedure" | "procedure_pick_failed" | "missing_info" | "warnings" | "no_article" | "not_public" | "not_open" | "sender_unverified" | "workspace_not_ready" | "article_not_ready" | null;
             /** @description The gate as it stood when a candidate was written; it never changes afterwards. Null for a draft that was no candidate, and as auto_send_candidate is. */
             gate_snapshot: null | {
                 /** Format: date-time */
@@ -9747,12 +10224,403 @@ export interface components {
              */
             auto_send_stopped_at: string | null;
             /**
-             * @description Why AI did not send it: stopped (Stop), used_or_discarded (a person pressed Use draft or Discard), agent_replied (another reply went out), customer_wrote (the customer wrote again), switched_off (drafts left auto), gate_closed (an article it cites is no longer ready), workspace_not_ready (the workspace's check closed: drafts now use another model, or a newer replay had a wrong answer), not_open, sender_unaligned (the mail did not pass an aligned DMARC check), not_public (an article it cites is no longer one customers may read), trial_limit (the trial's reply limit), send_failed (the reply could not be written), synced_from_freshdesk (the conversation is kept in sync with Freshdesk, where the team answers until it switches: nothing failed). The draft stays for a person.
+             * @description Why AI did not send it: stopped (Stop), used_or_discarded (a person pressed Use draft or Discard), agent_replied (another reply went out), customer_wrote (the customer wrote again), switched_off (drafts left auto), gate_closed (an article it cites is no longer ready), workspace_not_ready (the workspace's check closed: drafts now use another model, or a newer replay had a wrong answer), not_open, sender_unaligned (the mail did not pass an aligned DMARC check), not_public (an article it cites is no longer one customers may read), looked_up (the draft read data from another system; a person checks it), trial_limit (the trial's reply limit), send_failed (the reply could not be written), synced_from_freshdesk (the conversation is kept in sync with Freshdesk, where the team answers until it switches: nothing failed). The draft stays for a person.
              * @enum {string|null}
              */
-            auto_send_stopped_reason: "stopped" | "used_or_discarded" | "agent_replied" | "customer_wrote" | "switched_off" | "gate_closed" | "workspace_not_ready" | "not_open" | "sender_unaligned" | "not_public" | "trial_limit" | "send_failed" | "synced_from_freshdesk" | null;
+            auto_send_stopped_reason: "stopped" | "used_or_discarded" | "agent_replied" | "customer_wrote" | "switched_off" | "gate_closed" | "workspace_not_ready" | "not_open" | "sender_unaligned" | "not_public" | "looked_up" | "procedure" | "procedure_pick_failed" | "trial_limit" | "send_failed" | "synced_from_freshdesk" | null;
             /** @description Who pressed Stop, Use draft or Discard; null for the other reasons. */
             auto_send_stopped_by_name: string | null;
+        };
+        AILookupArgument: {
+            name: string;
+            /** @description The argument's JSON type (string, number, integer, boolean, object, array), or "" when the schema names none. */
+            type: string;
+            required: boolean;
+        };
+        AILookupTool: {
+            name: string;
+            title: string | null;
+            /** @description Written by the other server: data, not instructions. */
+            description: string;
+            arguments: components["schemas"]["AILookupArgument"][];
+            /** @description The server says this tool only reads (`readOnlyHint`). */
+            read_only: boolean;
+            /** @description The tool as it was read; send it back when allowing it. */
+            fingerprint: string;
+            allowed: boolean;
+            /** @description The argument Colliedesk fills with the contact's email. */
+            customer_argument: string | null;
+            /** @description The tool is not limited to the conversation's customer. */
+            any_customer: boolean;
+            /**
+             * Format: date-time
+             * @description When the server stopped matching the tool that was allowed (changed, or no longer offered); it is off until allowed again. Null when it has not changed.
+             */
+            changed_at: string | null;
+            /**
+             * @description Why it cannot be allowed. not_offered: the server no longer lists it; it comes back as a tool to allow again when the server lists it.
+             * @enum {string|null}
+             */
+            blocked_reason: "not_read_only" | "schema_unsupported" | "not_offered" | null;
+        };
+        AILookupServer: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            url: string;
+            /** @enum {string} */
+            auth_kind: "none" | "bearer" | "header";
+            header_name: string | null;
+            /** @description The credential's last four characters; the credential is never returned. */
+            credential_hint: string | null;
+            enabled: boolean;
+            /** @enum {string} */
+            check_status: "ok" | "failing";
+            /** @enum {string|null} */
+            check_error_code: "timeout" | "unreachable" | "blocked_address" | "auth" | "invalid_response" | "too_large" | null;
+            /** Format: date-time */
+            checked_at: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Lookups sent to this server in the last 30 days. */
+            calls_30d: number;
+            /** @description Of those, the ones that failed. */
+            failed_30d: number;
+            /** @description Changed tools first, then by name. */
+            tools: components["schemas"]["AILookupTool"][];
+        };
+        AILookupServerList: {
+            servers: components["schemas"]["AILookupServer"][];
+            server_limit: number;
+            /** @description Allowed tools in the workspace at most. */
+            tool_limit: number;
+            allowed_tools: number;
+            can_store_credentials: boolean;
+        };
+        AILookupServerInput: {
+            label: string;
+            url: string;
+            /** @enum {string} */
+            auth_kind: "none" | "bearer" | "header";
+            /** @description For auth_kind header: the header that carries the credential (not Host, Cookie, Connection, Transfer-Encoding, Content-* or Mcp-*). */
+            header_name?: string;
+            /** @description For auth_kind bearer and header. Sealed and never returned. */
+            credential?: string;
+        };
+        AILookupServerChange: {
+            label?: string;
+            enabled?: boolean;
+            /** @description The whole list of allowed tools. */
+            tools?: {
+                name: string;
+                fingerprint: string;
+                customer_argument?: string | null;
+                any_customer?: boolean;
+            }[];
+            /** @description The changed tools (`changed_at` set) the person saw, each with the `fingerprint` it showed: their warning is cleared (`changed_at` null), and one the server no longer offers and is not allowed is removed. A fingerprint that no longer matches answers 409 `lookup_tool_changed` and nothing changes. Left out, no warning is cleared except on a tool `tools` allows. */
+            reviewed?: {
+                name: string;
+                fingerprint: string;
+            }[];
+        };
+        AIProcedureToolRef: {
+            /** Format: uuid */
+            server_id: string;
+            tool: string;
+        };
+        AIProcedureTool: {
+            /** Format: uuid */
+            server_id: string;
+            /** @description Empty once the server was removed. */
+            server_label: string;
+            tool: string;
+            title: string | null;
+            /** @description A draft under the procedure can call it now. */
+            available: boolean;
+            /**
+             * @description tool_off: an admin has not allowed it (or it changed, which turns it off); tool_gone: the server no longer offers it.
+             * @enum {string|null}
+             */
+            unavailable_reason: "server_removed" | "server_off" | "tool_off" | "tool_gone" | null;
+        };
+        AIProcedureInput: {
+            name: string;
+            /** @description The kind of request it is for; AI picks the procedure by the name and this. */
+            use_when: string;
+            /** @description What to check and do, in plain words. */
+            steps: string;
+            /** @description When a person has to take over; the draft then says so. */
+            hand_off_when?: string;
+            /** @description The read tools a draft under it may call; others are never offered to it. */
+            tools?: components["schemas"]["AIProcedureToolRef"][];
+        };
+        AIProcedureChange: {
+            version: number;
+            /**
+             * @description restore: an earlier version made newest again; undelete: taken out of the trash.
+             * @enum {string}
+             */
+            kind: "create" | "edit" | "delete" | "restore" | "undelete";
+            restored_from_version: number | null;
+            changed_by: null | components["schemas"]["SavedReplyPerson"];
+            /** @description The agent token that made the change; null when a person made it in the web app. */
+            token: null | {
+                /** Format: uuid */
+                id: string | null;
+                label: string;
+            };
+            /** Format: date-time */
+            created_at: string;
+        };
+        AIProcedureVersion: components["schemas"]["AIProcedureChange"] & {
+            name: string;
+            use_when: string;
+            steps: string;
+            hand_off_when: string;
+            /** @description The tools of the version, as they stand now. */
+            tools: components["schemas"]["AIProcedureTool"][];
+        };
+        /** @description The last 30 days, counted by when the draft was ready. Drafts written for someone to send; the built-in AI never sends one by itself under a procedure. */
+        AIProcedureNumbers: {
+            /** @description Drafts written under the procedure. */
+            drafts: number;
+            /** @description Sent nearly as written. */
+            sent: number;
+            /** @description Sent after editing, or a person discarded it or wrote their own reply. */
+            corrected: number;
+            /** @description Drafts that said the procedure hands the conversation to a person. */
+            handed_off: number;
+            /** @description Drafts that were sent and whose conversation is now resolved or closed. */
+            resolved: number;
+            /** @description What those drafts cost on the server's provider; null on a workspace's own key. */
+            cost_micro_usd: number | null;
+        };
+        /** @description A conversation a suggested procedure was written from. */
+        AIProcedureSource: {
+            /** Format: uuid */
+            conversation_id: string;
+            number: number;
+            /** @description The customer's words; null for a caller without conversations:read. */
+            subject: string | null;
+            /**
+             * Format: date-time
+             * @description When it was last asked or answered.
+             */
+            resolved_at: string;
+        };
+        AIProcedureSuggestionEstimate: {
+            /** @description What would be read: the newest solved conversations, at most 200. */
+            conversations: number;
+            /** @description Resolved or closed conversations with a reply from your team. */
+            available: number;
+            min_conversations: number;
+            /** @description false below min_conversations: nothing would be sent. */
+            enough: boolean;
+            /** @description The most procedures one run writes. */
+            max_suggestions: number;
+            /** @description One that groups the conversations and at most one per suggestion. */
+            calls: number;
+            /** @description About what it would cost for this history on the server's provider, in millionths of a US dollar: long conversations can cost more (each call is still held to the included AI left). null when a workspace's own provider bills it. */
+            estimate_micro_usd: number | null;
+            /** @enum {string} */
+            billed_to: "server" | "workspace";
+            /** @description Where the history would be sent. */
+            provider_label: string;
+            model: string;
+            /** @description What is left of this month's included AI; null when billed to the workspace or the plan has no limit. */
+            allowance_left_micro_usd: number | null;
+            /** @description The included AI left cannot pay for it: a start is refused (402). */
+            allowance_short: boolean;
+            /** @description About how long it takes. */
+            minutes: number;
+        };
+        AIProcedureSuggestionRun: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description too_few: fewer than 20 solved conversations; nothing was sent.
+             * @enum {string}
+             */
+            state: "queued" | "running" | "finished" | "failed" | "cancelled" | "too_few";
+            /**
+             * @description import: it started by itself after an import, on the server's provider only.
+             * @enum {string}
+             */
+            trigger: "import" | "manual";
+            /** @description What it reads (at most 200); in a too_few run, what there is. */
+            conversations: number;
+            /** @description 0 while they are being grouped, then conversations. */
+            conversations_read: number;
+            /** @description Kinds of request found (at most 8); 0 until they are read. */
+            kinds: number;
+            /** @description Procedures it added, so far. */
+            written: number;
+            /** @description Why it failed: ai_allowance_reached, ai_failed, ai_feature_off, procedure_limit, internal or a provider's code. */
+            error_code: string | null;
+            estimate_micro_usd: number | null;
+            /** @description What it cost on the server's provider so far; null on a workspace's own key. */
+            cost_micro_usd: number | null;
+            /** @description About how long is left; null once ended. */
+            minutes_left: number | null;
+            requested_by: null | components["schemas"]["SavedReplyPerson"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
+        AIProcedure: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description history: AI suggested it from past conversations.
+             * @enum {string}
+             */
+            origin: "person" | "history";
+            /** @description A suggestion never made live yet: live true needs confirm_live true. */
+            needs_confirmation: boolean;
+            /** @description Addresses, links and numbers a suggestion repeats from past conversations, while its text still holds them: check each before it goes live. */
+            warnings: {
+                /** @enum {string} */
+                kind: "email" | "number" | "name" | "link" | "placeholder" | "script";
+                value: string;
+            }[];
+            /** @description The conversations a suggestion was written from, newest first; empty for one a person wrote. */
+            source_conversations: components["schemas"]["AIProcedureSource"][];
+            name: string;
+            use_when: string;
+            steps: string;
+            hand_off_when: string;
+            tools: components["schemas"]["AIProcedureTool"][];
+            /** @description The newest version of the text. */
+            version: number;
+            /** @description The version AI follows; null while it is not live. Differs from version after an edit that was not made live. */
+            live_version: number | null;
+            numbers_30d: components["schemas"]["AIProcedureNumbers"];
+            /** @description The latest finished replay of past conversations that tried it (docs/user/ai-backtest.md); null before one. */
+            last_replay: null | {
+                /** Format: uuid */
+                run_id: string;
+                version: number;
+                /** Format: date-time */
+                at: string;
+                /** @description Conversations of that replay AI chose this procedure for. */
+                used_for: number;
+                /** @description Those of them that were written and scored; the same two numbers are chosen and scored in the run's by_procedure. */
+                scored: number;
+            };
+            last_change: null | components["schemas"]["AIProcedureChange"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            deleted_at: string | null;
+            /**
+             * Format: date-time
+             * @description When a procedure in the trash is deleted for good.
+             */
+            purges_at: string | null;
+        };
+        AIProcedureList: {
+            items: components["schemas"]["AIProcedure"][];
+            limit: number;
+            live_limit: number;
+            /** @description The newest run of suggestions from history; null before one. */
+            suggestion: null | components["schemas"]["AIProcedureSuggestionRun"];
+        };
+        AIProcedureDraft: {
+            /** Format: uuid */
+            draft_id: string;
+            /** Format: uuid */
+            conversation_id: string;
+            number: number | null;
+            subject: string;
+            version: number;
+            /**
+             * @description waiting: nobody decided on it yet; unused: discarded by resolving, replaced or expired, which says nothing about it.
+             * @enum {string}
+             */
+            result: "sent" | "corrected" | "waiting" | "unused";
+            handed_off: boolean;
+            resolved: boolean;
+            /** Format: date-time */
+            ready_at: string;
+        };
+        AIProcedureDraftPage: {
+            items: components["schemas"]["AIProcedureDraft"][];
+            /** Format: uuid */
+            next_before: string | null;
+        };
+        AIDraftProcedure: {
+            /**
+             * Format: uuid
+             * @description Null once the procedure was deleted for good.
+             */
+            id: string | null;
+            /** @description Its name when the draft was written. */
+            name: string;
+            version: number;
+            /** @enum {string} */
+            chosen_by: "ai" | "person";
+            /** @description The procedure says a person has to take this over. */
+            handed_off: boolean;
+            /** @description Why, in the model's words; erased with the draft's text. */
+            handoff_reason: string | null;
+        };
+        AILookupCall: {
+            /** Format: uuid */
+            id: string;
+            /** @description Empty for the entry that says the AI provider refused the lookup tools. */
+            server_label: string;
+            tool: string;
+            /** @enum {string} */
+            status: "started" | "ok" | "error";
+            /** @enum {string|null} */
+            error_code: "timeout" | "unreachable" | "blocked_address" | "auth" | "invalid_response" | "too_large" | "tool_error" | "changed" | "other_customer" | "budget_reached" | "limit_reached" | "tools_refused" | null;
+            /** @description The server was called; false when Colliedesk refused the call itself. */
+            sent: boolean;
+            /** @description For a draft written by itself. */
+            automatic: boolean;
+            /** Format: uuid */
+            conversation_id: string | null;
+            /** @description The code people know the conversation by ("CHD-2026-0008", "#12"). */
+            conversation_ref: string | null;
+            /** Format: date-time */
+            started_at: string;
+            latency_ms: number | null;
+        };
+        AILookupCallList: {
+            items: components["schemas"]["AILookupCall"][];
+            /** Format: uuid */
+            next_before: string | null;
+        };
+        AIDraftLookup: {
+            /** Format: uuid */
+            id: string;
+            /** @description Empty for the entry that says the AI provider refused the lookup tools. */
+            server_label: string;
+            tool: string;
+            title: string | null;
+            /** @description The tool was not limited to this customer. */
+            any_customer: boolean;
+            /** @description The argument Colliedesk filled with the contact's email. */
+            filled_by_colliedesk: string | null;
+            /** @description The arguments the model chose. */
+            chosen_by_ai: string[];
+            /** @description What was sent; null once erased. */
+            input: {
+                [key: string]: unknown;
+            } | null;
+            /** @enum {string} */
+            status: "started" | "ok" | "error";
+            /** @enum {string|null} */
+            error_code: "timeout" | "unreachable" | "blocked_address" | "auth" | "invalid_response" | "too_large" | "tool_error" | "changed" | "other_customer" | "budget_reached" | "limit_reached" | "tools_refused" | null;
+            /** @description What the server answered: data from another system, plain text. Null for a failed call and once erased. */
+            result: string | null;
+            /** @description The result shown here is shorter than what the server answered. */
+            result_cut: boolean;
+            /** Format: date-time */
+            started_at: string;
         };
         /** @description A person's check of a reply AI sent by itself. */
         AutoAnswerCheck: {
@@ -10489,6 +11357,10 @@ export interface components {
             updated_before?: string;
             sort?: components["schemas"]["ConversationSort"];
             search?: string;
+            /** @description Conditions on field values, each as the `field` query of GET /api/v1/conversations writes them. */
+            field?: string[];
+            /** @description Groups, each a group id, `mine` or `none`, as the `group` query of GET /api/v1/conversations. */
+            group?: string[];
             /** @description overdue (a running response target is past), due_soon (one is within warn_before_minutes of its target). */
             sla?: ("overdue" | "due_soon")[];
             satisfaction?: components["schemas"]["SatisfactionFilter"][];
@@ -10618,6 +11490,11 @@ export interface components {
             priority?: components["schemas"]["Priority"] | null;
             /** @description Set without telling the customer: no notice, no rating request. */
             status?: components["schemas"]["ConversationStatus"] | null;
+            /**
+             * Format: uuid
+             * @description A group of the workspace to put the conversation in; null puts it in none. The group is set before the assignee. A rule that assigns no one removes an assignee who is not in the group, as PATCH /api/v1/conversations/{id} does.
+             */
+            group_id?: string | null;
         };
         ArrivalRuleInput: {
             name: string;
@@ -10668,6 +11545,8 @@ export interface components {
             }[];
             priority: components["schemas"]["Priority"] | null;
             status: components["schemas"]["ConversationStatus"] | null;
+            /** @description The group it puts the conversation in; null when it does not. */
+            group?: null | components["schemas"]["ConversationGroup"];
         };
         ArrivalRule: {
             /** Format: uuid */
@@ -10695,8 +11574,8 @@ export interface components {
             last_error: string | null;
             /** Format: date-time */
             last_error_at: string | null;
-            /** @description agent_inactive: the person it assigns is deactivated, so it skips assigning. no_actions: its tags were deleted and it does nothing left; give it an action or delete it. */
-            warnings: ("agent_inactive" | "no_actions")[];
+            /** @description agent_inactive: the person it assigns is deactivated, so it skips assigning. group_archived: the group it puts conversations in is archived, so it skips that. no_actions: its tags were deleted and it does nothing left; give it an action or delete it. */
+            warnings: ("agent_inactive" | "group_archived" | "no_actions")[];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -10735,7 +11614,13 @@ export interface components {
             outcome: "applied" | "failed";
             applied: {
                 /** @enum {string} */
-                action: "assign" | "add_tags" | "priority" | "status";
+                action: "assign" | "add_tags" | "priority" | "status" | "group" | "unassign";
+                /** @description With group. */
+                group?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
                 /** @description With assign. */
                 agent?: {
                     /** Format: uuid */
@@ -10753,12 +11638,17 @@ export interface components {
             }[];
             skipped: {
                 /** @enum {string} */
-                action: "assign";
+                action: "assign" | "group";
                 /**
-                 * @description agent_inactive: the person is deactivated.
+                 * @description agent_inactive: the person is deactivated. group_archived: the group is archived.
                  * @enum {string}
                  */
-                reason: "agent_inactive";
+                reason: "agent_inactive" | "group_archived";
+                group?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
                 agent?: {
                     /** Format: uuid */
                     id: string;
@@ -11262,6 +12152,53 @@ export interface components {
             /** @description The client ID metadata document is on a known AI vendor's host (claude.ai, anthropic.com, chatgpt.com, openai.com, cursor.com, or a subdomain), so the name is theirs. False for a registration and any other host: the app named itself. */
             verified: boolean;
         };
+        /**
+         * @description `email`: the server emails each person their link. `link`: nothing is sent; the answer holds the link to send yourself, shown once.
+         * @enum {string}
+         */
+        InviteDelivery: "email" | "link";
+        /** @description Agent seats not taken by a member or a pending invite; null when the plan has no limit (every self-hosted server). */
+        SeatsLeft: number | null;
+        InviteBatch: {
+            delivery: components["schemas"]["InviteDelivery"];
+            items: components["schemas"]["InviteBatchItem"][];
+            seats_left: components["schemas"]["SeatsLeft"];
+        };
+        InviteBatchItem: {
+            /** @description The address as it was sent. */
+            input: string;
+            /** @description The address read from it, lower case; null when it is not one. */
+            email: string | null;
+            /**
+             * @description `invited`; `already_invited` (a working invite exists; nothing was sent); `already_member`; `deactivated` (reactivate them instead); `invalid_email` (also a domain without a dot, such as `name@host`); `no_seat` (the plan's agents are all used); `email_limit` (this address cannot be emailed right now: make a link and send it yourself).
+             * @enum {string}
+             */
+            outcome: "invited" | "already_invited" | "already_member" | "deactivated" | "invalid_email" | "no_seat" | "email_limit";
+            /** @description What happened and what to do next, in words. */
+            message: string;
+            /** @description The invite made, or the working one for `already_invited`; null otherwise. */
+            invite: components["schemas"]["Invite"] | null;
+            /**
+             * Format: uri
+             * @description The one-time link, only for `delivery` `link` and only in the first answer.
+             */
+            url: string | null;
+            /** @description For `already_member`, who they are; null otherwise. A sign-in link for them is `POST /api/v1/auth/invites` with their email and these role_ids (it needs `team:manage_roles` and every permission they hold), and works 15 minutes. */
+            member: {
+                /** Format: uuid */
+                id: string;
+                /** @description The roles they hold; null without `team:read`. */
+                role_ids: string[] | null;
+            } | null;
+        };
+        InviteResent: {
+            invite: components["schemas"]["Invite"];
+            /**
+             * Format: uri
+             * @description The new one-time link, only for `delivery` `link` and only in the first answer.
+             */
+            url: string | null;
+        };
         Invite: {
             /** Format: uuid */
             id: string;
@@ -11269,7 +12206,10 @@ export interface components {
             email: string;
             /** @description The roles the invited person gets on joining, added to any they already hold. */
             roles: components["schemas"]["RoleRef"][];
-            /** Format: email */
+            /**
+             * Format: email
+             * @description The person responsible for the invite: who made it, or who last sent it again.
+             */
             created_by_email: string;
             /** Format: date-time */
             created_at: string;
@@ -11279,16 +12219,36 @@ export interface components {
             used_at: string | null;
             /** Format: date-time */
             revoked_at: string | null;
+            /**
+             * @description In this order: `joined`; `revoked`; `expired`; `opened` (a person opened the invite page, and no email was asked for since); then the latest email of the invite: `sending` (waiting or being retried), `sent` (the mail relay took it; delivery is not known) or `not_sent` (`send_error` says why); `link_made` when no email was asked for.
+             * @enum {string}
+             */
+            state: "sending" | "sent" | "not_sent" | "link_made" | "opened" | "joined" | "expired" | "revoked";
+            /**
+             * Format: date-time
+             * @description When the mail relay last took an email of the invite.
+             */
+            sent_at: string | null;
+            /**
+             * Format: date-time
+             * @description When a person first opened the invite page.
+             */
+            opened_at: string | null;
+            /**
+             * @description Why the latest email did not go: `refused` (the relay refused the address or the message for good), `gave_up` (it kept failing for 24 hours) or `inviter_changed` (the person responsible for the invite could no longer give its roles; send it again yourself).
+             * @enum {string|null}
+             */
+            send_error: "refused" | "gave_up" | "inviter_changed" | null;
         };
         InvitePreview: {
             /**
-             * @description `pending` still signs in; `used` already signed someone in (sign in instead); `revoked` was cancelled by the workspace; `expired` passed `expires_at` unused. A used link stays `used`, and a revoked one `revoked`, after it expires.
+             * @description `pending` still signs in; `used` already signed someone in (sign in instead); `revoked` was cancelled by the workspace, or the person responsible for it can no longer give its roles; `expired` passed `expires_at` unused. A used link stays `used`, and a revoked one `revoked`, after it expires.
              * @enum {string}
              */
             state: "pending" | "expired" | "revoked" | "used";
             workspace_name: string;
-            /** @description The inviter's display name, or their email when they have none. */
-            invited_by: string;
+            /** @description The inviter's display name, or their email when they have none. Null when they are deactivated or can no longer give the invite's roles: an admin has to invite again. */
+            invited_by: string | null;
             /**
              * Format: email
              * @description The address the invite was made for; the person signs in with it next time.
@@ -13606,6 +14566,8 @@ export interface components {
             priority: components["schemas"]["Priority"];
             /** Format: uuid */
             assignee_id: string | null;
+            /** @description The group it is in; null when it is in none. */
+            group?: null | components["schemas"]["ConversationGroup"];
             tags: components["schemas"]["Tag"][];
             channel: components["schemas"]["ConversationChannel"];
             /** @description The channel the conversation came through and the one its replies leave through; null for one that came through none (started by a team member, imported, a problem report) and has no channel to reply through. */
@@ -13668,6 +14630,21 @@ export interface components {
             first_response_due_at: string | null;
             cc: string[];
             forwarded_to: string[];
+            /** @description The group the ticket was in at the source; missing when it was in none or the import predates groups. */
+            group?: {
+                /** @description The source's id of the group */
+                id: string;
+                /** @description The source's name of the group; empty when the source no longer has it. */
+                name: string;
+            };
+            /** @description The values of the source's ticket fields that no Colliedesk field holds (a type that cannot be mapped, or a value that does not fit it), as the source gave them. Missing when there are none, and from the rows of the conversation list: read the conversation to get them. */
+            custom_fields?: {
+                /** @description The source's name of the field */
+                name: string;
+                label: string;
+                /** @description The value as the source gave it: text, a number, true or false, or a list */
+                value: unknown;
+            }[];
             /** @description The addresses the conversation was sent to at the source, most trusted first; its replies leave from the email channel of the first one the workspace has, else the default. */
             mailboxes?: string[];
             /** @description What the source helpdesk reported about the ticket (Freshdesk `include=stats`), read once: a later import keeps the first values it read and only fills a ticket that has none. Missing on imports that predate it, on archived Freshdesk tickets and on other sources. The results page reads `resolved_at` for the imported baseline (docs/user/results.md). */
@@ -13685,12 +14662,279 @@ export interface components {
                 closed_at: string | null;
             };
         };
+        ConversationGroup: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            archived: boolean;
+        };
+        GroupMember: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            email: string;
+            /** @description false: deactivated. They keep their place in the group and are not offered conversations. */
+            active: boolean;
+        };
+        /** @description Someone an import found in the group who has no account here yet. They join it as soon as they do. */
+        GroupWaiting: {
+            /** @description Their id in the source */
+            external_id: string;
+            name: string;
+            email: string;
+            /** @description An invite to their address is pending. */
+            invited: boolean;
+            /** @description The source had them as inactive at the last import: they may have left, so invite them only on purpose. */
+            inactive_at_source: boolean;
+        };
+        Group: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string;
+            /** @description The caller is in it. */
+            mine: boolean;
+            /** Format: date-time */
+            archived_at: string | null;
+            /** @description The people in it, deactivated ones included. */
+            member_count: number;
+            /** @description null without `team:read`. */
+            members: components["schemas"]["GroupMember"][] | null;
+            /** @description null without `team:read`. */
+            waiting: components["schemas"]["GroupWaiting"][] | null;
+            /** @description With counts=true: open and pending conversations in it. */
+            open_conversations: number | null;
+            /** @description With counts=true: every conversation in it. */
+            conversations: number | null;
+            /**
+             * @description The import that created it
+             * @enum {string|null}
+             */
+            imported_from: "freshdesk" | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        GroupList: {
+            items: components["schemas"]["Group"][];
+            /** @description The most groups a workspace keeps in use */
+            limit: number;
+        };
+        GroupInput: {
+            name: string;
+            description?: string;
+            agent_ids?: string[];
+        };
+        GroupChange: {
+            /**
+             * Format: date-time
+             * @description Required with name, description or archived.
+             */
+            updated_at?: string;
+            name?: string;
+            description?: string;
+            archived?: boolean;
+            add_agent_ids?: string[];
+            remove_agent_ids?: string[];
+            /** @description external_id of people waiting to join */
+            dismiss_waiting?: string[];
+        };
+        ImportTicketGroupsReport: {
+            groups: {
+                /** @description Freshdesk's id of the group */
+                external_id: string;
+                name: string;
+                /**
+                 * Format: uuid
+                 * @description null in a dry run and for a group that could not be made
+                 */
+                group_id: string | null;
+                /** @description This import created the group */
+                created: boolean;
+                /** @description Tickets in the group at Freshdesk */
+                tickets_source: number;
+                tickets_imported: number;
+                /** @description Tickets whose group a person, an agent or a rule changed here; runs leave them. */
+                kept_changed_here: number;
+                /** @description Agents in the group at Freshdesk */
+                members_source: number;
+                members_in: number;
+                /** @description Without an account here yet */
+                members_waiting: number;
+                /** @description Removed or dismissed in Colliedesk; runs do not add them back */
+                members_removed_here: number;
+                /** @description What differs from Freshdesk, or empty */
+                note: string;
+            }[];
+            missing_at_source: {
+                external_id: string;
+                tickets: number;
+            }[];
+        };
+        /** @enum {string} */
+        ConversationFieldType: "text" | "number" | "dropdown" | "date";
+        ConversationFieldOption: {
+            /** Format: uuid */
+            id: string;
+            label: string;
+            archived: boolean;
+        };
+        ConversationField: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            type: components["schemas"]["ConversationFieldType"];
+            required_on_close: boolean;
+            /** @description Its place among the fields, the first is 0. */
+            position: number;
+            /** Format: date-time */
+            archived_at: string | null;
+            /** @description The options of a dropdown in order, archived ones included; empty for other types. */
+            options: components["schemas"]["ConversationFieldOption"][];
+            /** @description With counts=true: the conversations holding a value of it. */
+            conversations: number | null;
+            /**
+             * @description The import that created it
+             * @enum {string|null}
+             */
+            imported_from: "freshdesk" | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ConversationFieldList: {
+            items: components["schemas"]["ConversationField"][];
+            /** @description The most fields a workspace keeps in use */
+            limit: number;
+        };
+        ConversationFieldInput: {
+            name: string;
+            type: components["schemas"]["ConversationFieldType"];
+            required_on_close?: boolean;
+            /** @description Only for a dropdown */
+            options?: string[];
+        };
+        ConversationFieldChange: {
+            /** Format: date-time */
+            updated_at: string;
+            name?: string;
+            required_on_close?: boolean;
+            /** @description Move it to this place among the fields; the others shift. */
+            position?: number;
+            archived?: boolean;
+            options?: {
+                /** Format: uuid */
+                id?: string;
+                label: string;
+                archived?: boolean;
+            }[];
+        };
+        ConversationFieldName: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            type: components["schemas"]["ConversationFieldType"];
+        };
+        ConversationFieldValue: {
+            field: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                type: components["schemas"]["ConversationFieldType"];
+                required_on_close: boolean;
+                /** @description An archived field: its value can only be cleared. */
+                archived: boolean;
+            };
+            /** @description The text, the number in decimal digits, the date as YYYY-MM-DD, or the label of the option. */
+            value: string | null;
+            /**
+             * Format: uuid
+             * @description The option of a dropdown value
+             */
+            option_id: string | null;
+            /**
+             * @description Who wrote it last
+             * @enum {string|null}
+             */
+            source: "person" | "token" | "import" | null;
+            /** Format: date-time */
+            updated_at: string | null;
+            updated_by_name: string | null;
+        };
+        ConversationFieldValues: {
+            items: components["schemas"]["ConversationFieldValue"][];
+            missing_to_close: components["schemas"]["ConversationFieldName"][];
+        };
+        ConversationFieldSet: {
+            /**
+             * Format: uuid
+             * @description The field
+             */
+            id: string;
+            /** @description Text (at most 10,000 characters), a decimal number, YYYY-MM-DD, or the label or id of a dropdown option; null clears it. */
+            value: string | null;
+        };
+        RequiredFieldsMissing: {
+            /** Format: uuid */
+            conversation_id: string;
+            /** @description The conversation's code, "#12". */
+            ref: string;
+            fields: components["schemas"]["ConversationFieldName"][];
+        };
+        ImportTicketFieldPreview: {
+            label: string;
+            /** @description For a level of a dependent field, the first level's label (each level is its own field); empty otherwise. */
+            group: string;
+            /** @description Freshdesk's type, for example custom_dropdown */
+            type: string;
+            /**
+             * @description null when it cannot be mapped
+             * @enum {string|null}
+             */
+            becomes: "text" | "number" | "dropdown" | "date" | null;
+            required_on_close: boolean;
+        };
+        ImportTicketFieldsReport: {
+            fields: {
+                /** @description Freshdesk's name of the field */
+                name: string;
+                label: string;
+                /** @description For a level of a dependent field, the first level's label; empty otherwise. */
+                group: string;
+                /** @description Freshdesk's type */
+                type: string;
+                /** Format: uuid */
+                field_id: string | null;
+                becomes: components["schemas"]["ConversationFieldType"];
+                /** @description This import created the field */
+                created: boolean;
+                required_on_close: boolean;
+                /** @description Tickets with a value at Freshdesk */
+                source: number;
+                imported: number;
+                kept_changed_here: number;
+                /** @description What differs from Freshdesk, or empty */
+                note: string;
+            }[];
+            not_mapped: {
+                name: string;
+                label: string;
+                type: string;
+                /** @description Tickets whose value is only on the conversation */
+                tickets: number;
+                /** @description Why no field holds it, in a few words ("not a number", "longer than a field holds"); empty when not known. */
+                reason: string;
+            }[];
+        };
         BulkConversationUpdate: {
             ids: string[];
             changes: {
                 status?: components["schemas"]["SettableConversationStatus"];
                 /** Format: uuid */
                 assignee_id?: string | null;
+                /**
+                 * Format: uuid
+                 * @description As on PATCH /api/v1/conversations/{id}: puts them all in that group, or null takes them out. An open or pending one whose assignee is not in the group loses the assignee unless `assignee_id` is sent here too; `unassigned` in the answer counts them.
+                 */
+                group_id?: string | null;
                 add_tag_ids?: string[];
                 remove_tag_ids?: string[];
                 /** @description false sets the status without telling the customers (the channels' status notices) and without asking them for a rating; a caller without messages:send is refused when one would be told or asked. true by default. */
@@ -13701,6 +14945,8 @@ export interface components {
             updated: number;
             /** @description How many customers its status change tells in their chats, a few seconds after it commits, or asks for a rating by email an hour later; 0 for a quiet change or no status. */
             told?: number;
+            /** @description How many lost their assignee because the change moved them to a group that person is not in. */
+            unassigned?: number;
         };
         ConversationPage: {
             items: components["schemas"]["Conversation"][];
@@ -15388,6 +16634,8 @@ export interface components {
                 field_errors?: {
                     [key: string]: components["schemas"]["OperatorCodedMessage"];
                 };
+                /** @description Only on required_fields_missing: each conversation that cannot be resolved or closed yet, with its empty required fields. */
+                missing?: components["schemas"]["RequiredFieldsMissing"][];
                 /** @description Only on trial_outbound_limit: seconds until a reply can be sent. */
                 retry_after_seconds?: number;
                 /** @description Only on permission_missing, role_exceeds_yours and member_outranks_you: what the caller lacks. For an agent token that is stopped (it follows a role its person no longer holds all of), the permissions of that role the person lacks. */
@@ -15419,8 +16667,10 @@ export interface components {
                 };
                 /** @description Only on role_changed: who changed the role last. */
                 updated_by?: string | null;
-                /** @description Only on ai_check_failed: why the provider check failed (auth, permission, model_not_found, blocked_address, quota_exhausted, timeout, unavailable…). */
+                /** @description Only on ai_check_failed (auth, permission, model_not_found, blocked_address, quota_exhausted, timeout, unavailable…) and lookup_check_failed (timeout, unreachable, blocked_address, auth, invalid_response, too_large): why the check failed. */
                 check_error_code?: string;
+                /** @description Only on lookup_tool_changed and on a refused tool of PATCH …/ai/lookup-servers/{id}: the tool it is about. */
+                tool?: string;
                 /** @description Only on upload_offset_mismatch: where the upload stands; send the part that starts there. */
                 offset?: number;
                 /** @description Only on channel_has_held: how many messages the channel holds; open or discard them before removing it. */
@@ -15977,6 +17227,15 @@ export interface components {
         };
         /** @description The feature cannot run at that level there: ai_level_not_allowed (drafts reach auto only on an email channel or the workspace; intake reaches auto only on a channel's scope), or intake_not_supported (the scope has no intake; available_slots lists what it has). */
         AILevelNotAllowed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The lookup server could not be read; nothing was saved or changed. `check_error_code` says why. Also `idempotency_key_reused`. */
+        AILookupCheckFailed: {
             headers: {
                 [name: string]: unknown;
             };
@@ -17500,6 +18759,41 @@ export interface operations {
             };
         };
     };
+    markInviteOpened: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Recorded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description Error code `rate_limited`. This client address tried 30 tokens that no link has in the last minute (redeem, invite preview and this call count together); `Retry-After` says when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     logout: {
         parameters: {
             query?: never;
@@ -17732,6 +19026,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["Invite"][];
+                        /** @description This server can email invite links (a mail relay and a sender domain are set up). Without it, each link is copied and sent by hand. */
+                        can_email: boolean;
+                        seats_left: components["schemas"]["SeatsLeft"];
                     };
                 };
             };
@@ -17799,6 +19096,61 @@ export interface operations {
             422: components["responses"]["IdempotencyKeyReused"];
         };
     };
+    createInvites: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    emails: string[];
+                    role_ids?: components["schemas"]["RoleIDs"];
+                    roles?: components["schemas"]["RoleNames"];
+                    delivery?: components["schemas"]["InviteDelivery"];
+                };
+            };
+        };
+        responses: {
+            /** @description The answer an earlier request with the same Idempotency-Key got, without the links (shown once); nothing new was created or sent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteBatch"];
+                };
+            };
+            /** @description What happened to each address */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteBatch"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PlanLimitReached"];
+            403: components["responses"]["Forbidden"];
+            /** @description Error code `email_not_available`. `delivery` is `email` and this server cannot send mail; nothing was created. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
     revokeInvite: {
         parameters: {
             query?: never;
@@ -17820,6 +19172,79 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description Error code `invite_joined`: the person joined with it. Deactivate them to end their access. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    resendInvite: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    delivery?: components["schemas"]["InviteDelivery"];
+                };
+            };
+        };
+        responses: {
+            /** @description The answer an earlier request with the same Idempotency-Key got, without the link (shown once); nothing new was sent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteResent"];
+                };
+            };
+            /** @description The invite, with its new link when `delivery` is `link` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteResent"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            402: components["responses"]["PlanLimitReached"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Error codes `invite_joined` (the person joined), `invite_revoked` (make a new invite), `email_not_available` (this server cannot send mail, or the invite's address cannot be emailed; send `delivery` `link`), `agent_deactivated` or `already_a_member`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+            /** @description Error code `resend_too_soon` (less than 60 seconds since the last email of this invite) or `email_limit` (the daily cap of invite emails); `Retry-After` says when to try again. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     redeemOperatorLink: {
@@ -18930,6 +20355,10 @@ export interface operations {
                 channel?: string;
                 /** @description One channel or several by id, comma-separated (`GET /api/v1/channels`, `include_removed=true` for removed ones): a conversation that came through one of them or whose replies leave from one of them. An id of another workspace matches nothing. */
                 channel_id?: string;
+                /** @description Conversations by the values of their fields (`GET /api/v1/conversation-fields`): up to 20 conditions, comma-separated. `<field id>.<option id>`: that option of a dropdown. `<field id>.none` / `<field id>.any`: empty / holds a value. `<field id>.is.<text>`: the value is exactly this text, ignoring case and surrounding spaces (percent-encode commas, `%` and dots of the text). `<field id>.min.<value>` / `<field id>.max.<value>`: a number or a date (YYYY-MM-DD) at least / at most this, included; refused on text and dropdown fields. Conditions on one field match any of them (a `min` and a `max` together make a range); conditions on different fields all apply. An unknown field or option is 400, one of another workspace included; an archived field or option still filters. */
+                field?: string;
+                /** @description Conversations by the group they are in (`GET /api/v1/groups`), comma-separated: a group id, `mine` (any group the caller is in) or `none` (no group). Several match any of them. An id this workspace has no group for is 400; an archived group still filters. */
+                group?: string;
                 created_after?: string;
                 created_before?: string;
                 updated_after?: string;
@@ -19122,7 +20551,14 @@ export interface operations {
                     priority?: components["schemas"]["Priority"];
                     /** Format: uuid */
                     assignee_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Puts the conversation in a group, or null takes it out. On an open or pending conversation whose assignee is not in the new group the assignee is removed too, unless this call names `assignee_id` (then that one is kept) or the new group has no one in it. A resolved or closed conversation keeps the person who handled it. An archived group, or one of another workspace, is 400.
+                     */
+                    group_id?: string | null;
                     tag_ids?: string[];
+                    /** @description Field values to set, written before the status in the same transaction, so one call can fill the required fields and resolve. A field left out keeps its value. */
+                    fields?: components["schemas"]["ConversationFieldSet"][];
                     /** @description false sets the status without telling the customer (the channel's status notice) and, for resolved or closed, without asking them for a rating. true by default. */
                     notify?: boolean;
                 };
@@ -19130,6 +20566,272 @@ export interface operations {
         };
         responses: {
             200: components["responses"]["Conversation"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listConversationFields: {
+        parameters: {
+            query?: {
+                archived?: boolean;
+                counts?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The fields */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationFieldList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createConversationField: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationFieldInput"];
+            };
+        };
+        responses: {
+            /** @description The field an earlier request with the same Idempotency-Key created; nothing new was stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationField"];
+                };
+            };
+            /** @description The field */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationField"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    deleteConversationField: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateConversationField: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationFieldChange"];
+            };
+        };
+        responses: {
+            /** @description The field */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationField"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listConversationFieldValues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The field values */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationFieldValues"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listGroups: {
+        parameters: {
+            query?: {
+                archived?: boolean;
+                counts?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The groups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createGroup: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupInput"];
+            };
+        };
+        responses: {
+            /** @description The group an earlier request with the same Idempotency-Key created; nothing new was stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            /** @description The group */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    deleteGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupChange"];
+            };
+        };
+        responses: {
+            /** @description The group */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -23727,6 +25429,13 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        ticket_fields?: components["schemas"]["ImportTicketFieldsReport"];
+                        ticket_groups?: components["schemas"]["ImportTicketGroupsReport"];
+                        /** @description An undo: names of groups the import made that stay, because a conversation, rule or saved view uses them or the team changed them or added people; the first 20. */
+                        kept_groups?: string[];
+                        /** @description An undo: how many groups stay. */
+                        kept_groups_total?: number;
+                    } & {
                         [key: string]: unknown;
                     };
                     "text/markdown": string;
@@ -24067,6 +25776,637 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["AIChecksRateLimited"];
+        };
+    };
+    listAILookupServers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The lookup servers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServerList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    addAILookupServer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AILookupServerInput"];
+            };
+        };
+        responses: {
+            /** @description The server an earlier request with the same Idempotency-Key added; nothing new was stored or checked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServer"];
+                };
+            };
+            /** @description The server, checked, with its tools */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["AILookupCheckFailed"];
+            429: components["responses"]["AIChecksRateLimited"];
+        };
+    };
+    removeAILookupServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateAILookupServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AILookupServerChange"];
+            };
+        };
+        responses: {
+            /** @description The server */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    setAILookupServerCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    credential: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The server with its new credential's last four characters */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServer"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["AILookupCheckFailed"];
+            429: components["responses"]["AIChecksRateLimited"];
+        };
+    };
+    checkAILookupServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The server with the check's result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupServer"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["AIChecksRateLimited"];
+        };
+    };
+    listAILookupCalls: {
+        parameters: {
+            query?: {
+                /** @description The next_before of the page read before. */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of lookups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AILookupCallList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listAIProcedures: {
+        parameters: {
+            query?: {
+                trash?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The procedures */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createAIProcedure: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIProcedureInput"];
+            };
+        };
+        responses: {
+            /** @description The procedure an earlier request with the same Idempotency-Key created; nothing new was stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedure"];
+                };
+            };
+            /** @description The procedure, version 1, not live */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedure"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    estimateAIProcedureSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The estimate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureSuggestionEstimate"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    startAIProcedureSuggestions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Required true: the person confirmed the estimate. */
+                    confirm: boolean;
+                    /** @description The estimate as read; null when it had no price. */
+                    estimate_micro_usd: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The run an earlier request with the same Idempotency-Key started; nothing new was started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureSuggestionRun"];
+                };
+            };
+            /** @description The run, started (or ended at once as too_few) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureSuggestionRun"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description This month's included AI cannot pay for it (`ai_allowance_reached`) */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description A run is live (`already_running`), there is no room for a procedure (`procedure_limit`), reply drafts have no model (`ai_feature_off`), or the estimate changed (`estimate_changed`, with `estimate`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"] & {
+                        estimate?: components["schemas"]["AIProcedureSuggestionEstimate"];
+                    };
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    stopAIProcedureSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    state: "cancelled";
+                };
+            };
+        };
+        responses: {
+            /** @description The run, stopped */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureSuggestionRun"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getAIProcedure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The procedure */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedure"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteAIProcedure: {
+        parameters: {
+            query: {
+                updated_at: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description In the trash */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateAIProcedure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    updated_at: string;
+                    name?: string;
+                    use_when?: string;
+                    steps?: string;
+                    hand_off_when?: string;
+                    tools?: components["schemas"]["AIProcedureToolRef"][];
+                    live?: boolean;
+                    /** @description With live true on a procedure that needs_confirmation: a person read it and it is how the team works. Ignored otherwise. */
+                    confirm_live?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The procedure */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedure"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    restoreAIProcedure: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    updated_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The restored procedure */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedure"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    listAIProcedureVersions: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Only versions older than this one (the next_before_version of the previous page). */
+                before_version?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versions of the procedure */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AIProcedureVersion"][];
+                        /** @description Null on the last page. */
+                        next_before_version: number | null;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    restoreAIProcedureVersion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    updated_at: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The procedure with the restored text */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedure"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    listAIProcedureDrafts: {
+        parameters: {
+            query?: {
+                outcome?: "all" | "sent" | "corrected" | "handed_off" | "resolved";
+                /** @description The next_before of the page read before. */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of drafts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIProcedureDraftPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     setAISlot: {
@@ -25171,6 +27511,8 @@ export interface operations {
                     draft_per_day?: number;
                     /** @description Intake decisions a UTC day, inside per_day; 300 by default. Kept when left out. */
                     intake_per_day?: number;
+                    /** @description Lookups (calls to the workspace's MCP servers while drafting) a UTC day; 200 by default, 0 turns lookups off. Kept when left out. */
+                    lookup_per_day?: number;
                 };
             };
         };
@@ -25294,8 +27636,10 @@ export interface operations {
                 draft?: string[];
                 /** @description Run again on the conversations of this ended backtest, with its judge (knowledge current by default). */
                 sample_of?: string;
-                /** @description backtest (the default), or auto_answer_gate: a check of the workspace for AI sending replies by itself ("Run the replay"). It replays 400 past conversations as of each reply with the model drafts use, leaving out those an earlier check that did not pass replayed (skipped_checked); graded by the drafts' own judge; sample_size, knowledge, judge, drafts and sample_of are left out. Only such a run opens auto-answer. */
-                purpose?: "backtest" | "auto_answer_gate";
+                /** @description With purpose procedures: the procedures to try (all not in the trash when left out). */
+                procedures?: string[];
+                /** @description procedures: try procedures on past conversations (the estimate counts the pick of each). backtest (the default), or auto_answer_gate: a check of the workspace for AI sending replies by itself ("Run the replay"). It replays 400 past conversations as of each reply with the model drafts use, leaving out those an earlier check that did not pass replayed (skipped_checked); graded by the drafts' own judge; sample_size, knowledge, judge, drafts and sample_of are left out. Only such a run opens auto-answer. */
+                purpose?: "backtest" | "auto_answer_gate" | "procedures";
             };
             header?: never;
             path?: never;
@@ -25409,6 +27753,10 @@ export interface operations {
                 tag?: string;
                 /** @description How auto-answer reads the question (GET /api/v1/ai/backtests/{id}/auto-answer): sendable as written, handed to a person, or wrong. */
                 auto_answer?: "sendable" | "handed" | "wrong";
+                /** @description A run that used procedures: the rows of one procedure (its id); in a trial also `none` for those no procedure fitted, or `failed` for those AI could not choose one for. */
+                procedure?: string;
+                /** @description true: only the rows whose draft said the procedure hands the conversation to a person. */
+                handed_off?: boolean;
                 before?: number;
                 limit?: number;
             };
@@ -25443,6 +27791,10 @@ export interface operations {
                 tag?: string;
                 /** @description How auto-answer reads the question (GET /api/v1/ai/backtests/{id}/auto-answer): sendable as written, handed to a person, or wrong. */
                 auto_answer?: "sendable" | "handed" | "wrong";
+                /** @description A run that used procedures: the rows of one procedure (its id); in a trial also `none` for those no procedure fitted, or `failed` for those AI could not choose one for. */
+                procedure?: string;
+                /** @description true: only the rows whose draft said the procedure hands the conversation to a person. */
+                handed_off?: boolean;
             };
             header?: never;
             path: {
@@ -25575,6 +27927,8 @@ export interface operations {
             content: {
                 "application/json": {
                     prompt?: string;
+                    /** @description A live procedure to follow (its id), or `none` to write without one. Left out, AI picks. 404 for no such procedure in this workspace, 409 `procedure_not_live` for one that is not live. */
+                    procedure_id?: string;
                 };
             };
         };

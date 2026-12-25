@@ -75,7 +75,27 @@ type Invite struct {
 	ExpiresAt      time.Time  `json:"expires_at"`
 	UsedAt         *time.Time `json:"used_at"`
 	RevokedAt      *time.Time `json:"revoked_at"`
+	// State is one of the InviteState values: what the server knows of the invite and its email.
+	State string `json:"state"`
+	// SentAt is when the mail relay last took an email of the invite; OpenedAt when a person first opened
+	// its page.
+	SentAt   *time.Time `json:"sent_at"`
+	OpenedAt *time.Time `json:"opened_at"`
+	// SendError is why the latest email did not go: "refused" or "gave_up".
+	SendError *string `json:"send_error"`
 }
+
+// The states of an invite, in the order they take precedence.
+const (
+	InviteStateRevoked  = "revoked"
+	InviteStateJoined   = "joined"
+	InviteStateExpired  = "expired"
+	InviteStateOpened   = "opened"
+	InviteStateSending  = "sending"
+	InviteStateSent     = "sent"
+	InviteStateNotSent  = "not_sent"
+	InviteStateLinkMade = "link_made"
+)
 
 type Contact struct {
 	ID   string `json:"id"`
@@ -174,6 +194,8 @@ type Conversation struct {
 	Priority            string  `json:"priority"`
 	AssigneeID          *string `json:"assignee_id"`
 	Tags                []Tag   `json:"tags"`
+	// Group is the group it is in (#442), nil for none.
+	Group *ConversationGroup `json:"group"`
 	// Channel is how the conversation started: one of the Channel* values.
 	Channel string `json:"channel"`
 	// ChannelID is the channel it came through; nil for one that came through none.
@@ -342,6 +364,17 @@ type ConversationOrigin struct {
 	Mailboxes []string `json:"mailboxes,omitempty"`
 	// Stats is what the source reported about the ticket, read once; nil when it reported nothing.
 	Stats *OriginStats `json:"stats,omitempty"`
+	// CustomFields are the source's ticket field values that no conversation field holds (#443).
+	CustomFields []OriginCustomField `json:"custom_fields,omitempty"`
+	// Group is the group the source had it in, kept whatever happens here.
+	Group *OriginGroup `json:"group,omitempty"`
+}
+
+// OriginCustomField is one value of the source's ticket fields, exactly as the source gave it.
+type OriginCustomField struct {
+	Name  string          `json:"name"`
+	Label string          `json:"label"`
+	Value json.RawMessage `json:"value"`
 }
 
 // OriginStats are a source ticket's own timestamps (Freshdesk include=stats). The results page reads

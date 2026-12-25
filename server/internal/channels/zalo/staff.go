@@ -69,7 +69,9 @@ func closeTeamOnlyConversations(ctx context.Context, tx pgx.Tx, channel channels
 	closed := "closed"
 	for _, id := range ids {
 		if _, err := store.UpdateConversationIn(ctx, tx, channel.WorkspaceID, id, store.ConversationUpdate{
-			Status: &closed, ActorID: change.ActorAgentID, TokenID: change.ActorTokenID, Quiet: true}); err != nil {
+			Status: &closed, ActorID: change.ActorAgentID, TokenID: change.ActorTokenID, Quiet: true,
+			// Nobody asked for anything here: only the team wrote in it.
+			FieldsMayBeMissing: true}); err != nil {
 			return 0, fmt.Errorf("close a conversation only the team wrote in: %w", err)
 		}
 	}

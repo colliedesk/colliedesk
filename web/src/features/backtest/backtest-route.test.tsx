@@ -13,20 +13,21 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 const { BacktestReportRoute, BacktestRowRoute } = await import('./backtest-route');
+const { aiProcedureApi } = await import('../../api/ai-procedures');
 const { BacktestImportLine, BacktestResultsCard, BacktestSettingsPanel } = await import('./backtest-entry');
 const { api, ConflictError, NotFoundError } = await import('../../api/client');
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const model = { source: 'server' as const, provider_id: null, provider_label: 'Colliedesk AI', model: 'claude-haiku-5-5' };
 const longModel = 'openrouter/anthropic/claude-sonnet-5-5-extended-context-preview-2026-11-very-long-name';
-const counts = { sampled: 200, drafted: 200, scored: 200, failed: 0, pending: 0, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0 };
+const counts = { sampled: 200, drafted: 200, scored: 200, failed: 0, pending: 0, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0, no_procedure: 0, pick_failed: 0 };
 function run(overrides: Partial<Backtest> = {}): Backtest {
   return backtestSchema.parse({
     id: id(1), state: 'finished', error_code: null, trigger: 'manual', knowledge: 'as_of_reply', purpose: 'backtest', requested_size: 200, counts,
     replies: { with_reply: 388, resolved: 400 }, kb_left_out: 0, draft: model, judge: model, grader_version: 'grade-1', estimate_micro_usd: 710_000,
     cost_micro_usd: 700_000, provider_cost: null, seconds_per_draft: 4, requested_by: { id: id(9), name: 'Mai' }, stopped_by: null,
     created_at: '2026-11-29T02:12:00Z', started_at: '2026-11-29T02:12:00Z', finished_at: '2026-11-29T02:38:00Z',
-    totals: { close: 82, partly: 72, off: 46 }, by_tag: [], by_cause: [], by_type: [], sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, group: [], before: null,  ...overrides,
+    totals: { close: 82, partly: 72, off: 46 }, by_tag: [], by_cause: [], by_type: [], sorting: null, group_id: id(1), group_position: 1, sample_of_run_id: null, procedures: [], by_procedure: [], procedure_sources_left_out: 0, group: [], before: null,  ...overrides,
   });
 }
 function estimate(overrides: Partial<BacktestEstimate> = {}): BacktestEstimate {
@@ -34,7 +35,7 @@ function estimate(overrides: Partial<BacktestEstimate> = {}): BacktestEstimate {
   return estimateSchema.parse({
     knowledge: 'as_of_reply', purpose: 'backtest', skipped_checked: 0, requested_size: 200, sample_size: 200, available: 230, resolved: 240, capped_to: null, enough_replies: true, min_replies: 20,
     allowance_short: null, calls: 400, estimate_micro_usd: 710_000, recipients: [{ role: 'draft_and_judge', ...own, calls: 400 }], allowance: null, minutes: 25,
-    draft: own, judge: own, sorting: null, per_model: [], sample_of: null, ...overrides,
+    draft: own, judge: own, sorting: null, per_model: [], sample_of: null, procedure_sources_left_out: 0, ...overrides,
   });
 }
 const admin = ['ai_settings:update', 'conversations:read', 'messages:read', 'results:read'];
@@ -49,7 +50,7 @@ function show(node: ReactNode, { runs = [run()], firstRun = null, permissions = 
     return found ? Promise.resolve(found) : Promise.reject(new NotFoundError());
   });
   const rows = vi.spyOn(backtestsApi, 'rows').mockResolvedValue({ items: [{ conversation_id: id(30), number: 18342, subject: 'Charged twice', tags: [], state: 'scored',
-    score: 'off', cause: 'needed_lookup', similarity: 0.18, replay_at: '2026-10-02T03:10:00Z', error_code: null }], total: 1, next_before: null });
+    score: 'off', cause: 'needed_lookup', similarity: 0.18, procedure: null, handed_off: false, replay_at: '2026-10-02T03:10:00Z', error_code: null }], total: 1, next_before: null });
   // The app's own query client: its retry rules are part of what is checked.
   const client = createQueryClient();
   render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
@@ -104,6 +105,18 @@ describe('the report', () => {
     const subject = await screen.findByText('Charged twice');
     expect(subject.closest('a')).not.toBeNull();
     expect(screen.queryByText('Opening the drafts needs the Read messages permission.')).not.toBeInTheDocument();
+  });
+
+  it('reads the rows again when the run ends, so no row is left saying the run stopped', { timeout: 10_000 }, async () => {
+    const row = { conversation_id: id(30), number: 18342, subject: 'Charged twice', tags: [], state: 'queued' as const,
+      score: null, cause: null, similarity: null, procedure: null, handed_off: false, replay_at: '2026-10-02T03:10:00Z', error_code: null };
+    let ended = false;
+    const { get, rows } = show(<BacktestReportRoute search={{}} onSearch={() => {}} />, { runs: [run({ state: 'running', finished_at: null })] });
+    // The last poll reads the rows and the run at once: the rows are still the ones from before the end.
+    rows.mockImplementation(() => Promise.resolve({ items: [ended ? { ...row, state: 'scored', score: 'close' } : row], total: 1, next_before: null }));
+    await screen.findByText('Charged twice');
+    get.mockImplementation(async () => { await new Promise((done) => setTimeout(done, 50)); ended = true; return run(); });
+    await waitFor(() => expect(within(screen.getByText('Charged twice').closest('tr, li') as HTMLElement).getByText('Close')).toBeInTheDocument(), { timeout: 8_000 });
   });
 
   it('two runs of one minute read apart in the picker by their seconds, the model in full', async () => {
@@ -250,5 +263,35 @@ describe('the entries', () => {
     expect(screen.getByText('Cancelled')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Nov 29, 2026, 3:02\sAM/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Run backtest' })).toBeDisabled();
+  });
+});
+
+describe('tries of procedures', () => {
+  const tally = { id: id(20), name: 'Refund request', version: 4, chosen: 61, scored: 50, close: 36, partly: 9, off: 5, needed_lookup: 0, handed_off: 2 };
+  const trial = () => run({ purpose: 'procedures', procedures: [{ id: id(20), name: 'Refund request', version: 4 }], by_procedure: [tally] });
+
+  it('reads the rows of the procedure the address names, and drops what is not one', async () => {
+    const { rows } = show(<BacktestReportRoute runId={id(1)} search={{ procedure: id(20), handed_off: true }} onSearch={() => {}} />, { runs: [trial()] });
+    await waitFor(() => expect(rows).toHaveBeenCalledWith(id(1), { procedure: id(20), handed_off: true }, undefined));
+    rows.mockClear();
+    show(<BacktestReportRoute runId={id(1)} search={{ procedure: 'x y', handed_off: 'yes' } as never} onSearch={() => {}} />, { runs: [trial()] });
+    await waitFor(() => expect(vi.mocked(backtestsApi.rows)).toHaveBeenCalledWith(id(1), {}, undefined));
+  });
+
+  it('says which procedure was edited since the try', async () => {
+    vi.spyOn(aiProcedureApi, 'list').mockResolvedValue({ items: [{ id: id(20), version: 5 } as never], limit: 50, live_limit: 20, suggestion: null });
+    show(<BacktestReportRoute runId={id(1)} search={{}} onSearch={() => {}} />, { runs: [trial()], permissions: [...admin, 'ai_assist:read'] });
+    expect(await screen.findByText('Refund request changed since: this run tried version 4, the newest is version 5.')).toBeInTheDocument();
+  });
+
+  it('is not what the Results card or the import line tell of: they tell of the newest backtest', async () => {
+    const older = run({ id: id(2), group_id: id(2), created_at: '2026-11-20T02:12:00Z' });
+    show(<><BacktestResultsCard isAdmin timezone="UTC" /><BacktestImportLine isAdmin /></>, { runs: [trial(), older] });
+    expect(await screen.findByText(/200 of 200 scored · Nov 20/)).toBeInTheDocument();
+  });
+
+  it('is named in the list of runs', async () => {
+    show(<BacktestSettingsPanel isAdmin timezone="UTC" />, { runs: [trial()] });
+    expect(await screen.findByText(/^Procedures · 200 conversations/)).toBeInTheDocument();
   });
 });

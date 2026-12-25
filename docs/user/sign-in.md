@@ -5,7 +5,9 @@ Colliedesk has no passwords. You sign in with a one-time link.
 - **Pairing link**: printed by the `create-workspace` or `pair` command for a specific person.
 - **Invite link**: created by an admin in **Settings → Members → Invites** (see [Invite your team](invites.md)).
 
-Each link works once and expires after 15 minutes. Colliedesk stores only a hash of the link,
+Each link works once. A pairing link expires after 15 minutes. An invite link lasts 7 days for someone with
+no account in the workspace, and 15 minutes when it signs in an account that already exists. Colliedesk
+stores only a hash of the link,
 so nobody, including us, can read it back later. If a link is invalid, expired or already used,
 ask your admin for a new one. An invite link names its workspace, who invited you and your roles before
 you join, and says which of these happened when it no longer works ([Invite your team](invites.md)).
@@ -23,6 +25,14 @@ identity methods enabled by the instance owner, such as Google, Microsoft, email
 Enter your email address, then the six-digit code Clerk sends to that address. You do not need to
 create a Clerk account first: the same form works for everyone, and an agent who has been invited can
 sign in this way even before they have one.
+
+On Colliedesk Cloud the page offers **Continue with Google** and an **Email address** field with
+**Continue**. The sign-in service (Clerk) loads when you first use the form, so the page is ready to type
+in at once, also on a phone. After **Continue** you see Clerk's page for the code; **Continue with Google**
+goes to Google. If Clerk asks for anything else, such as a check that you are a person, it shows in the
+same place. If the sign-in service cannot be loaded, the page says so: check your connection or ad blocker,
+then select **Try again** (or **Try Google again**). Your email stays in the field. While your Clerk
+session in this browser is still valid, the page signs you in by itself, without a new code.
 
 Signing in does not by itself add you to a workspace. Your verified primary email must belong to an
 agent in at least one workspace. If it belongs to several workspaces, choose the workspace after

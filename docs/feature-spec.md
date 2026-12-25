@@ -37,11 +37,13 @@ it must keep its MIT notice in `THIRD-PARTY-NOTICES.md`.
 1. **No passwords.** Nobody sets or types a password in Colliedesk.
 2. **Bootstrap like `t3 pair`.** `collie create-workspace --name <n> --admin-email <e>` prints a
    one-time pairing URL. `collie pair --workspace <slug> --email <e>` prints a fresh one for an
-   existing agent (new device or lost session). Links are single use, expire after 15 minutes and
+   existing agent (new device or lost session). Links are single use, expire after 15 minutes (an invite of someone
+   with no account: 7 days) and
    are stored only as a SHA-256 hash; the raw link is shown once, at creation.
 3. **Invites carry roles.** Someone with `team:invite` creates an invite link that gives one or more
    roles, each holding only permissions they hold themselves; the person gets them on joining, added
-   to any they hold. The invite list shows metadata (who, roles, expiry, used or not), never the secret.
+   to any they hold. Up to 50 people are invited at once; Colliedesk emails each their link, or the
+   inviter passes the links on. The invite list shows metadata (who, roles, expiry, used or not), never the secret.
 4. **Sessions.** Redeeming a link creates a session: an HttpOnly, Secure, SameSite=Lax cookie for
    browsers, or a bearer token for API and CLI clients. Sessions are stored hashed with a label
    (browser/OS), created and last-seen times, 30-day sliding expiry, and can be revoked. A

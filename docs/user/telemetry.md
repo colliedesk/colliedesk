@@ -138,6 +138,10 @@ alike, and the same switch as the usage report turns it off: set `DISABLE_TELEME
 - Every element's text and attributes are masked, so no conversation, message, contact or form
   content is sent. URLs are sent without their query string or fragment, and page titles are dropped.
 - Nothing is stored in the browser for it (no cookie, no local storage), and no session is recorded.
+- On the sign-in page the analytics library loads only once Clerk's sign-in form has, or 15 seconds after
+  the page opens, so it does not slow down the form. On Colliedesk Cloud Clerk's form loads when a person
+  uses the page's own form, so a visit that ends within 15 seconds without using it is not counted as a
+  page view. Trials are counted by the server (`trial_started`) and are not affected.
 
 Besides page views, the web app sends these named events. Their properties are only yes/no values,
 counts and a fixed set of labels; never a search term, a contact, a message, or an id of either.

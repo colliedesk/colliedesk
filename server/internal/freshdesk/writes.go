@@ -12,8 +12,9 @@ import (
 )
 
 // writeConversation creates (or, for a ticket changed since the last run,
-// updates) the Colliedesk conversation with Freshdesk's own timestamps.
-func (r *run) writeConversation(ctx context.Context, ticket fdTicket, mailboxes []string, contactID string, existing *string, archived bool) (string, error) {
+// updates) the Colliedesk conversation with Freshdesk's own timestamps, and puts its custom fields in.
+// It returns the conversation and the fields that took a value (ticketMeta.Fields).
+func (r *run) writeConversation(ctx context.Context, ticket fdTicket, mailboxes []string, contactID string, existing *string, archived bool) (string, *[]string, error) {
 	key := strconv.FormatInt(ticket.ID, 10)
 	status, ok := mapStatus(ticket.Status)
 	if !ok {
@@ -37,9 +38,27 @@ func (r *run) writeConversation(ctx context.Context, ticket fdTicket, mailboxes 
 			}
 		}
 	}
+	// The fields and options a value needs are made before the ticket's own transaction.
+	var placed placement
+	if ticket.CustomFields != nil {
+		var err error
+		if placed, err = r.placeFields(ctx, ticket.CustomFields); err != nil {
+			return "", nil, err
+		}
+	}
+	current := ""
+	if existing != nil {
+		current = *existing
+	}
+	group, err := r.resolveGroup(ctx, ticket.GroupID, current)
+	if err != nil {
+		return "", nil, err
+	}
+	origin := ticketOrigin(ticket, mailboxes)
+	origin.CustomFields = placed.kept
 	tx, err := r.begin(ctx)
 	if err != nil {
-		return "", fmt.Errorf("begin conversation import: %w", err)
+		return "", nil, fmt.Errorf("begin conversation import: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	var id string
@@ -49,34 +68,41 @@ func (r *run) writeConversation(ctx context.Context, ticket fdTicket, mailboxes 
 			assigned_by_agent_id=CASE WHEN NOT $9 AND assignee_id IS DISTINCT FROM $6::uuid THEN NULL ELSE assigned_by_agent_id END,
 			assignee_id=CASE WHEN $9 THEN assignee_id ELSE $6::uuid END,updated_at=$7,
 			origin=CASE WHEN origin ? 'stats' AND ($10 OR NOT $8::jsonb ? 'stats') THEN $8::jsonb || jsonb_build_object('stats',origin->'stats') ELSE $8::jsonb END
+				|| CASE WHEN $11 AND origin ? 'custom_fields' THEN jsonb_build_object('custom_fields',origin->'custom_fields') ELSE '{}'::jsonb END
 			WHERE workspace_id=$1 AND id=$2 RETURNING id::text`, r.workspaceID, *existing,
-			subjectOrDefault(ticket.Subject), status, priority, assignee, ticket.UpdatedAt.UTC(), ticketOrigin(ticket, mailboxes), keepAssignee, r.statsFrozen).Scan(&id)
+			subjectOrDefault(ticket.Subject), status, priority, assignee, ticket.UpdatedAt.UTC(), origin, keepAssignee, r.statsFrozen, ticket.CustomFields == nil).Scan(&id)
 	}
 	if existing == nil || errors.Is(err, pgx.ErrNoRows) {
 		err = tx.QueryRow(ctx, `INSERT INTO conversations(workspace_id,contact_id,subject,status,priority,assignee_id,created_at,updated_at,origin,channel)
 			SELECT $1,c.id,$3,$4,$5,$6,$7,$8,$9,$10 FROM contacts c WHERE c.workspace_id=$1 AND c.id=$2 RETURNING id::text`,
 			r.workspaceID, contactID, subjectOrDefault(ticket.Subject), status, priority, assignee,
-			ticket.CreatedAt.UTC(), ticket.UpdatedAt.UTC(), ticketOrigin(ticket, mailboxes), domain.ChannelImported).Scan(&id)
+			ticket.CreatedAt.UTC(), ticket.UpdatedAt.UTC(), origin, domain.ChannelImported).Scan(&id)
 		if err == nil {
 			err = r.ledger.mark(ctx, tx, ledgerMark{entity: entityTicket, sourceID: key, targetID: &id, status: ledgerFailed,
 				errText: "incomplete: the import stopped before this ticket finished", meta: &ticketMeta{Archived: archived}})
 		}
 	}
 	if err != nil {
-		return "", fmt.Errorf("write conversation: %w", err)
+		return "", nil, fmt.Errorf("write conversation: %w", err)
+	}
+	if err := r.writeGroup(ctx, tx, id, group); err != nil {
+		return "", nil, err
+	}
+	if err := r.writeFieldValues(ctx, tx, id, placed.values); err != nil {
+		return "", nil, err
 	}
 	for _, name := range ticket.Tags {
 		if name = strings.TrimSpace(name); name == "" {
 			continue
 		}
 		if err := r.tagConversation(ctx, tx, id, name); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return "", fmt.Errorf("commit conversation import: %w", err)
+		return "", nil, fmt.Errorf("commit conversation import: %w", err)
 	}
-	return id, nil
+	return id, placed.names, nil
 }
 
 // importMessage writes one timeline message and its attachments; it returns

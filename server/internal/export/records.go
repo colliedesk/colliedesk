@@ -204,7 +204,12 @@ type AIBacktest struct {
 	GroupID       string  `json:"group_id"`
 	GroupPosition int     `json:"group_position"`
 	SampleOfRunID *string `json:"sample_of_run_id"`
-	// Purpose: backtest, or auto_answer_gate for a check of the workspace for auto-answer (#281).
+	// Procedures are those the run used, [{id, version, name}] (#825).
+	Procedures json.RawMessage `json:"procedures"`
+	// ProcedureSourcesLeftOut counts the conversations a trial left out as a procedure was written from them.
+	ProcedureSourcesLeftOut int `json:"procedure_sources_left_out"`
+	// Purpose: backtest, auto_answer_gate for a check of the workspace for auto-answer (#281), or
+	// procedures for a trial of procedures.
 	Purpose      string  `json:"purpose"`
 	SortingRunID *string `json:"sorting_run_id"`
 	// The sorting pass: SortSize conversations sorted (null: a run without one), of SortConsidered; those
@@ -265,6 +270,11 @@ type AIBacktestRow struct {
 	ScoredAt          *time.Time         `json:"scored_at"`
 	TextClearedAt     *time.Time         `json:"text_cleared_at"`
 	Sources           []AIBacktestSource `json:"sources"`
+	// The procedure the row was written under, null for none, and whether it gave the conversation to a
+	// person.
+	ProcedureID      *string `json:"procedure_id"`
+	ProcedureVersion *int    `json:"procedure_version"`
+	HandedOff        bool    `json:"handed_off"`
 }
 
 // AIBacktestSource is an article (and language) or a past conversation a row's draft cited.
@@ -1024,6 +1034,118 @@ type AIProvider struct {
 	Routing json.RawMessage `json:"routing"`
 }
 
+// AILookupServer is an MCP server AI may look customer data up on, with the tools it offered when
+// last read. The credential is not exported.
+type AILookupServer struct {
+	ID             string    `json:"id"`
+	Label          string    `json:"label"`
+	URL            string    `json:"url"`
+	AuthKind       string    `json:"auth_kind"`
+	HeaderName     *string   `json:"header_name"`
+	CredentialHint *string   `json:"credential_hint"`
+	Enabled        bool      `json:"enabled"`
+	CheckStatus    string    `json:"check_status"`
+	CheckErrorCode *string   `json:"check_error_code"`
+	CheckedAt      time.Time `json:"checked_at"`
+	CreatedBy      *string   `json:"created_by"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	// Tools are the tools the server offered: name, title, description, input_schema, read_only,
+	// fingerprint (hex), offered, allowed, customer_argument, any_customer, changed_at, allowed_by,
+	// allowed_at.
+	Tools json.RawMessage `json:"tools"`
+}
+
+// AIProcedure tells reply drafts how to handle one kind of request, also one in the trash
+// (deleted_at). version is its newest text; live_version the one drafts follow, null when it is not
+// live. tools is [{server_id, tool}].
+type AIProcedure struct {
+	ID               string          `json:"id"`
+	Name             string          `json:"name"`
+	UseWhen          string          `json:"use_when"`
+	Steps            string          `json:"steps"`
+	HandOffWhen      string          `json:"hand_off_when"`
+	Tools            json.RawMessage `json:"tools"`
+	Version          int             `json:"version"`
+	LiveVersion      *int            `json:"live_version"`
+	CreatedByAgentID *string         `json:"created_by_agent_id"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+	DeletedAt        *time.Time      `json:"deleted_at"`
+	DeletedByAgentID *string         `json:"deleted_by_agent_id"`
+	// Origin is person, or history for one AI suggested: RunID the run that wrote it, Warnings what to
+	// check in it, ConfirmedAt when a person first turned it on, SourceConversationIDs the conversations
+	// it was written from.
+	Origin                string          `json:"origin"`
+	RunID                 *string         `json:"run_id"`
+	Warnings              json.RawMessage `json:"warnings"`
+	ConfirmedAt           *time.Time      `json:"confirmed_at"`
+	SourceConversationIDs []string        `json:"source_conversation_ids"`
+}
+
+// AIProcedureRun is one run of suggested procedures from the workspace's history. Kinds, the kinds of
+// request it found with their conversations, is erased 90 days after it ended.
+type AIProcedureRun struct {
+	ID                 string          `json:"id"`
+	State              string          `json:"state"`
+	Trigger            string          `json:"trigger"`
+	Conversations      int             `json:"conversations"`
+	ConversationsRead  int             `json:"conversations_read"`
+	Kinds              json.RawMessage `json:"kinds"`
+	KindsFound         int             `json:"kinds_found"`
+	Written            int             `json:"written"`
+	ErrorCode          *string         `json:"error_code"`
+	EstimateMicroUSD   *int64          `json:"estimate_micro_usd"`
+	CostMicroUSD       *int64          `json:"cost_micro_usd"`
+	RequestedByAgentID *string         `json:"requested_by_agent_id"`
+	RequestedByTokenID *string         `json:"requested_by_token_id"`
+	CreatedAt          time.Time       `json:"created_at"`
+	FinishedAt         *time.Time      `json:"finished_at"`
+}
+
+// AIProcedureVersion is one version of a procedure: what it said and who made the change.
+type AIProcedureVersion struct {
+	ProcedureID         string          `json:"procedure_id"`
+	Version             int             `json:"version"`
+	Kind                string          `json:"kind"`
+	RestoredFromVersion *int            `json:"restored_from_version"`
+	Name                string          `json:"name"`
+	UseWhen             string          `json:"use_when"`
+	Steps               string          `json:"steps"`
+	HandOffWhen         string          `json:"hand_off_when"`
+	Tools               json.RawMessage `json:"tools"`
+	ChangedByAgentID    *string         `json:"changed_by_agent_id"`
+	TokenID             *string         `json:"token_id"`
+	TokenLabel          *string         `json:"token_label"`
+	CreatedAt           time.Time       `json:"created_at"`
+}
+
+// AILookupCall is one call a reply draft asked a lookup server for. Input and result are erased with
+// the draft's text.
+type AILookupCall struct {
+	ID                 string          `json:"id"`
+	DraftID            *string         `json:"draft_id"`
+	TaskID             *string         `json:"task_id"`
+	ServerID           *string         `json:"server_id"`
+	ServerLabel        string          `json:"server_label"`
+	Tool               string          `json:"tool"`
+	ToolTitle          *string         `json:"tool_title"`
+	AnyCustomer        bool            `json:"any_customer"`
+	FilledByColliedesk *string         `json:"filled_by_colliedesk"`
+	Input              json.RawMessage `json:"input"`
+	Result             *string         `json:"result"`
+	ResultCut          bool            `json:"result_cut"`
+	Sent               bool            `json:"sent"`
+	Used               bool            `json:"used"`
+	Automatic          bool            `json:"automatic"`
+	Status             string          `json:"status"`
+	ErrorCode          *string         `json:"error_code"`
+	StartedAt          time.Time       `json:"started_at"`
+	FinishedAt         *time.Time      `json:"finished_at"`
+	LatencyMS          *int            `json:"latency_ms"`
+	TextClearedAt      *time.Time      `json:"text_cleared_at"`
+}
+
 // AISlot is one AI feature's setting: where it runs, the model, on or off, and who consented.
 type AISlot struct {
 	Slot       string  `json:"slot"`
@@ -1209,6 +1331,19 @@ type AIDraft struct {
 	AutoSendStoppedReason    *string         `json:"auto_send_stopped_reason"`
 	AutoCheckWanted          *bool           `json:"auto_check_wanted"`
 	AutoCheck                json.RawMessage `json:"auto_check"`
+	// LookedUp says the draft asked a lookup server about the customer: AI never sends it by itself.
+	LookedUp bool `json:"looked_up"`
+	// The procedure the draft was written under (#825): what was asked (auto, person or none), what the
+	// choice came to (picked, none, failed, or null), the procedure with the version and name followed,
+	// and whether it gave the conversation to a person. handoff_reason is erased with the text;
+	// procedure_id is null once the procedure was deleted for good.
+	ProcedureAsked   string  `json:"procedure_asked"`
+	ProcedurePick    *string `json:"procedure_pick"`
+	ProcedureID      *string `json:"procedure_id"`
+	ProcedureVersion *int    `json:"procedure_version"`
+	ProcedureName    *string `json:"procedure_name"`
+	HandedOff        bool    `json:"handed_off"`
+	HandoffReason    *string `json:"handoff_reason"`
 	// Files are the files left with a written draft, copied under ai-drafts/<id>/ (Path); empty once it
 	// was sent (the reply's attachments hold the ones sent) or 90 days after it ended.
 	Files []AIDraftFile `json:"files"`
@@ -1251,13 +1386,15 @@ type ResultsHistory struct {
 	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
-// AIAutomaticLimits is how many automatic AI tasks the workspace runs a UTC day and a minute, and how
-// many drafts and intake decisions of them a day; written once someone set them.
+// AIAutomaticLimits is how many automatic AI tasks the workspace runs a UTC day and a minute, how
+// many drafts and intake decisions of them a day, and how many lookups drafts make a day; written
+// once someone set them.
 type AIAutomaticLimits struct {
 	PerDay       int       `json:"per_day"`
 	PerMinute    int       `json:"per_minute"`
 	DraftPerDay  int       `json:"draft_per_day"`
 	IntakePerDay int       `json:"intake_per_day"`
+	LookupPerDay int       `json:"lookup_per_day"`
 	UpdatedBy    *string   `json:"updated_by"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }
@@ -1544,6 +1681,10 @@ type ConversationHead struct {
 	ReplyChannelID *string `json:"reply_channel_id"`
 	// MergedIntoID is where its customer messages went when a move closed it as no new request.
 	MergedIntoID *string `json:"merged_into_id"`
+	// GroupID is the group it is in (groups.ndjson), null for none. GroupSource says who set or cleared
+	// it last: import, person, token (an AI agent), rule or split; null when nobody did.
+	GroupID     *string `json:"group_id"`
+	GroupSource *string `json:"group_source"`
 	// HelpCenterID is the help center it came in through (a web form or help chat that serves one);
 	// null for email and the other channels.
 	HelpCenterID *string                    `json:"help_center_id"`
@@ -1567,6 +1708,83 @@ type ConversationHead struct {
 	// SLAApplies says response targets apply to it; SLA is its clocks as last counted.
 	SLAApplies bool            `json:"sla_applies"`
 	SLA        json.RawMessage `json:"sla"`
+	// Fields are the values of its custom fields, a cleared one with a null value. The fields
+	// themselves are in conversation-fields.ndjson.
+	Fields []ConversationFieldValue `json:"fields"`
+}
+
+// ConversationFieldValue is one custom field of a conversation: text, a number, a date
+// (YYYY-MM-DD) or a dropdown choice's label, with who wrote it last and from where.
+type ConversationFieldValue struct {
+	FieldID  string  `json:"field_id"`
+	Name     string  `json:"name"`
+	Type     string  `json:"type"`
+	Value    *string `json:"value"`
+	OptionID *string `json:"option_id"`
+	// Source is person, token (an AI agent) or import.
+	Source           string    `json:"source"`
+	UpdatedByAgentID *string   `json:"updated_by_agent_id"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
+// ConversationField is a custom field of conversations, archived ones included.
+type ConversationField struct {
+	ID                string                    `json:"id"`
+	Name              string                    `json:"name"`
+	Type              string                    `json:"type"`
+	RequiredOnClose   bool                      `json:"required_on_close"`
+	Position          int                       `json:"position"`
+	Options           []ConversationFieldOption `json:"options"`
+	CreatedByAgentID  *string                   `json:"created_by_agent_id"`
+	CreatedAt         time.Time                 `json:"created_at"`
+	UpdatedAt         time.Time                 `json:"updated_at"`
+	ArchivedAt        *time.Time                `json:"archived_at"`
+	ArchivedByAgentID *string                   `json:"archived_by_agent_id"`
+}
+
+// ConversationFieldOption is one choice of a dropdown field.
+type ConversationFieldOption struct {
+	ID         string     `json:"id"`
+	Label      string     `json:"label"`
+	Position   int        `json:"position"`
+	ArchivedAt *time.Time `json:"archived_at"`
+}
+
+// Group is a team group, archived ones included, with everyone in it, those removed, and those an
+// import found in it who have no account yet. A conversation's group_id and a rule's name it.
+type Group struct {
+	ID                string         `json:"id"`
+	Name              string         `json:"name"`
+	Description       string         `json:"description"`
+	CreatedByAgentID  *string        `json:"created_by_agent_id"`
+	CreatedAt         time.Time      `json:"created_at"`
+	UpdatedAt         time.Time      `json:"updated_at"`
+	ArchivedAt        *time.Time     `json:"archived_at"`
+	ArchivedByAgentID *string        `json:"archived_by_agent_id"`
+	Members           []GroupMember  `json:"members"`
+	Waiting           []GroupWaiting `json:"waiting"`
+}
+
+// GroupMember is one person of a group. Source is person, token (an AI agent) or import; RemovedAt is
+// set for someone taken out, whom an import does not add again.
+type GroupMember struct {
+	AgentID   string     `json:"agent_id"`
+	Source    string     `json:"source"`
+	AddedAt   time.Time  `json:"added_at"`
+	RemovedAt *time.Time `json:"removed_at"`
+}
+
+// GroupWaiting is someone the imported account has in the group: AgentID is the team member they
+// became, null while they have no account.
+type GroupWaiting struct {
+	Source     string `json:"source"`
+	ExternalID string `json:"external_id"`
+	Name       string `json:"name"`
+	Email      string `json:"email"`
+	// InactiveAtSource: the source had them as inactive at the last import.
+	InactiveAtSource bool       `json:"inactive_at_source"`
+	AgentID          *string    `json:"agent_id"`
+	DismissedAt      *time.Time `json:"dismissed_at"`
 }
 
 // NumberSeries is a series conversations are numbered in.
@@ -1608,7 +1826,7 @@ type Conversation struct {
 }
 
 // Sink receives the records of one workspace in archive order: Workspace, then Agent*, Contact*,
-// ContactMerge*, Tag*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AIDraft*, AITriage*, AIChatSession*, LiveChat*, ResultsBaseline*, ResultsHistory*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, SavedReplyApplication*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
+// ContactMerge*, Tag*, ConversationField*, Group*, SavedReply*, SavedReplyVersion*, SavedView*, AgentRequest*, ImportJob*, ImportPerson*, ImportItem*, AIProvider*, AISlot*, AISettingsEvent*, AISourceConsent*, AIUsage*, AILookupServer*, AILookupCall*, AIProcedure*, AIProcedureVersion*, AIProcedureRun*, AIDraft*, AITriage*, AIChatSession*, LiveChat*, ResultsBaseline*, ResultsHistory*, AIAutomaticLimits*, ResponseTargets*, MigrationRequest*, AutofixInstallation*, AutofixRepo*, AutofixConnector*, Fix*, FixEvent*, Channel*, ChannelEvent*, ChannelAILevel*, ChannelInboundEvent*, ChannelThread*, ChannelThreadItem*, ChannelSender*, NumberSeries*, ConversationThreadItem*, ConversationThreadKey*, IntakeGathering*, IntakeDecision*, IntakeEvalRun*, MessageMove*, SavedReplyApplication*, AIBacktest*, then per conversation BeginConversation, Message*, EndConversation. A conversation is
 // streamed message by message because one thread can be larger than any sensible page. Writer is the Sink that builds the archive.
 type Sink interface {
 	Workspace(Workspace) error
@@ -1618,6 +1836,8 @@ type Sink interface {
 	Contact(Contact) error
 	ContactMerge(ContactMerge) error
 	Tag(Tag) error
+	ConversationField(ConversationField) error
+	Group(Group) error
 	SavedReply(SavedReply) error
 	SavedReplyVersion(SavedReplyVersion) error
 	SavedView(SavedView) error
@@ -1656,6 +1876,11 @@ type Sink interface {
 	AISettingsEvent(AISettingsEvent) error
 	AISourceConsent(AISourceConsent) error
 	AIUsage(AIUsage) error
+	AILookupServer(AILookupServer) error
+	AILookupCall(AILookupCall) error
+	AIProcedure(AIProcedure) error
+	AIProcedureVersion(AIProcedureVersion) error
+	AIProcedureRun(AIProcedureRun) error
 	AIDraft(AIDraft) error
 	AITriage(AITriage) error
 	AIAutoAnswerFeedback(AIAutoAnswerFeedback) error
@@ -1714,6 +1939,7 @@ type ArrivalRule struct {
 	TagIDs           []string   `json:"tag_ids"`
 	Priority         *string    `json:"priority"`
 	Status           *string    `json:"status"`
+	GroupID          *string    `json:"group_id"`
 	CreatedByAgentID *string    `json:"created_by_agent_id"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`

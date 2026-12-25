@@ -28,6 +28,7 @@ const maxHours = 8760;
 
 export interface Person { id: string; name: string }
 export type { TagChoice } from '../action-fields';
+export interface GroupChoice { id: string; name: string; archived_at: string | null }
 
 // What the form holds: the rule as the person is writing it.
 export type Trigger = ArrivalRule['trigger'];
@@ -40,6 +41,8 @@ export interface RuleDraft {
   name: string;
   match: 'all' | 'any';
   conditions: ArrivalRuleCondition[];
+  // The group to put it in; undefined while the rule has nothing to say about groups, '' to stop saying it.
+  groupId?: string;
   assigneeId: string;
   tagIds: string[];
   priority: Priority | '';
@@ -52,7 +55,7 @@ export const emptyDraft = (trigger: Trigger = 'arrival'): RuleDraft => ({ trigge
 export const draftOf = (rule: ArrivalRule): RuleDraft => ({
   trigger: rule.trigger, waitState: rule.wait?.state ?? 'waiting_on_team', waitHours: String(rule.wait?.hours ?? 24),
   name: rule.name, match: rule.match, conditions: rule.conditions.map((condition) => ({ ...condition })),
-  assigneeId: rule.actions.assignee?.id ?? '', tagIds: rule.actions.tags.map((tag) => tag.id), priority: rule.actions.priority ?? '', status: rule.actions.status ?? '',
+  groupId: rule.actions.group?.id, assigneeId: rule.actions.assignee?.id ?? '', tagIds: rule.actions.tags.map((tag) => tag.id), priority: rule.actions.priority ?? '', status: rule.actions.status ?? '',
 });
 // inputOf is the request body of a draft: values trimmed, the actions as one whole object.
 // A rule after a wait sends its wait and always matches every condition.
@@ -60,7 +63,8 @@ export const inputOf = (draft: RuleDraft, enabled = true): ArrivalRuleInput => (
   name: draft.name.trim(), enabled, trigger: draft.trigger,
   ...(draft.trigger === 'time' ? { wait: { state: draft.waitState, hours: Number(draft.waitHours.trim()) }, match: 'all' as const } : { match: draft.match }),
   conditions: draft.conditions.map((condition) => ({ field: condition.field, value: condition.value.trim() })),
-  actions: { assignee_id: draft.assigneeId || null, tag_ids: draft.tagIds, priority: draft.priority || null, status: draft.status || null },
+  actions: { assignee_id: draft.assigneeId || null, tag_ids: draft.tagIds, priority: draft.priority || null, status: draft.status || null,
+    ...(draft.groupId === undefined ? {} : { group_id: draft.groupId || null }) },
 });
 
 const domain = /^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
@@ -102,7 +106,7 @@ export function checkDraft(draft: RuleDraft): Problems {
     else problems.conditions[index] = value ? '' : m.wordsRequired;
     if (!problems.conditions[index]) delete problems.conditions[index];
   });
-  if (!draft.assigneeId && draft.tagIds.length === 0 && !draft.priority && !draft.status) problems.actions = m.actionRequired;
+  if (!draft.groupId && !draft.assigneeId && draft.tagIds.length === 0 && !draft.priority && !draft.status) problems.actions = m.actionRequired;
   return problems;
 }
 const count = (problems: Problems) => [problems.name, problems.wait, problems.waitState, problems.trigger, problems.conditionsNote, problems.actions].filter(Boolean).length
@@ -144,6 +148,7 @@ interface EditorProps {
   trigger?: Trigger;
   preset?: boolean;
   agents: Person[];
+  groups?: GroupChoice[];
   tags: TagChoice[];
   // save resolves when the server took the rule and rejects with its refusal.
   onSave: (draft: RuleDraft) => Promise<unknown>;
@@ -154,7 +159,7 @@ interface EditorProps {
 
 // RuleEditor is New rule and Edit rule: a sheet with the name, the conditions and what the rule does. It checks what it
 // can before it sends, puts each refusal beside its field, and asks before it drops what was typed.
-export function RuleEditor({ rule, trigger = 'arrival', preset = false, agents, tags, onSave, onClose, onReload }: EditorProps) {
+export function RuleEditor({ rule, trigger = 'arrival', preset = false, agents, groups = [], tags, onSave, onClose, onReload }: EditorProps) {
   const [saved, setSaved] = useState<RuleDraft>(() => (rule ? draftOf(rule) : emptyDraft(trigger)));
   const [draft, setDraft] = useState<RuleDraft>(saved);
   // server holds what the server refused, each part until its field changes; shown turns the form's own checks on
@@ -198,7 +203,7 @@ export function RuleEditor({ rule, trigger = 'arrival', preset = false, agents, 
       const conditions = condition === 'all' ? {} : { ...current.conditions };
       const checks = condition === 'all' ? {} : { ...current.checks };
       if (typeof condition === 'number') { delete conditions[condition]; delete checks[condition]; }
-      const actions = ['assigneeId', 'tagIds', 'priority', 'status'].some((key) => key in change);
+      const actions = ['groupId', 'assigneeId', 'tagIds', 'priority', 'status'].some((key) => key in change);
       const list = condition !== undefined || 'match' in change || 'trigger' in change;
       return { ...current, conditions, checks, name: 'name' in change ? undefined : current.name, actions: actions ? undefined : current.actions,
         wait: 'waitHours' in change || 'trigger' in change ? undefined : current.wait, waitState: 'waitState' in change || 'trigger' in change ? undefined : current.waitState,
@@ -273,6 +278,11 @@ export function RuleEditor({ rule, trigger = 'arrival', preset = false, agents, 
     return assignee && !assignee.active && !agents.some((agent) => agent.id === assignee.id) ? [...agents, { id: assignee.id, name: m.deactivated(assignee.name) }] : agents;
   }, [agents, base]);
   const inactive = base?.actions.assignee && !base.actions.assignee.active && draft.assigneeId === base.actions.assignee.id ? base.actions.assignee : undefined;
+  // The groups in use, and the archived one the rule still names; with neither there is nothing to choose.
+  const groupChoices = groups.filter((group) => !group.archived_at || group.id === draft.groupId);
+  const known = base?.actions.group;
+  if (known && known.id === draft.groupId && !groupChoices.some((group) => group.id === known.id)) groupChoices.push({ ...known, archived_at: known.archived ? known.id : null });
+  const goneGroup = groupChoices.find((group) => group.id === draft.groupId && group.archived_at);
   const status = saving ? m.saving : visible.form || problemCount > 0 ? m.notSaved : rule ? '' : m.addedAtEnd[draft.trigger];
   const conditionsNote = visible.conditionsNote ?? (timed && draft.match === 'any' ? m.allOnTime : undefined);
   const failed = !saving && Boolean(visible.form || problemCount > 0);
@@ -359,6 +369,14 @@ export function RuleEditor({ rule, trigger = 'arrival', preset = false, agents, 
           <legend>{m.thenLegend}</legend>
           {visible.actions && <p id={`${ids}-actions`} className="field-note error-copy" tabIndex={-1} data-actions-problem>{visible.actions}</p>}
           <div className="rule-actions">
+            {(groupChoices.length > 0 || Boolean(base?.actions.group)) && <div className="rule-action">
+              <span className="heading-with-tip"><label htmlFor={`${ids}-group`}>{m.putInGroup}</label><HelpTip label={m.putInGroup} text={m.putInGroupTip} /></span>
+              <select id={`${ids}-group`} value={draft.groupId ?? ''} onChange={(event) => set({ groupId: event.target.value || (saved.groupId === undefined ? undefined : '') })}>
+                <option value="">{m.dontChange}</option>
+                {groupChoices.map((group) => <option key={group.id} value={group.id}>{group.archived_at ? m.archivedGroup(group.name) : group.name}</option>)}
+              </select>
+              {goneGroup && <p className="field-note warn-copy" data-quiet="state"><TriangleAlertIcon /><span>{m.groupGone(goneGroup.name)}</span></p>}
+            </div>}
             <div className="rule-action">
               <label htmlFor={`${ids}-assign`}>{m.assignTo}</label>
               <select id={`${ids}-assign`} value={draft.assigneeId} onChange={(event) => set({ assigneeId: event.target.value })}>

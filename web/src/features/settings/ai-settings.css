@@ -165,12 +165,15 @@
   .ai-narrow { display: none; }
   .ai-add { width: var(--touch); justify-content: center; padding: 0; }
   /* The tabs sit close and fade over a short edge, so the first tab the strip cuts is partly in sight: it reads as scrolling. */
-  .ai-tabs-row > .seg-tabs { gap: var(--space-3); }
+  .ai-tabs-row > .seg-tabs { gap: var(--space-2); }
   .ai-tabs-row > .seg-tabs button { padding: 0; }
   .ai-tabs-row > .seg-tabs.fade-end { mask-image: linear-gradient(to right, #000 calc(100% - var(--space-4)), transparent); }
   .ai-tabs-row > .seg-tabs.fade-start { mask-image: linear-gradient(to right, transparent, #000 var(--space-4)); }
   .ai-tabs-row > .seg-tabs.fade-start.fade-end { mask-image: linear-gradient(to right, transparent, #000 var(--space-4), #000 calc(100% - var(--space-4)), transparent); }
 }
+/* At 360 px that gap would end the strip between two tabs, and so would it at 375 and 320 px: a wider one leaves part of a tab in sight. */
+@media (min-width: 21rem) and (max-width: 22.5rem) { .ai-tabs-row > .seg-tabs { gap: calc(var(--space-2) + 2px); } }
+@media (max-width: 20.9375rem), (min-width: 23rem) and (max-width: 23.5rem) { .ai-tabs-row > .seg-tabs { gap: var(--space-4); } }
 .ai-meter-left { color: var(--text-3); font-size: var(--fs-label); }
 /* The automatic mode under a feature: its own switch, what it does, the parts it applies and how it went. */
 .ai-auto { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "lead side" "desc side" "parts parts"; gap: 2px var(--space-4);

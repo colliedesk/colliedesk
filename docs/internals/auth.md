@@ -118,6 +118,38 @@ set of them. Code: `auth/principal.go`, `auth/permissions.go`, `auth/legacy.go`,
 - **Operator requests remain.** `POST /agent-requests/{id}/approve` and `/reject` still serve the
   operator console (`X-Colliedesk-Realm: operator`); for the workspace realm they answer 410.
 
+## Invite links
+
+An invite (`pairing_links`, kind `invite`) can have several live links (`invite_link_tokens`, only hashes).
+Using one uses the invite: redeem locks the invite row. Revoke ends them all.
+
+- **Two lifetimes.** 7 days for an address with no account in the workspace, 15 minutes when the invite signs
+  in an existing member (`pairing_links.agent_id`), because that link opens an account in use. Pairing,
+  sandbox and cloud sign-in links keep 15 minutes. Each link has its own expiry and works while both it and
+  the invite are unexpired, so renewing an invite never brings an old link back.
+- **The token is made when the email goes**, not when the invite is made, so no token waits in the database
+  (`invite_emails` holds none). A send that certainly did not happen (connect failure, or a refusing
+  reply) removes its hash. One whose outcome is unknown (the message was written and no reply came,
+  `email.ErrOutcomeUnknown`, or an abandoned claim) keeps it, so a mail that did arrive still signs in. This is why a resend cannot replace
+  the earlier link. `maxLinksPerInvite` only stops unbounded growth.
+- **Older invites** have their hash on `pairing_links.token_hash`; lookup tries `invite_link_tokens` first.
+  The first resend moves that hash to the child table with its old expiry. An image from before this change
+  cannot open links made after it: invite again after a rollback.
+- **`pairing_links.created_by_agent_id` is the person responsible**: who made the invite, then who last
+  sent it again. Deactivating them revokes it; redeeming as someone new, the preview and the email claim also
+  check that they are active and hold every permission of its roles (`store.InviterMayStillGive`), which is
+  what catches a demotion. The invite list does not compute that: it shows it only for an email that was
+  waiting, which fails as `inviter_changed`. No creator, no check.
+- **Lock order is invite, then email, then seats.** Redeem, resend, revoke, deactivation and the email claim
+  all take the `pairing_links` row first.
+- **A resend checks the caller as a new invite does** (roles within theirs, `RequireMayReinviteTx` for a
+  member), or `team:invite` alone would mint a link into an Admin invite.
+- **Opened** is recorded only on a person's first action on the page (`PUT /auth/invite-opened`) or on
+  redeem. Loading the page or previewing does not count: link scanners do both.
+- **Daily caps** (hosted only) are counted on `invite_emails`, so revoking and inviting again does not dodge
+  them. The workspace and per-address caps answer with one neutral message, so nobody learns that another
+  workspace invited an address.
+
 ## Agent tokens
 
 An agent token is a `sessions` row with a non-null `scope` (`role`, `custom`, or a legacy tier); a
@@ -279,6 +311,34 @@ hosts are made at sign-up. Passkeys registered on one subdomain do not work on a
 email claim defaults
 to `email`. `CLERK_PUBLISHABLE_KEY` is returned only by the public config endpoint and is safe for the
 browser; no Clerk Secret Key is required because Colliedesk never calls Clerk's Backend API.
+
+### The sign-in page's own form (Colliedesk Cloud, #268)
+
+Clerk (about 370 KB) and its bot check kept a phone busy for seconds before the page settled. So on the hosted
+cloud (cloud sign-in and billing) the sign-in page draws a form of its own (`cloud-sign-in-start.tsx`):
+**Continue with Google**, an email field and **Continue**. Nothing of Clerk is downloaded until a person
+touches it. A press mounts Clerk's `<SignIn>` hidden with the typed email (`initialValues` is read only at
+mount) and presses Clerk's button once (`clerk-session.tsx`), then shows Clerk as soon as it leaves its first
+step, or after 2 seconds, so errors, CAPTCHA and sign-up checks are seen. Clerk still does all of the
+authentication: the page never calls `signIn.create` itself, or the CAPTCHA and sign-up paths would need a
+second implementation.
+
+Clerk loads at once, as before, when `clerkNeededNow` says so (`clerk-session-hint.ts`): a `__client_uat`
+cookie that is not `0` (a live Clerk session), a `#/` fragment (Google, or a later Clerk step), a workspace
+chosen ahead, or **Use another email**. It is decided once when the form mounts: Clerk changes the fragment
+and writes the cookie while a person signs in, and a second look would remount it and lose the sign-in.
+
+Traps:
+
+- **A new sign-in method in Cloud's Clerk** (Microsoft, a password) needs this form changed too. A self-hosted
+  server keeps Clerk's own form for that reason.
+- **The press depends on Clerk's class names** `.cl-signIn-start`, `.cl-formButtonPrimary`,
+  `.cl-socialButtonsBlockButton__google` and `.cl-formFieldInput`. If an upgrade renames them nothing is
+  pressed, and after 5 seconds Clerk's form is shown: check them with real Clerk on an upgrade
+  (`e2e/support/fake-clerk.ts` only copies them).
+- **Trying again** takes `ClerkProvider` off the page for one render first: its library keeps one instance per
+  page, which a remount in the same render would get back, failed. A chunk that fails twice reloads the page.
+- The email is not stored and not put in the address.
 
 ### Switching workspace
 

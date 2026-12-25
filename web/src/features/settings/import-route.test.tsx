@@ -1,12 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { permissionsOf, rolesOf } from '../../test-roles';
 import { ImportRoute } from './import-route';
 
 const { api, InvalidRequestError } = vi.hoisted(() => ({
-  api: { me: vi.fn(), config: vi.fn(), agents: vi.fn(), invites: vi.fn(), createInvite: vi.fn(), revokeInvite: vi.fn() }, InvalidRequestError: class extends Error {},
+  api: { me: vi.fn(), config: vi.fn(), agents: vi.fn(), roles: vi.fn() }, InvalidRequestError: class extends Error {},
 }));
+const invitesApi = vi.hoisted(() => ({ list: vi.fn(), bulk: vi.fn(), create: vi.fn(), resend: vi.fn(), revoke: vi.fn(), opened: vi.fn() }));
+vi.mock('../../api/invites', () => ({ invitesApi }));
 const imports = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), preview: vi.fn(), start: vi.fn(), cancel: vi.fn(), setKey: vi.fn(), report: vi.fn(), undo: vi.fn(),
   people: vi.fn(), link: vi.fn(), unlink: vi.fn(), syncNow: vi.fn(), pauseSync: vi.fn(), switch: vi.fn() }));
 // The email channels the I have switched question reads: one, that received mail.
@@ -37,7 +39,8 @@ beforeEach(() => {
   api.config.mockResolvedValue({ billing: { enabled: false } });
   imports.people.mockResolvedValue({ items: [] });
   api.agents.mockResolvedValue({ items: [] });
-  api.invites.mockResolvedValue({ items: [] });
+  api.roles.mockResolvedValue({ items: [] });
+  invitesApi.list.mockResolvedValue({ items: [], can_email: true, seats_left: null });
 });
 
 test('a later action clears what an earlier one said', async () => {
@@ -92,8 +95,7 @@ test('a later people action clears what an earlier one said', async () => {
   const sam = { id: '33333333-3333-4333-8333-333333333333', email: 'sam@acme.example', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null, public_name: null,
     deactivated_at: null, last_active_at: null, open_conversations: 0 };
   api.agents.mockResolvedValue({ items: [sam] });
-  api.invites.mockResolvedValue({ items: [] });
-  api.createInvite.mockRejectedValue(new InvalidRequestError('No seat left for an invite'));
+  invitesApi.bulk.mockRejectedValue(new InvalidRequestError('No seat left for an invite'));
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ImportRoute /></QueryClientProvider>);
   fireEvent.click(await screen.findByRole('button', { name: 'Invite Bob by email' }));
   expect(await screen.findByText('No seat left for an invite')).toBeInTheDocument();
@@ -151,4 +153,46 @@ test('a switch pressed again after a failure goes under the same Idempotency-Key
   await waitFor(() => expect(imports.switch).toHaveBeenCalledTimes(2));
   const [first, second] = imports.switch.mock.calls;
   expect(second[1]).toBe(first[1]);
+});
+
+test('a role that imports without reading the team is offered no invite and shown no error for it', async () => {
+  const me = await api.me();
+  api.me.mockResolvedValue({ ...me, permissions: ['imports:run', 'imports:read', 'conversations:read'] });
+  imports.list.mockResolvedValue({ items: [previewed] });
+  imports.people.mockResolvedValue({ items: [
+    { external_id: '102', name: 'Bob', email: 'bob@old.example', active: true, linked_agent_id: null, linked_by_email: false, pending: false, updated_at: '2026-10-22T08:00:00Z' }] });
+  // The real client refuses a read the person has no permission for.
+  api.agents.mockRejectedValue(new Error('not allowed'));
+  invitesApi.list.mockRejectedValue(new Error('not allowed'));
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ImportRoute /></QueryClientProvider>);
+  expect(await screen.findByText('Bob')).toBeInTheDocument();
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  expect(api.agents).not.toHaveBeenCalled();
+  expect(invitesApi.list).not.toHaveBeenCalled();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Invite/ })).not.toBeInTheDocument();
+});
+
+test('an import or undo that finishes reads the groups again, which the sidebar lists', async () => {
+  imports.list.mockResolvedValue({ items: [{ ...previewed, kind: 'undo', state: 'running' }] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidated = vi.spyOn(client, 'invalidateQueries');
+  render(<QueryClientProvider client={client}><ImportRoute /></QueryClientProvider>);
+  await waitFor(() => expect(client.getQueryData(['imports'])).toBeDefined());
+  await act(async () => {});
+  imports.list.mockResolvedValue({ items: [{ ...previewed, kind: 'undo', state: 'finished' }] });
+  await act(async () => { await client.refetchQueries({ queryKey: ['imports'] }); });
+  await waitFor(() => expect(invalidated).toHaveBeenCalledWith({ queryKey: ['groups'] }));
+});
+
+test('an import that finishes reads the groups, the account and the setup steps again', async () => {
+  imports.list.mockResolvedValue({ items: [{ ...previewed, state: 'running' }] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidated = vi.spyOn(client, 'invalidateQueries');
+  render(<QueryClientProvider client={client}><ImportRoute /></QueryClientProvider>);
+  await waitFor(() => expect(client.getQueryData(['imports'])).toBeDefined());
+  await act(async () => {});
+  imports.list.mockResolvedValue({ items: [{ ...previewed, state: 'finished' }] });
+  await act(async () => { await client.refetchQueries({ queryKey: ['imports'] }); });
+  for (const key of ['me', 'setup', 'groups']) await waitFor(() => expect(invalidated).toHaveBeenCalledWith({ queryKey: [key] }));
 });

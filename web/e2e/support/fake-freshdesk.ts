@@ -8,6 +8,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ports, scratchDir } from './checkout';
 
+// Two groups (#442): Billing (Alice and Bob) takes every 3rd ticket, Technical (Alice) every 3rd from the second.
+const groups = [
+  { id: 7001, name: 'Billing', agent_ids: [101, 102] },
+  { id: 7002, name: 'Technical', agent_ids: [101] },
+].map((group) => ({ ...group, description: null, business_hour_id: null, escalate_to: null, created_at: '2024-01-02T09:00:00Z', updated_at: '2024-01-02T09:00:00Z' }));
+const groupOf = (id: number) => id % 3 === 0 ? 7001 : id % 3 === 1 ? 7002 : null;
+
 // A local Freshdesk API v2 built from the public API documentation, serving only the documented
 // endpoints the importer reads: account, agents, companies, contacts (paged with Link headers),
 // tickets (paged, updated_since), a single ticket, archived tickets and their conversations,
@@ -32,12 +39,15 @@ import { ports, scratchDir } from './checkout';
 //     (resolved) and 3 (closed) resolved at 40 minutes, closed ones closed at 45
 //   canned responses: folder 801 "General" holds 2 (ids 9101, 9102), personal folder 802 "My drafts" holds 1 (id 9103)
 //   tags: every 3rd ticket "billing"; ticket ids 1, 4, 7, ... "shipping" and "vip"
+//   ticket fields (#443): "Order number" (text) on every ticket, "Plan" (dropdown) on every 2nd (150); none needed to close
+//   groups (#442): "Billing" holds 100 tickets (ids 3, 6, ...), "Technical" 100 (ids 1, 4, ...), 100 have none
 // Between two steps of a test, changeTicket answers in Freshdesk after the import (#98, the sync until the
 // team switches): the ticket gets a newer updated_at, a new status, the tag "followup" and one more customer
 // reply with an attachment (id 920_000 + ticket id), as a ticket a team still works in Freshdesk does.
 export const fixture = {
   tickets: 300, archivedTicket: 150, contacts: 120, inactiveContacts: 12, messages: 960, attachments: 40, timeEntries: 15,
-  searchableTicket: 42, searchableWord: 'Rotterdam', savedReplies: 2, personalCanned: 1,
+  searchableTicket: 42, searchableWord: 'Rotterdam', savedReplies: 2, personalCanned: 1, orderNumbers: 300, plans: 150,
+  billingTickets: 100, technicalTickets: 100,
   kbArticleCreatedAt: '2023-05-01T09:00:00Z', kbArticleUpdatedAt: '2023-06-01T09:00:00Z',
 } as const;
 
@@ -145,6 +155,11 @@ export class FakeFreshdesk {
       json(response, 200, { account_id: 4242, account_name: 'Acme', account_domain: 'acme.freshdesk.com' });
     } else if (path === '/api/v2/agents') {
       this.page(response, url, this.agents());
+    } else if (path === '/api/v2/groups') {
+      this.page(response, url, groups);
+    } else if (parts[0] === 'groups' && parts.length === 2) {
+      const group = groups.find((item) => item.id === id);
+      json(response, group ? 200 : 404, group ?? { message: 'not found' });
     } else if (path === '/api/v2/companies') {
       this.page(response, url, [501, 502, 503].map((companyID, index) => ({ id: companyID, name: ['Globex', 'Initech', 'Umbrella'][index], created_at: iso(epoch), updated_at: iso(epoch) })));
     } else if (path === '/api/v2/contacts') {
@@ -158,6 +173,11 @@ export class FakeFreshdesk {
     } else if (parts[0] === 'contacts' && parts.length === 2) {
       const contact = this.contacts().find((item) => item.id === id);
       json(response, contact ? 200 : 404, contact ?? { message: 'not found' });
+    } else if (path === '/api/v2/ticket_fields') {
+      json(response, 200, [
+        { id: 10, name: 'cf_order_number', label: 'Order number', type: 'custom_text', default: false, required_for_closure: false },
+        { id: 11, name: 'cf_plan', label: 'Plan', type: 'custom_dropdown', default: false, required_for_closure: false, choices: ['Free', 'Pro'] },
+      ]);
     } else if (path === '/api/v2/canned_response_folders') {
       if (this.options.cannedUnavailable) { json(response, 404, { message: 'not found' }); return; }
       this.page(response, url, [
@@ -291,8 +311,9 @@ export class FakeFreshdesk {
     const ticket: Record<string, unknown> = {
       id, subject, status: repeated ? [4, 5][id % 2] : [2, 3, 4, 5][id % 4], priority: [1, 2, 3, 4][id % 4], source: 1, type: id % 2 ? 'Question' : 'Problem',
       spam: false, deleted: false, requester_id: 1001 + requesterIndex(id), responder_id: id % 4 === 0 ? 101 : null,
-      company_id: null, group_id: null, tags: [...(id % 3 === 0 ? ['billing'] : []), ...(id % 3 === 1 ? ['shipping', 'vip'] : [])],
+      company_id: null, group_id: groupOf(id), tags: [...(id % 3 === 0 ? ['billing'] : []), ...(id % 3 === 1 ? ['shipping', 'vip'] : [])],
       due_by: null, fr_due_by: null, cc_emails: [], fwd_emails: [], to_emails: null,
+      custom_fields: { cf_order_number: `A-${10_000 + id}`, cf_plan: id % 2 === 0 ? (id % 4 === 0 ? 'Pro' : 'Free') : null },
       created_at: iso(created), updated_at: iso(created + 30 * 60_000),
     };
     const change = this.changed.get(id);

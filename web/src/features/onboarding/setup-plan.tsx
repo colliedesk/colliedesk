@@ -12,8 +12,10 @@ import { stepTitle, stepWords } from './plan-words';
 import { firstOpenStep, stepPath } from './setup-flow-path';
 import { planMessages as p } from './setup-plan-messages';
 import { setupMessages } from './setup-messages';
-import { nothingToDo, offerKeys, visibleSteps } from './setup-steps';
+import { canAnswerTest, nothingToDo, offerKeys, stepIsSettled, visibleSteps } from './setup-steps';
 import { useDismissStep } from './use-dismiss-step';
+import { useTestMessage } from './use-test-message';
+import { messages } from '../../messages';
 import './setup-plan.css';
 
 // The marks of a step: an empty ring (to do), dashed (running), a danger ring with "!" (attention), the ok disc with
@@ -29,6 +31,8 @@ interface PlanRowProps {
   progress: SetupProgress;
   timezone: string;
   next: boolean;
+  // main: Start is the page's filled button; it is a plain one while the test message is.
+  main: boolean;
   dismiss: ReturnType<typeof useDismissStep>;
   // canChange: the person may set steps aside (workspace:update); without it the row has no menu.
   canChange: boolean;
@@ -36,7 +40,7 @@ interface PlanRowProps {
 
 // PlanRow is one step: its mark, its name (the link to its screen) with where it stands, the minutes it takes or
 // Start for the next one, and a menu to dismiss it or bring it back. A done step has no menu.
-function PlanRow({ step, progress, timezone, next, dismiss, canChange }: PlanRowProps) {
+function PlanRow({ step, progress, timezone, next, main, dismiss, canChange }: PlanRowProps) {
   const stateID = useId();
   const title = stepTitle(step, progress.answers);
   const dismissed = step.status === 'dismissed';
@@ -45,7 +49,7 @@ function PlanRow({ step, progress, timezone, next, dismiss, canChange }: PlanRow
   return <li className="plan-step" data-status={step.status} data-next={next || undefined} data-step={step.key} aria-busy={busy || undefined}>
     <StepMark status={step.status} />
     <span className="plan-step-text"><a href={href} aria-describedby={stateID}>{title}</a><span id={stateID} className="plan-step-state">{stepWords(step, progress, timezone)}</span></span>
-    {next ? <span className="plan-step-end"><a className="button primary-action" href={href} aria-label={p.startStep(title)}>{p.start}</a></span>
+    {next ? <span className="plan-step-end"><a className={main ? 'button primary-action' : 'button'} href={href} aria-label={p.startStep(title)}>{p.start}</a></span>
       : step.status === 'not_started' ? <span className="plan-step-end plan-step-time">{setupMessages.time[step.key]}</span> : <span className="plan-step-end" />}
     {step.status === 'done' || !canChange ? <span /> : <RowMenu label={title} items={[{ key: dismissed ? 'restore' : 'dismiss', label: dismissed ? p.bringBack : p.dismiss,
       onSelect: () => dismiss.change(step.key, title, dismissed) }]} />}
@@ -53,9 +57,20 @@ function PlanRow({ step, progress, timezone, next, dismiss, canChange }: PlanRow
   </li>;
 }
 
+// TryReply sends the person a test message to answer: the first thing on the plan until a reply went out.
+function TryReply({ navigate }: { navigate: (href: string) => void }) {
+  const { send, pending, failed } = useTestMessage(navigate);
+  const title = useId();
+  return <section className="plan-try" aria-labelledby={title}>
+    <div><h2 id={title}>{p.tryReply}</h2><p className="muted-copy">{messages.sendTestMessageHint}</p></div>
+    <button type="button" className="primary-action" disabled={pending} onClick={send}>{messages.sendTestMessage}</button>
+    {failed && <p role="alert" className="error-copy">{failed}</p>}
+  </section>;
+}
+
 // SetupPlan is /setup: the answers said back, how far the plan is, its steps in order with Start on the next one,
 // Move my data for me while the history is still to move, then the offers (Try more) and the way to the inbox.
-export function SetupPlan({ progress, me, heading }: { progress: SetupProgress; me: Me; heading: RefObject<HTMLHeadingElement | null> }) {
+export function SetupPlan({ progress, me, heading, navigate }: { progress: SetupProgress; me: Me; heading: RefObject<HTMLHeadingElement | null>; navigate: (href: string) => void }) {
   const dismiss = useDismissStep();
   const config = useQuery({ queryKey: ['public-config'], queryFn: api.config });
   const steps = visibleSteps(progress, me);
@@ -69,11 +84,13 @@ export function SetupPlan({ progress, me, heading }: { progress: SetupProgress; 
   // an import running or done takes it away.
   const moving = importStep && config.data?.billing.enabled === true && importStep.status !== 'done' && importStep.state !== 'running'
     && (progress.migration_request !== null || importStep.status === 'not_started' || importStep.status === 'needs_attention');
+  // The test message is for the first reply still to come.
+  const tryReply = plan.some((step) => step.key === 'first_reply' && !stepIsSettled(step)) && progress.steps.some((step) => step.key === 'email' && canAnswerTest(step.state, step.detail));
   const timezone = me.timezone;
   // Dismissing a step and the About your team answers are the workspace's (workspace:update): a person without it
   // gets neither, instead of a press that can only fail.
   const canChange = can(me, 'workspace:update');
-  const row = (step: SetupStep) => <PlanRow key={step.key} step={step} progress={progress} timezone={timezone} next={step.key === next} dismiss={dismiss} canChange={canChange} />;
+  const row = (step: SetupStep) => <PlanRow key={step.key} step={step} progress={progress} timezone={timezone} next={step.key === next} main={!tryReply} dismiss={dismiss} canChange={canChange} />;
   return <>
     <div className="setup-flow-title">
       <h1 ref={heading} tabIndex={-1}>{p.title}</h1>
@@ -81,6 +98,7 @@ export function SetupPlan({ progress, me, heading }: { progress: SetupProgress; 
         ? <><p className="setup-flow-lead">{progress.summary}</p>{canChange && <a className="link-action" href="/setup/about/agents?edit=1">{p.editAnswers}</a>}</>
         : canChange && <><p className="setup-flow-lead">{p.empty}</p><a className="link-action" href="/setup/about/agents">{p.answerQuestions}</a></>}</div>
     </div>
+    {tryReply && <TryReply navigate={navigate} />}
     {progress.complete ? <p className="plan-complete" role="status"><CheckCircleIcon /><span>{p.complete}</span></p>
       : <div className="plan-progress"><span className="setup-count">{p.progress(done + dismissed, plan.length, dismissed)}</span>
         <div className="setup-segments" role="progressbar" aria-label={p.progressLabel} aria-valuemin={0} aria-valuemax={plan.length} aria-valuenow={done + dismissed}>

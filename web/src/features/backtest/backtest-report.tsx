@@ -12,6 +12,8 @@ import { backtestMessages as m } from './backtest-messages';
 import { modelName, shares } from './backtest-format';
 import type { Tally } from './backtest-format';
 import { groupLive, isLive } from './backtest-data';
+import { ByProcedure, ProcedureNotices } from './backtest-procedures';
+import type { ChangedProcedure } from './backtest-procedures';
 import { BeforeAndAfter, ModelSwitch, ModelsCompared, WaitingCard } from './backtest-compare';
 import type { CompareLinks } from './backtest-compare';
 import { CameIn, SortedList, SortingProgress, SortingTypes, sortingLive } from './backtest-sorting';
@@ -55,6 +57,8 @@ export interface BacktestReportProps {
   links: BacktestLinks;
   // autoAnswer is "Auto-answer on replay" (#281), under Totals: what this run does for auto-answer.
   autoAnswer?: ReactNode;
+  // changed: the procedures a try read that were edited since.
+  changed?: ChangedProcedure[];
   onRun: () => void;
   // onRunAgain opens the dialog on the shown run's conversations.
   onRunAgain?: () => void;
@@ -154,7 +158,7 @@ function Totals({ run, links, readsRows }: { run: Backtest; links: BacktestLinks
     <header><div className="heading-with-tip"><h2 id="bt-totals">{m.totalsTitle}</h2><HelpTip label={m.totalsTitle} text={m.totalsTip} link={{ href: m.docs, label: m.learnMore }} /></div>
       <a className="results-sublink" href={m.docs} target="_blank" rel="noopener">{m.learnMore}</a>
       {isLive(run) ? <span className="bt-so-far">{m.soFar(scored, counts.sampled)}</span>
-        : run.state === 'finished' && counts.pending === 0 && counts.failed === 0 ? <span className="bt-so-far">{m.replayed(scored)}</span>
+        : run.state === 'finished' && counts.pending === 0 && counts.failed === 0 && counts.no_procedure === 0 ? <span className="bt-so-far">{m.replayed(scored)}</span>
           : <span className="bt-so-far">{m.scoredOf(scored, counts.sampled)}</span>}
     </header>
     <div className="bt-three">{backtestScores.map((score) => <div key={score}>
@@ -251,6 +255,8 @@ function Causes({ run, links, readsRows, writesArticles }: { run: Backtest; link
 
 // rowState says why a row has no score: not replayed yet, being scored, failed, or left when the run ended.
 function rowState(row: BacktestRow, run: Backtest) {
+  // A longer sentence squeezes the subject to a few letters on a phone.
+  if (row.error_code === 'procedure_pick_failed') return m.procedures.failed;
   if (row.state === 'failed') return m.notScored(row.error_code ?? 'failed');
   if (!isLive(run)) return m.notReplayedStopped;
   return row.state === 'drafted' ? m.scoringRow : m.notReplayedYet;
@@ -265,13 +271,20 @@ function Rows(props: BacktestReportProps & { run: Backtest }) {
   if (filter.tag) chips.push({ key: 'tag', field: m.tag, value: filter.tag === 'none' ? m.noTag : tags.find((tag) => tag.tag_id === filter.tag)?.name ?? filter.tag });
   if (filter.cause) chips.push({ key: 'cause', field: m.why, value: m.cause[filter.cause] });
   if (filter.auto_answer) chips.push({ key: 'auto_answer', field: m.autoAnswer.chip, value: m.autoAnswer.part[filter.auto_answer] });
+  const p = m.procedures;
+  // What the list can be cut by: each procedure, and in a try what none fitted or none could be chosen for.
+  const procedures = [...run.by_procedure.map((item) => ({ value: item.id, name: item.name })),
+    ...(run.counts.no_procedure > 0 || filter.procedure === 'none' ? [{ value: 'none', name: p.none }] : []),
+    ...(run.counts.pick_failed > 0 || filter.procedure === 'failed' ? [{ value: 'failed', name: p.failed }] : [])];
+  if (filter.procedure) chips.push({ key: 'procedure', field: p.head, value: procedures.find((item) => item.value === filter.procedure)?.name ?? filter.procedure });
+  if (filter.handed_off) chips.push({ key: 'handed_off', field: p.handedChip, value: p.yes });
   const without = (key: keyof BacktestFilter) => { const next = { ...filter }; delete next[key]; return next; };
   // All counts every row the list holds, those not scored (stopped, failed) included.
-  const total = run.counts.drafted + run.counts.failed + run.counts.pending;
+  const total = run.counts.drafted + run.counts.failed + run.counts.pending + run.counts.no_procedure;
   const from = rows && rows.items.length > 0 ? (props.page - 1) * 50 + 1 : 0;
   const cells = (row: BacktestRow) => <>
     <span className="bt-row-title"><strong>{row.subject}</strong><span>{[row.number !== null ? `#${row.number}` : '', ...row.tags.map((tag) => tag.name)].filter(Boolean).join(' · ')}</span></span>
-    {row.score ? <ScoreMark score={row.score} /> : <span className="bt-score" data-score="none">{rowState(row, run)}</span>}
+    {row.score ? <ScoreMark score={row.score} /> : <span className="bt-score" data-score="none">{row.state === 'no_procedure' ? m.procedures.none : rowState(row, run)}</span>}
     <span className="bt-row-cause">{row.cause ? m.cause[row.cause] : ''}</span>
     {/* Its label shows where the rows stack (no column head says what it is). */}
     <span className="bt-row-sim">{row.similarity !== null && <><span className="bt-sim-label">{m.rowsHead.match} </span>{Math.round(row.similarity * 100)}%</>}</span>
@@ -287,6 +300,8 @@ function Rows(props: BacktestReportProps & { run: Backtest }) {
           {backtestScores.map((score) => <button key={score} type="button" aria-pressed={filter.score === score}
             onClick={() => onFilter({ ...filter, score })}>{m.score[score]} {run.totals[score]}</button>)}
         </div>
+        {procedures.length >= 2 && <label>{p.head} <select value={filter.procedure ?? ''} onChange={(event) => onFilter(event.target.value ? { ...filter, procedure: event.target.value } : without('procedure'))}>
+          <option value="">{p.any}</option>{procedures.map((item) => <option key={item.value} value={item.value}>{item.name}</option>)}</select></label>}
         {tags.length + (untagged ? 1 : 0) >= 2 && <label>{m.tag} <select value={filter.tag ?? ''} onChange={(event) => onFilter(event.target.value ? { ...filter, tag: event.target.value } : without('tag'))}>
           <option value="">{m.anyTag}</option>{tags.map((tag) => <option key={tag.tag_id} value={tag.tag_id ?? ''}>{tag.name}</option>)}
           {untagged && <option value="none">{m.noTag}</option>}</select></label>}
@@ -325,8 +340,11 @@ function groups(runs: Backtest[]): Backtest[][] {
 
 // pickerOptions labels one option per comparison, with its time; two that read the same to the minute get their seconds.
 function pickerOptions(runs: Backtest[], timezone: string) {
-  const label = (group: Backtest[], seconds: boolean) => m.runOption(formatDateTime(group[0].created_at, timezone, { seconds }), group[0].counts.sampled,
-    group.length > 1 ? m.modelsCount(group.length) : group[0].draft.model);
+  const label = (group: Backtest[], seconds: boolean) => {
+    const when = formatDateTime(group[0].created_at, timezone, { seconds });
+    return m.runOption(group[0].purpose === 'procedures' ? `${when} · ${m.procedures.runs}` : when, group[0].counts.sampled,
+      group.length > 1 ? m.modelsCount(group.length) : group[0].draft.model);
+  };
   const all = groups(runs);
   const plain = all.map((group) => label(group, false));
   return all.map((group, index) => ({ id: group[0].id, label: plain.filter((text) => text === plain[index]).length > 1 ? label(group, true) : plain[index] }));
@@ -345,11 +363,13 @@ export function BacktestReport(props: BacktestReportProps) {
     if (wasLive.current && !runLive && (document.activeElement === null || document.activeElement === document.body)) document.getElementById('bt-run-again')?.focus();
     wasLive.current = runLive;
   }, [runLive]);
+  // A try of procedures has no models to compare and no run again: it starts from Procedures.
+  const trial = run?.purpose === 'procedures';
   // Not found is not a failed connection: Try again would find nothing; the next step is the newest run.
   const header = <header className="results-header">
     <div className="results-title">
-      <h1 id="bt-title" tabIndex={-1}>{m.title}</h1>
-      <p>{m.lead}</p>
+      <h1 id="bt-title" tabIndex={-1}>{trial ? m.procedures.title : m.title}</h1>
+      {!trial && <p>{m.lead}</p>}
       {!props.gone && !props.failed && <p className="results-muted">{run ? <span>{m.ranBy(formatDate(run.created_at, props.timezone), run.trigger === 'import' ? null : run.requested_by?.name ?? null)} · </span>
         : props.meta ? <span>{props.meta} · </span> : null}<span>{m.timesIn(props.timezone)}</span></p>}
     </div>
@@ -362,7 +382,7 @@ export function BacktestReport(props: BacktestReportProps) {
             onChange={(event) => props.links.run(event.target.value)}>
             {pickerOptions(runs, props.timezone).map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></>}
         {/* A run that replayed nothing has no conversations to run again on: the next step is a new backtest. */}
-        {replayed(run.counts) > 0 && props.onRunAgain ? <button id="bt-run-again" type="button" onClick={props.onRunAgain}>{m.runAgain}</button>
+        {replayed(run.counts) > 0 && !trial && props.onRunAgain ? <button id="bt-run-again" type="button" onClick={props.onRunAgain}>{m.runAgain}</button>
           : <button id="bt-run-again" type="button" onClick={props.onRun}>{m.runBacktest}</button>}
         <RowMenu label={m.more} items={[{ key: 'new', label: m.newBacktest, onSelect: props.onRun }, { key: 'delete', label: m.delete, danger: true, onSelect: props.onDelete }]} />
       </div>)}
@@ -409,16 +429,21 @@ export function BacktestReport(props: BacktestReportProps) {
     <ModelSwitch run={run} links={props.links} />
     {isLive(run) && (sortingLive(s) ? <SortingProgress run={run} /> : <Progress run={run} />)}
     <Notices run={run} isAdmin={isAdmin} addProvider={props.links.addProvider} />
+    <ProcedureNotices run={run} changed={props.changed ?? []} />
     {/* A comparison or a run again sorted once: the sorting shown is an earlier run's. */}
     {s?.from_run && <div className="results-notices"><div className="results-notice"><p data-quiet="state">{run.sample_of_run_id !== null
       ? <><strong>{m.sortingFrom(formatDay(s.from_run.created_at, props.timezone))}</strong>{m.sortingFromTail}</> : m.sortedOnceGroup}</p></div></div>}
     <BeforeAndAfter run={run} timezone={props.timezone} links={props.links} />
     <ModelsCompared run={run} readsRows={access.readsRows} tagLink={(tag, children) => props.links.filter({ tag }, children)} />
     {replays && (run.counts.scored > 0 || !isLive(run)) && <>
+      {trial && <ByProcedure run={run} links={props.links} readsRows={access.readsRows} />}
       <Totals run={run} links={props.links} readsRows={access.readsRows} />
-      {props.autoAnswer}
-      <ByTag run={run} links={props.links} readsRows={access.readsRows} />
-      <ByType run={run} />
+      {!trial && <>
+        {props.autoAnswer}
+        <ByTag run={run} links={props.links} readsRows={access.readsRows} />
+        <ByType run={run} />
+        <ByProcedure run={run} links={props.links} readsRows={access.readsRows} />
+      </>}
       <Causes run={run} links={props.links} readsRows={access.readsRows} writesArticles={access.writesArticles} />
       <Rows {...props} run={run} />
     </>}

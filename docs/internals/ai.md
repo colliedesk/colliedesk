@@ -10,7 +10,7 @@ request that proves an endpoint, key and model work) and `Stream` (the answer ha
 written, for the help center's chat only; see [AI chat](ai-chat.md)). A `Request` carries a model, an
 effort level (`low`, `medium`, `high`), Colliedesk's own system text (optionally in blocks, one of
 which may end a cached prefix), the conversation, an output limit and an optional JSON Schema. There
-are no sampling knobs and no tool use:
+are no sampling knobs, and only reply drafts send tools ([Lookups](#lookups)):
 
 1. Claude models refuse `temperature`, `top_p` and `top_k` (HTTP 400 since 2026-10-21). Turning
    thinking off (`NoThinking`) is sent only to models that take it at the effort asked (Claude Haiku
@@ -26,8 +26,9 @@ are no sampling knobs and no tool use:
 5. Team features do not stream: they run as background tasks, so an answer is a resource the web
    app, the API and MCP read the same way. Only the end-user chat streams; a stream never asks for a
    refusal fallback, because text already shown cannot be replaced by another model's.
-6. No tool use: the model never acts. The worst a bad answer can do is a suggestion a person
-   declines or a draft a person rewrites.
+6. Tools only read, and only for reply drafts. The model still never acts: it sends nothing and writes
+   nothing, and a person reads every draft that looked something up. The worst a bad answer can do is
+   a suggestion a person declines or a draft a person rewrites.
 
 ## One call is one attempt
 
@@ -120,7 +121,49 @@ is `blocked_address`, so Settings can say the address is on a private network.
 
 Claude's prompt cache is isolated per Anthropic organization and workspace, not per Colliedesk
 workspace, and a hit needs a byte-identical prefix: it cannot return one workspace's text to another,
-it only makes a repeated prefix cheaper. Colliedesk keeps no AI answers in memory.
+it only makes a repeated prefix cheaper. Colliedesk keeps no AI answers in memory. OpenAI-compatible
+servers cache by themselves, without a marker; the marks below change nothing in their requests
+(`TestSystemPartsSendTheSameBodyAsSystem`).
+
+What is cached (`aiprovider.Request`: a `SystemPart` marked `Cache`, and `CacheHistory`):
+
+- **Help chat**: the rules, the workspace's block and, when it fits, the whole knowledge base are one
+  cached system prefix; the history is cached after it (automatic caching). A pre-warm request writes
+  the prefix when a visitor focuses the question, unless a call used it in the last 4 minutes
+  ([ai-chat.md](ai-chat.md)).
+- **Evals**: the chat eval (the help chat's prompt); the MCP task eval (tools and instructions, and
+  automatic caching, so each turn of a task reads the earlier ones); `collie intake-eval` (the system
+  prompt, and with `--runs` above 1 the case's messages too, asked that many times in a row).
+
+What is not cached, and why:
+
+- **Reply drafts** (system prompt 1,332 bytes), **triage** (1,023) and the **backtest judge** (1,237,
+  about 310–410 tokens): the system prompt is under the 512-token minimum, and everything else in their
+  prompts differs from ticket to ticket, so a mark would save little or nothing.
+- The **backtest's sorting** (957 bytes and the category list), the **knowledge base conflict check**
+  (692) and **knowledge base article drafts** (802): short system prompts, marked neither.
+- **Live AI intake**: it marks nothing. Its system prompt is about 1,600 bytes, near the minimum, and
+  the rest differs from card to card.
+
+The lifetime is five minutes and each read starts it again for free; a write costs 1.25 times the input
+price. The one-hour lifetime costs 2 times and is not used: an eval reads its shared parts again within
+seconds, and a help chat's next question usually follows within minutes (a quiet one writes the prefix
+again).
+
+Claude caches a prefix only above a minimum length; under it there is no error, just no cache. Claude
+Opus 5.6 and 5.5, Sonnet 5.6 and 5.5 and Haiku 5.5 need 512 tokens; other models differ, see
+[Claude's prompt caching reference](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
+Changing the tools or the system prompt loses the cache, and requests sent in parallel read it only
+once the first answer has started; changing `output_config.format` loses it too
+([structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)).
+Checked against those pages on 2026-12-24.
+
+The evals print what their calls used: input, cache write, cache read and output tokens, the hit rate
+(cache read ÷ all prompt tokens) and the cost, priced call by call. A figure the provider does not
+report, or a model with no listed price, is `unknown` (`null` in JSON), never 0; an OpenAI-compatible
+server's cache writes are always unknown, and its cache reads until it reports a cached token. The eval prices are
+list prices in `internal/evalprice`, which only tests import; `intake-eval` uses the operator's
+`ai.server.prices`.
 
 ## Settings: providers, slots, consent
 
@@ -674,6 +717,124 @@ Migrations `20261129100000-ai-backtests`, `20261129101000-ai-backtest-sorting` a
    denominator; deleting the earlier run sets `sample_of_run_id` NULL and drops `before`. A `sample_of`
    of another workspace is the same 404 as one that never existed.
 
+## Procedures
+
+Migration `20261229100000-ai-procedures`, `server/internal/ai/procedure*.go`, issue #825. A team's
+instructions for one kind of request: versioned text like a saved reply, plus the lookup tools a draft
+under it may use.
+
+- **The pick is its own call, with no tools** (`procedurePickRequest`): names and "use when" of the live
+  procedures in the system turn, the customer's thread as data, an answer limited by schema to `p1…` or
+  `none`. It is written on the draft before the call that may look something up, and a retried attempt
+  keeps it, so nothing a customer or another system says later moves a draft to other tools.
+- **A pick that does not work out is `failed`, not `none`:** the draft is still written, looks nothing
+  up and is never sent by AI. A retryable provider error retries the task first; after 10 s
+  (`pickTimeout`) or a refusal it is `failed`.
+- **No live procedure, no change:** no pick, and the draft request is byte-identical to one from before.
+- **Tools.** Under a procedure the session offers only `allowed tools ∩ the version's tools`, and each
+  call is checked again that this version is still the live one (turning it off holds for a running
+  draft). Once any procedure is live, a draft that follows none (`none`, `failed`, or asked for none)
+  looks nothing up.
+- **Never sent by AI.** `procedure_version IS NOT NULL` or `procedure_pick='failed'` excludes the draft
+  (`autoanswer`), stops a held send, and keeps it out of an article's count. `none` follows #281 as
+  before: the owner's decision, or a team with one procedure would lose auto-answer everywhere.
+- **What AI reads is the live version, not the newest.** Turning on or off adds no version. A restore
+  from the trash or of a version comes back not live, as does a restored workspace backup.
+- **The procedure's text is a source for warnings:** an address or link it names was not made up. It is
+  escaped into the system turn, before Colliedesk's rules that win over it.
+- **Numbers are read from `ai_drafts`, 30 days back**, not kept: there is no counter to drift.
+- **The trash is purged by the AI worker's sweep** after 30 days; drafts keep `procedure_name`.
+- **A try (`purpose='procedures'`)** picks then drafts under the newest version of the chosen
+  procedures and calls no lookup server: other systems show today's data, not that day's. It needs 20
+  answered conversations and sorts nothing. A plain backtest snapshots the live procedures when it
+  starts (`ai_backtest_runs.procedures`); the auto-answer check uses none, so it measures what AI may
+  send.
+
+### Suggested from history
+
+Migration `20261230100000-ai-procedure-suggestions`, `ai/procedure_suggest.go`. One run: a grouping
+call over the newest 200 solved conversations (subject and first 300 characters asked, masked), then
+one write per kind of at least 5 conversations, at most 8, reading up to 8 of them from
+`ai_retrieval_docs`.
+
+- **Nothing it writes can act by itself.** A suggestion is never live and carries `tools: []`; the
+  answer's schema has neither field. Customer text can steer the words, not what they may do, so the
+  safety is a person reading it: `confirm_live` once (`confirmed_at`), `warnings` for addresses, links
+  and numbers (none is vouched for), and MCP gives the text under `untrusted_customer_content` until
+  confirmed.
+- **Writes are chained**, one queued at a time, so a stop costs at most the call in flight; a run's
+  cost is read from its calls, so that one is counted.
+- **Lock order: task, then procedures or run**, as the worker records an answer. A stop and an undone
+  import cancel the tasks first, and again once they hold the other lock (the answer they waited for
+  may have queued the next write); the other order is a deadlock.
+- **Asking again makes no copy.** The grouping call gets the procedures outside the trash (name and
+  use_when, in the user turn as data: a suggestion's words came from customers) as not to be repeated, but the code is what holds: a kind with one of their names (any
+  case) is dropped before its write, and a write that comes back under a taken name is not kept
+  (`covered`, not counted in `kinds_found`). No name gets a number. No kind left ends the run
+  `finished` with nothing, not failed.
+- **A trial leaves out source conversations** (`candidatesFor`, purpose `procedures`): a procedure
+  graded on what it was written from scores high for no reason.
+- **Automatic once per workspace**, after an import, on the server's provider within the allowance
+  (`firstRunReason`, like the first backtest), less what backtests that have not ended are still to
+  spend by their estimates. Any earlier run, also a failed one, stops it; `too_few` sent nothing and
+  does not.
+- **Undo import** trashes a suggestion with more than half of its sources in that import when it is at
+  version 1 and never confirmed; it runs before the conversations are deleted, as that cascades the
+  sources away.
+- **The kinds are model text from history**: erased 90 days after the run ended.
+
+## Lookups
+
+A reply draft may read from the MCP servers its workspace added (`internal/lookup`, `ai/lookups.go`).
+Customer text reaches the model in the same request as the tools, so nothing here relies on the model
+behaving:
+
+- **Read-only twice.** A tool needs the server's `readOnlyHint` and an admin's tick. The hint alone is
+  the other system's word.
+- **Fingerprint.** The tick holds the SHA-256 of name, description, input schema and `readOnlyHint`.
+  Before the first call of an attempt the server is listed again; a tool that differs is not called and
+  is turned off for the workspace. The description is in it because the model reads it. Each call is
+  checked again, as it is reserved, against what the admin allows now, so turning a server or tool off
+  holds for a draft already running.
+- **The customer is Colliedesk's to name.** `customer_argument` is taken out of the schema the model
+  sees and filled with the contact's email. In what the model chose, any `@domain` that is not part of
+  the contact's whole address refuses the call, so quoting or spacing the local part hides nothing. A tool without it is allowed only as `any_customer`, and says so under the draft.
+- **Limits over all attempts of a draft**, counted from `ai_lookup_calls`: 3 rounds a writing, 5 sent
+  calls, 10 s a call, 20 s together, the turns that may call a tool within 45 s of the task, and
+  `lookup_per_day` for the workspace (a row is written under an advisory lock before anything is sent).
+  A retried task answers a repeated question from the log instead of asking again. No cache otherwise:
+  an answer is about one moment.
+- **A deploy stopping a lookup.** When the task's context is cancelled, nothing is recorded then about
+  the call or the list: the task is released and asks again, and a call already sent stays `started`,
+  counting toward the 5. The sweep closes it as `timeout` once it is a lease and two minutes old, so it
+  does count in `failed_30d` and reads as no answer in time; a task that runs again only after that
+  reads this `timeout` and does not ask again.
+- **No transaction is open** while a server or the provider is asked.
+- **Failure writes the draft anyway.** A provider that refuses the tools (bad request, unknown model)
+  gets the request a workspace without lookups sends, and is not offered that tool set again for an
+  hour (in memory, per workspace, key, provider, model and tool set).
+- **No `fallbacks` with tools:** nothing shows that a `fallback` block sent back beside a `tool_use` is
+  accepted. The assistant turn goes back as the provider wrote it, so thinking and its signature are
+  unchanged, and the output schema stays on every turn.
+- **No prompt caching for the loop:** writing the cache costs 1.25 times on every draft that has tools
+  and pays only when enough drafts really look something up. Measure it from the usage's `cache_*`
+  tokens and call counts before adding a breakpoint.
+- **Without an allowed tool the request is byte-identical** to one from before lookups.
+- **A [procedure](#procedures) narrows the tools**, never widens them.
+- **A looked-up draft** (`ai_drafts.looked_up`, set when any tool call was recorded) is never sent by
+  AI and never counts toward an article's gate: the other system's text can ask for anything.
+- **Nothing is looked up** for a sandbox, a backtest, or a live chat still going with a visitor who has
+  not proven the address (they would read the answer at once).
+- **The credential** is sealed (`tokenseal`, context `ai-lookup-server:<workspace>:<id>`), opened only
+  to build the request and set only on requests to the saved host; netguard dials, no redirect is
+  followed, a response is cut at 1 MB, and the SDK's errors, which can quote the address and body, are
+  reduced to a code at once. An answer that echoes the credential has it hidden before it is stored.
+- **The lookup's context carries only its deadline.** The MCP SDK reads values from a context, so a
+  call made while serving an MCP tool would send the caller's protocol version to the other server.
+
+Not used: the provider's own MCP connector (the credential would leave Colliedesk and the calls could
+not be checked), resources, prompts, sampling, elicitation and roots.
+
 ## Prompt injection: what is stopped and what is accepted
 
 Customer text can ask a model anything, and wrapping it as data only lowers the odds that the model obeys.
@@ -691,7 +852,15 @@ So nothing a model writes acts outside its feature's own narrow answer, and each
 - Autofix: an agent token sends only the text the preview built (`fix_text_edited`); Cursor gets a fixed
   opening and the title in `<customer-subject>` (`autofix.AgentPrompt`).
 
-Accepted: triage applied by itself may be talked into another priority, tag or assignee of the
+- A lookup's answer reaches the model as data in `<lookup_result>` with its closing tags escaped, and
+  the draft it helped write is read by a person ([Lookups](#lookups)).
+- A customer cannot pick the tools: the [procedure](#procedures) is chosen in a call with no tools, only
+  among the team's live ones, and a draft written under it is read by a person.
+
+Accepted: a tool allowed as `any_customer` can be talked into another customer's data by an order number
+in a message (the draft says so and a person sends it), and one server's answer can reach another's
+input; a message can talk the pick into another live procedure, or into none (a person reads the draft;
+under `none` the rules of #281 still hold); triage applied by itself may be talked into another priority, tag or assignee of the
 workspace's own (the admin chose the parts, and Undo takes them back); text inside an image intake sends;
 what a Cursor agent can reach while it runs is set in Cursor, not here.
 

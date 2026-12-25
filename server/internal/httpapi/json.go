@@ -61,6 +61,9 @@ func writeStoreError(response http.ResponseWriter, err error) {
 	if writePlanLimit(response, err) {
 		return
 	}
+	if writeFieldError(response, err) || writeGroupError(response, err) {
+		return
+	}
 	var database *pgconn.PgError
 	switch {
 	case errors.As(err, &database) && (database.Code == "40P01" || database.Code == "40001"):

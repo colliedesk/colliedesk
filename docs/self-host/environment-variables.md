@@ -175,13 +175,14 @@ allowance in US dollars:
 
 ```sh
 docker compose exec server /app/collie config set \
-  ai.server.prices=claude-haiku-5-5=0.1:0.5,claude-sonnet-5-5=2:10:0.2,claude-opus-5-5=4:20:0.4 \
+  ai.server.prices=claude-haiku-5-5=0.1:0.5,claude-sonnet-5-5=2:10:0.1,claude-opus-5-5=4:20:0.2 \
   ai.server.monthly_allowance=10       # per workspace, or agent=3,trial=2 (per active agent, and for a trial)
 ```
 
 A price is `input:output[:cache_read[:cache_write]]` dollars per million tokens, as your provider bills
-them. A cache price left out is a share of the input price, as Anthropic bills it: a read a tenth, a
-write (five minutes) 1.25 times; write `0` to make one free. Each call's cost is computed with the prices of the day it ran and stored, so changing a price
+them. A cache price left out is a share of the input price: a read a tenth, a write (five minutes)
+1.25 times. Anthropic reads Claude Opus and Sonnet 5.5 and later at a twentieth, so for those the
+default counts a read twice over: declare the read price too. Write `0` to make a price free. Each call's cost is computed with the prices of the day it ran and stored, so changing a price
 never rewrites a past month. An allowance needs a price for every model in `ai.server.models` (the server
 says which are missing); a model that answers without a price (a provider's fallback) is charged at
 the highest price you declared. Allowances reset on the first day of each UTC month. Without
@@ -189,9 +190,11 @@ the highest price you declared. Allowances reset on the first day of each UTC mo
 tokens: an OpenAI-compatible server that reports none (the server logs a warning at start) and a call
 cut off by a crash cost nothing against the allowance.
 
-A provider a workspace adds can only reach public `https` addresses, so a workspace cannot make your
-server call into your network. To let workspaces use a model server on your network (an Ollama next to
-Colliedesk), set `ai.allow_private_base_urls=true`; a provider without a key is then accepted too. It also lets AI send
+A provider or a [lookup server](../user/ai.md#look-up-customer-data-in-your-other-systems) a workspace
+adds can only reach public `https` addresses, so a workspace cannot make your server call into your
+network. To let workspaces use a model server or an MCP server on your network (an Ollama next to
+Colliedesk, your billing system), set `ai.allow_private_base_urls=true`; a provider without a key is
+then accepted too. It also lets AI send
 replies by itself when `APP_ORIGIN` is a private address on that network (the customers' "It didn't" link
 leads there) and send rating requests whose links lead there, never `localhost` or `127.0.0.1`; otherwise that needs an `APP_ORIGIN` customers can open. Never set it on a server whose workspaces you do
 not trust.

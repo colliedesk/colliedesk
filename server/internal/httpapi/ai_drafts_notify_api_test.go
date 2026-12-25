@@ -96,14 +96,14 @@ func TestEveryEndOfADraftNotifiesItsWaiter(t *testing.T) {
 	t.Run("stopped by a limit when its turn came", func(t *testing.T) {
 		id, draft := automatic("Limit")
 		draftsPerDay := 0
-		if _, err := d.service.SetAutomaticLimits(context.Background(), d.workspaceA, ai.Actor{}, 300, 30, &draftsPerDay, nil); err != nil {
+		if _, err := d.service.SetAutomaticLimits(context.Background(), d.workspaceA, ai.Actor{}, 300, 30, &draftsPerDay, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		d.due(t, id)
 		d.run(t)
 		ended(t, draft)
 		draftsPerDay = 300
-		if _, err := d.service.SetAutomaticLimits(context.Background(), d.workspaceA, ai.Actor{}, 300, 30, &draftsPerDay, nil); err != nil {
+		if _, err := d.service.SetAutomaticLimits(context.Background(), d.workspaceA, ai.Actor{}, 300, 30, &draftsPerDay, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	})

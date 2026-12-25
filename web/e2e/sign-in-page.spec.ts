@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { servers, uniqueSuffix } from './support/cli';
-import { fakeClerk, signInByCode } from './support/fake-clerk';
+import { clerkHost, fakeClerk, keyedForClerk, signInByCode } from './support/fake-clerk';
 import { IdentityProvider } from './support/identity-provider';
 
 // docs/user/sign-in.md "Create a workspace": the cloud sign-in page as the website's links open it.
@@ -22,6 +22,27 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 768, height: 1024
     expect(await sidewaysScroll(page)).toBe(0);
   });
 }
+
+// The page's own form stands until a person touches it: nothing of Clerk is downloaded before (#268,
+// docs/internals/auth.md). No stand-in here: Clerk's library would download from the key's host, which is refused.
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test('nothing of Clerk is downloaded until the email field is touched', async ({ page }) => {
+    await keyedForClerk(page);
+    await page.route(`https://${clerkHost}/**`, (route) => route.abort());
+    const clerkRequests: string[] = [];
+    page.on('request', (request) => {
+      const { hostname, pathname } = new URL(request.url());
+      if (hostname === clerkHost || /\/assets\/cloud-sign-in-[^/]+\.js$/.test(pathname)) clerkRequests.push(request.url());
+    });
+    await page.goto(`${baseURL}/sign-in?intent=trial`);
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(clerkRequests).toEqual([]);
+    await page.getByRole('textbox', { name: 'Email address' }).focus();
+    await expect.poll(() => clerkRequests.length).toBeGreaterThan(0);
+  });
+});
 
 test('after a Founding link, "Log in" in the same tab opens a sign-in, not Join Founding', async ({ page }) => {
   await page.goto(`${baseURL}/sign-in?buy=founding`);
@@ -82,6 +103,42 @@ for (const viewport of [{ width: 1024, height: 768 }, { width: 768, height: 1024
 // The page after the code (#267), at each width people use: one title that takes the focus, the email step's words
 // gone, role and source one under the other, every control a fingertip tall on touch, no sideways scroll.
 const provider = new IdentityProvider();
+
+// The form is as tall as Clerk's own first step, so nothing moves when Clerk takes its place, and what it says
+// about a bad address moves no button (#268).
+for (const { viewport, touch, height } of [
+  { viewport: { width: 1280, height: 800 }, touch: false, height: 339 },
+  { viewport: { width: 1024, height: 768 }, touch: true, height: 393 },
+  { viewport: { width: 768, height: 1024 }, touch: true, height: 393 },
+  { viewport: { width: 390, height: 844 }, touch: true, height: 393 },
+]) {
+  test.describe(`the quick form at ${viewport.width}px${touch ? ' (touch)' : ''}`, () => {
+    test.use({ viewport, hasTouch: touch });
+    test(`is ${height} px tall and says what is wrong with an address without moving a button`, async ({ page }) => {
+      // The touch of the email field loads Clerk, which the stand-in answers for.
+      await fakeClerk(page, provider);
+      await page.goto(`${baseURL}/sign-in?intent=trial`);
+      const form = page.locator('form.signin-start');
+      const google = page.getByRole('button', { name: 'Continue with Google' });
+      const submit = page.getByRole('button', { name: 'Continue', exact: true });
+      await expect(submit).toBeVisible();
+      const boxes = async () => Promise.all([form, google, submit].map(async (element) => {
+        const box = (await element.boundingBox())!;
+        return { y: Math.round(box.y), height: Math.round(box.height) };
+      }));
+      const before = await boxes();
+      expect(Math.abs(before[0].height - height), `form height ${before[0].height}`).toBeLessThanOrEqual(1);
+      for (const [name, value, words] of [['empty', '', 'Enter your work email.'], ['wrong', 'maria@northwind', 'Use a full address, like you@company.com.']]) {
+        await page.getByRole('textbox', { name: 'Email address' }).fill(value);
+        await submit.click();
+        await expect(page.locator('#signin-email-error'), name).toHaveText(words);
+        expect(await boxes(), name).toEqual(before);
+      }
+      expect(await sidewaysScroll(page)).toBe(0);
+    });
+  });
+}
+
 for (const { viewport, touch } of [
   { viewport: { width: 1280, height: 800 }, touch: false },
   { viewport: { width: 1024, height: 768 }, touch: true },

@@ -13,6 +13,7 @@ export const stopReason = (code: string): string => ({
   interrupted: 'it was interrupted, run it again', over_estimate: 'it cost more than its estimate', workspace_locked: 'the workspace is locked',
   refused: 'the model declined to answer', too_long: 'the answer was too long', empty_answer: 'the answer was empty', invalid_answer: 'the score could not be read',
   auth: 'the provider refused its key', quota_exhausted: 'the provider account is out of credit', model_not_found: 'the model is not available',
+  procedure_pick_failed: 'AI could not choose a procedure',
   timeout: 'the provider did not answer in time', rate_limited: 'the provider was busy', overloaded: 'the provider was busy',
 } as Record<string, string>)[code] ?? 'the provider could not answer';
 
@@ -22,7 +23,8 @@ export const usd = (micro: number) => (micro > 0 && micro < 500 ? '<$0.001' : mi
 export const usdFine = (micro: number) => (micro > 0 && micro < 50 ? '<$0.0001' : micro > 0 && micro < 10_000 ? `$${(micro / 1e6).toFixed(4)}` : usd(micro));
 
 // replayed is how far a run got: a draft was tried (written, or failed). What its numbers count is what was scored.
-export const replayed = (counts: BacktestCounts) => counts.drafted + counts.failed;
+// A try replays a conversation no procedure fitted too: it only goes no further than the pick.
+export const replayed = (counts: BacktestCounts) => counts.drafted + counts.failed + counts.no_procedure;
 
 // What a run's end tells: how it ended and what the numbers below it count.
 export interface StopSentence { head: string; tail: string }
@@ -133,6 +135,7 @@ export const backtestEntryMessages = {
   tabFoot: 'Runs, cost and time are listed in Usage too.',
   alreadyRunning: 'A backtest is already running.',
   joinNames: (names: string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`),
+  procedureRun: 'Procedures',
   runLine: (n: number, then: boolean, model: string) => `${plural(n, 'conversation', 'conversations')} · ${then ? 'as it was then' : 'as it is now'} · ${model}`,
   runMenu: (when: string) => `Actions for the run of ${when}`,
   runState: {

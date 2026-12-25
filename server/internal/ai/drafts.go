@@ -117,6 +117,26 @@ type Draft struct {
 	AutoSendStoppedAt     *time.Time `json:"auto_send_stopped_at"`
 	AutoSendStoppedReason *string    `json:"auto_send_stopped_reason"`
 	AutoSendStoppedByName *string    `json:"auto_send_stopped_by_name"`
+	// Lookups are the calls to the workspace's lookup servers the text was written with, and those of
+	// that writing that failed.
+	Lookups []DraftLookup `json:"lookups"`
+	// Procedure is the one the draft was written under. ProcedurePick is what AI's choice came to
+	// (picked, none or failed), and none when a person chose to follow none; null when a person named
+	// one, or no procedure is live. ProcedureChosenBy (ai or person) is null while nothing was chosen.
+	Procedure         *DraftProcedure `json:"procedure"`
+	ProcedurePick     *string         `json:"procedure_pick"`
+	ProcedureChosenBy *string         `json:"procedure_chosen_by"`
+}
+
+// DraftProcedure is the procedure a draft was written under, as it was then.
+type DraftProcedure struct {
+	// ID is null once the procedure was deleted for good.
+	ID            *string `json:"id"`
+	Name          string  `json:"name"`
+	Version       int     `json:"version"`
+	ChosenBy      string  `json:"chosen_by"`
+	HandedOff     bool    `json:"handed_off"`
+	HandoffReason *string `json:"handoff_reason"`
 }
 
 // DraftWrittenBy names who left a written draft: the agent token (nil when a person did) and the person.
@@ -141,7 +161,8 @@ const draftColumns = `d.id::text,d.conversation_id::text,
 	CASE WHEN d.outcome IS NOT NULL THEN d.auto_send_candidate END,CASE WHEN d.outcome IS NOT NULL THEN d.would_auto_send END,
 	CASE WHEN d.outcome IS NOT NULL THEN d.auto_send_excluded END,CASE WHEN d.outcome IS NOT NULL THEN d.gate_snapshot END,
 	d.auto_send_at,d.auto_send_stopped_at,d.auto_send_stopped_reason,
-	(SELECT COALESCE(NULLIF(btrim(a.display_name),''),a.email) FROM agents a WHERE a.workspace_id=d.workspace_id AND a.id=d.auto_send_stopped_by_agent_id)
+	(SELECT COALESCE(NULLIF(btrim(a.display_name),''),a.email) FROM agents a WHERE a.workspace_id=d.workspace_id AND a.id=d.auto_send_stopped_by_agent_id),
+	d.procedure_asked,d.procedure_pick,d.procedure_id::text,d.procedure_version,d.procedure_name,d.handed_off,d.handoff_reason
 	FROM ai_drafts d LEFT JOIN ai_tasks t ON t.workspace_id=d.workspace_id AND t.id=d.task_id`
 
 func scanDraft(row pgx.Row) (Draft, error) {
@@ -149,18 +170,34 @@ func scanDraft(row pgx.Row) (Draft, error) {
 	var sources, warnings []byte
 	var tokenLabel, agentName *string
 	var snapshot []byte
+	var procedure DraftProcedure
+	var asked string
+	var procedureVersion *int
+	var procedureName *string
 	err := row.Scan(&d.ID, &d.ConversationID, &d.Status, &d.ErrorCode, &d.Prompt, &d.Text, &d.MissingInfo, &sources, &warnings, &d.Model,
 		&d.Outcome, &d.Similarity, &d.SentMessageID, &d.RequestedByAgentID, &d.Automatic, &d.AnswersMessageID, &d.ReplyNeeded, &d.CreatedAt, &d.ReadyAt, &d.DecidedAt,
 		&d.Source, &d.CC, &tokenLabel, &agentName, &d.DecidedByName, &d.RestoredAt,
 		&d.AutoSendCandidate, &d.WouldAutoSend, &d.AutoSendExcluded, &snapshot,
-		&d.AutoSendAt, &d.AutoSendStoppedAt, &d.AutoSendStoppedReason, &d.AutoSendStoppedByName)
+		&d.AutoSendAt, &d.AutoSendStoppedAt, &d.AutoSendStoppedReason, &d.AutoSendStoppedByName,
+		&asked, &d.ProcedurePick, &procedure.ID, &procedureVersion, &procedureName, &procedure.HandedOff, &procedure.HandoffReason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Draft{}, ErrDraftNotFound
 	}
 	if err != nil {
 		return Draft{}, err
 	}
-	d.Sources, d.Warnings, d.Files = []DraftSource{}, []DraftWarning{}, []domain.AIDraftFile{}
+	d.Sources, d.Warnings, d.Files, d.Lookups = []DraftSource{}, []DraftWarning{}, []domain.AIDraftFile{}, []DraftLookup{}
+	chosenBy := "ai"
+	if asked != procedureAskedAuto {
+		chosenBy = "person"
+	}
+	if d.ProcedurePick != nil || procedureVersion != nil {
+		d.ProcedureChosenBy = &chosenBy
+	}
+	if procedureVersion != nil && procedureName != nil {
+		procedure.Version, procedure.Name, procedure.ChosenBy = *procedureVersion, *procedureName, chosenBy
+		d.Procedure = &procedure
+	}
 	if d.Source == DraftWritten {
 		d.WrittenBy = &DraftWrittenBy{TokenLabel: tokenLabel}
 		if agentName != nil {
@@ -185,6 +222,9 @@ func readDraft(ctx context.Context, tx pgx.Tx, workspaceID, where string, args .
 		return Draft{}, err
 	}
 	drafts := []Draft{draft}
+	if err := withLookups(ctx, tx, workspaceID, drafts, false); err != nil {
+		return Draft{}, err
+	}
 	err = withFiles(ctx, tx, workspaceID, drafts)
 	return drafts[0], err
 }
@@ -343,7 +383,8 @@ func (s *Service) RestoreDraft(ctx context.Context, workspaceID string, actor Ac
 // refuses at once what could never run: the feature off, the server's allowance spent, too many drafts
 // this minute. The person's earlier drafts on the conversation are replaced: a pending one is
 // cancelled, a ready one nobody decided on is superseded.
-func (s *Service) CreateDraft(ctx context.Context, workspaceID string, actor Actor, conversationID, prompt string) (Draft, error) {
+// procedure is "" to let AI choose the procedure, "none" for no procedure, or the id of a live one.
+func (s *Service) CreateDraft(ctx context.Context, workspaceID string, actor Actor, conversationID, prompt, procedure string) (Draft, error) {
 	prompt = strings.TrimSpace(prompt)
 	if utf8.RuneCountInString(prompt) > maxPromptRunes {
 		return Draft{}, invalid("A prompt has at most %d characters.", maxPromptRunes)
@@ -361,10 +402,22 @@ func (s *Service) CreateDraft(ctx context.Context, workspaceID string, actor Act
 		if err := conversationExists(ctx, tx, workspaceID, conversationID); err != nil {
 			return err
 		}
+		choice, err := chosenProcedure(ctx, tx, workspaceID, procedure)
+		if err != nil {
+			return err
+		}
 		if binding.call.BilledTo == BilledToServer {
 			// The same rule as the call itself, for a typical draft: refused only when it could not fit
 			// even once the calls still running give back what they hold.
-			if err := s.typicalCallFits(ctx, tx, workspaceID, binding.Model, typicalDraftInput, draftMaxOutput); err != nil {
+			input, output := int64(typicalDraftInput), int64(draftMaxOutput)
+			if choice.asked == procedureAskedAuto {
+				read, written, err := typicalDraftTokens(ctx, tx, workspaceID)
+				if err != nil {
+					return err
+				}
+				input, output = read, output+written-typicalDraftOutput
+			}
+			if err := s.typicalCallFits(ctx, tx, workspaceID, binding.Model, input, output); err != nil {
 				return err
 			}
 		}
@@ -417,14 +470,27 @@ func (s *Service) CreateDraft(ctx context.Context, workspaceID string, actor Act
 			WHERE workspace_id=$1 AND conversation_id=$2 AND automatic AND status='ready' AND outcome IS NULL`, workspaceID, conversationID, now, nullable(actor.AgentID)); err != nil {
 			return err
 		}
+		// A person choosing to follow none is only a choice where there is one to follow.
+		var pick *string
+		if choice.asked == procedureAskedNone {
+			live, err := liveProcedures(ctx, tx, workspaceID)
+			if err != nil {
+				return err
+			}
+			if len(live) > 0 {
+				none := procedureNone
+				pick = &none
+			}
+		}
 		taskID, err := s.Enqueue(ctx, tx, workspaceID, NewTask{Kind: SlotDraft, ConversationID: conversationID, Actor: actor})
 		if err != nil {
 			return err
 		}
 		var id string
-		if err := tx.QueryRow(ctx, `INSERT INTO ai_drafts(workspace_id,conversation_id,task_id,requested_by_agent_id,requested_by_token_id,prompt,status,created_at)
-			VALUES($1,$2,$3,$4,$5,$6,'pending',$7) RETURNING id::text`, workspaceID, conversationID, taskID, nullable(actor.AgentID), nullable(actor.TokenID),
-			prompt, now).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO ai_drafts(workspace_id,conversation_id,task_id,requested_by_agent_id,requested_by_token_id,prompt,status,created_at,
+				procedure_asked,procedure_id,procedure_version,procedure_name,procedure_pick)
+			VALUES($1,$2,$3,$4,$5,$6,'pending',$7,$8,$9,$10,$11,$12) RETURNING id::text`, workspaceID, conversationID, taskID, nullable(actor.AgentID), nullable(actor.TokenID),
+			prompt, now, choice.asked, choice.id, choice.version, choice.name, pick).Scan(&id); err != nil {
 			return err
 		}
 		draft, err = readDraft(ctx, tx, workspaceID, `d.workspace_id=$1 AND d.id=$2`, workspaceID, id)
@@ -550,6 +616,9 @@ func (s *Service) ListDrafts(ctx context.Context, workspaceID, conversationID, b
 		if len(drafts) > limit {
 			drafts = drafts[:limit]
 			next = drafts[limit-1].ID
+		}
+		if err := withLookups(ctx, tx, workspaceID, drafts, true); err != nil {
+			return err
 		}
 		return withFiles(ctx, tx, workspaceID, drafts)
 	})

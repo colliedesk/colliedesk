@@ -130,6 +130,10 @@ const (
 	// question, the help centers still waiting to prove they own it. Only workspace and help center ids
 	// leave the transaction; the token, the check and the pages run scoped to each workspace.
 	PrivilegeHelpCenterHost Privilege = "help-center-host"
+	// PrivilegeInviteEmails lists, in every workspace, the invite emails that wait to be sent (workspace ids
+	// and row ids only; each is claimed, written and sent in its own workspace), and counts the invite emails
+	// an address got from every workspace in a day, to cap them. Only ids and numbers leave the transaction.
+	PrivilegeInviteEmails Privilege = "invite-emails"
 	// PrivilegeHelpCenterRequestEmails counts the emails of help center requests (confirmations and
 	// sign-in links) one address got from every workspace of the server in the last hour and day, with the
 	// workspace's own count and its waiting files' size, to cap them. Only the numbers leave the
@@ -160,7 +164,7 @@ const (
 	// channel ids leave the transaction; each mailbox is read and its mail stored in its own workspace.
 	PrivilegeMailboxInboxRead Privilege = "mailbox-inbox-read"
 	// PrivilegeAIJobClaim leases due AI tasks of every workspace for the AI worker; closes the usage rows
-	// a dead process left started; expires AI drafts and triage suggestions nobody decided on for a week and erases the text of
+	// and lookups a dead process left started; erases what a draft's lookups sent and got with its text; expires AI drafts and triage suggestions nobody decided on for a week and erases the text of
 	// drafts that ended 90 days ago; ends AI backtests left without a task (interrupted) and erases the texts of backtests that
 	// ended 90 days ago; and claims the emails of backtests that ended. Only task ids, workspace ids and claim tokens leave the
 	// task claim, and only workspace and backtest ids the email claim; each task is then read, run and recorded, and each email
@@ -282,4 +286,8 @@ const (
 	// sandbox. Only ids, slugs and names leave the transaction; members, content and links are read and
 	// written in one workspace's scope.
 	PrivilegeSandbox Privilege = "sandbox"
+	// PrivilegeTriage counts, over every workspace, the mail waiting and failed in each direction and the
+	// age of the oldest one waiting, for the operator's `collie triage`. Only numbers leave the
+	// transaction.
+	PrivilegeTriage Privilege = "triage"
 )

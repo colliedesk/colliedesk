@@ -64,7 +64,7 @@ function aiSettings(world: AIWorld) {
     slots: ['triage', 'draft', 'chat', 'intake'].map((name) => slot(name, name === 'draft' ? world.draft : {})), channels: [], source_consents: [], events: [], provider_limit: 5, can_store_keys: true,
     allow_private_base_urls: false,
     automatic: { per_day: 500, per_minute: 20, used_today: 0, paused_until: null, draft_per_day: 40, drafts_today: 0, drafts_paused_until: null, drafts_reserved_until: null,
-      intake_per_day: 100, intake_today: 0, intake_paused_until: null },
+      intake_per_day: 100, intake_today: 0, intake_paused_until: null, lookup_per_day: 200, lookups_today: 0 },
     allowance: server ? { limit_micro_usd: 10_000_000, used_micro_usd: 0, resets_at: '2026-12-01T00:00:00Z', drafts_left: null } : null,
     auto_draft_estimate: { customer_messages: 120, draft_cost_micro_usd: 50_000 }, auto_triage: { applied: 0, undone: 0 } };
 }
@@ -98,7 +98,7 @@ function serve(world: { setup: ReturnType<typeof progress>; server?: boolean; zo
       return json(200, { ...targetsDoc, ...(init?.body ? JSON.parse(String(init.body)) as object : {}), enabled_at: '2026-11-11T08:00:00Z', updated_at: '2026-11-11T08:00:00Z' });
     }
     if (path === '/api/v1/response-targets') return json(200, world.doc?.() ?? targetsDoc);
-    if (path === '/api/v1/auth/invites') return json(200, { items: [] });
+    if (path === '/api/v1/auth/invites') return json(200, { items: [], can_email: true, seats_left: null });
     if (path === '/api/v1/roles') return json(200, { items: [] });
     return json(404, { error: { code: 'not_found', message: 'no' } });
   });

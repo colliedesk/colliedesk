@@ -30,6 +30,9 @@ and in Settings → Account → Preferences leads. It shows:
 - Your answers said back in one line, for example "5 agents, moving from Freshdesk, renewal in December.", with
   **Edit answers**. With no answer yet it says "Tell us about your team to tailor this plan." with **Answer 5
   questions**; the steps are there anyway.
+- **Send your first reply now**, with **Send yourself a test message**, once the workspace has a mailbox set up
+  (a Colliedesk Cloud workspace has one from the start) that is on and has no problem, until your first reply went out or **Answer your first
+  email** is dismissed. It opens a conversation from your own address to answer.
 - How far the plan is ("2 of 6 done · 1 dismissed") and a bar with one segment per step.
 - The steps in order, each with where it stands: to do, running (a dashed ring: an import running or a move
   asked for, an invite sent, an address waiting for its first email), **Done**, **Needs attention** or
@@ -162,7 +165,8 @@ Each screen shows:
     **Connected AI apps** (Settings → Account) and, if you can see them, the agent tokens (Settings → AI &
     agents), where you disconnect or revoke yours. A token you create here counts at once; otherwise the
     step reads the connection again every 5 seconds, so it follows what you allow in the other tab.
-  - **Invite your team**: create an invite. Its one-time link stays on screen until you leave the step.
+  - **Invite your team**: invite several teammates by email at once, as in **Settings → Members → Invites**
+    ([Invite your team](invites.md)). Links you make yourself stay on screen until you leave the step.
   - **Add a saved reply**: three examples (**Thanks, we're on it**, **Ask for details**, **How refunds work**) fill
     the title and text, which you can change; **Save reply** saves it for the whole team at once. The team's
     saved replies are listed, imported ones marked **Imported**, with a link to Settings → Saved replies.
@@ -171,8 +175,10 @@ Each screen shows:
     is marked and left alone. The step counts toward three ("2 of 3 tags") and lists your tags, with a link to
     Settings → Tags.
   - **Answer your first email**: **Send yourself a test message** opens a conversation from your own
-    address. Answer it, and the reply is emailed to you. **Open the inbox** is there too: conversations
-    come in with your email or your import, and you answer one from the inbox.
+    address. Answer it, and the reply is emailed to you. Without a support address yet, **Set up email
+    first** is the main button: the email setup offers the test message as soon as the address is saved.
+    **Open the inbox** is there too: conversations come in with your email or your import, and you answer
+    one from the inbox.
 - A main button that names the step it opens (for example **Next: Import from Freshdesk**, and
   **Finish setup** on the last step), **I'll do this later** and **Back**. On the AI drafts and reply
   targets steps the main button does the step (**Turn on AI drafts**, **Use Same day**). The email setup has a
@@ -180,7 +186,8 @@ Each screen shows:
 
 The main button works once your own part of the step is done, as the server reports it: the address saved
 and able to receive ("Waiting for the first email"), an import read or running, an AI agent connected, an
-invite sent, a reply sent. Until then, a line under the step says what is missing. What others do next (the first customer
+invite sent, a reply sent. Skipping the forwarding in the email setup, or answering a test message first, also
+opens the next step, unless the mailbox broke (a lost Gmail sign-in, paused sending). Until then, a line under the step says what is missing. What others do next (the first customer
 email, a teammate joining) does not hold you back. The screen checks again every 5 seconds.
 
 **I'll do this later** goes to the next step without waiting; a dismissed step is passed over. After the last

@@ -76,10 +76,12 @@ type Task struct {
 	BacktestRunID string
 	// KBImportDraftID is the offer of drafts after an import a kb_import_draft task drafts a topic of.
 	KBImportDraftID string
-	Automatic       bool
-	Actor           Actor
-	Attempts        int
-	CreatedAt       time.Time
+	// ProcedureRunID is the run of suggestions a procedure_kinds or procedure_write task works for.
+	ProcedureRunID string
+	Automatic      bool
+	Actor          Actor
+	Attempts       int
+	CreatedAt      time.Time
 }
 
 // NewTask is what Enqueue needs.
@@ -91,10 +93,13 @@ type NewTask struct {
 	BacktestRunID  string
 	// KBImportDraftID is the offer of drafts a kb_import_draft task belongs to.
 	KBImportDraftID string
+	// ProcedureRunID is the run of suggestions the task works for.
+	ProcedureRunID string
 }
 
 // taskKinds are the kinds of task the queue runs: one per feature, and the calls of a backtest.
-var taskKinds = append(append([]string{}, Slots...), TaskBacktestDraft, TaskBacktestJudge, TaskBacktestSort, TaskKBImportDraft)
+var taskKinds = append(append([]string{}, Slots...), TaskBacktestDraft, TaskBacktestJudge, TaskBacktestSort, TaskKBImportDraft,
+	TaskProcedureKinds, TaskProcedureWrite)
 
 // Enqueue adds a task in tx, the caller's workspace-scoped transaction, so the task and what it
 // belongs to (a draft) are written together. It never calls a provider.
@@ -104,9 +109,10 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, workspaceID string, ta
 	}
 	var id string
 	err := tx.QueryRow(ctx, `INSERT INTO ai_tasks(workspace_id,kind,conversation_id,automatic,requested_by_agent_id,requested_by_token_id,state,next_run_at,created_at,
-			backtest_run_id,kb_import_draft_id)
-		VALUES($1,$2,$3,$4,$5,$6,'queued',$7,$7,$8,$9) RETURNING id::text`, workspaceID, task.Kind, nullable(task.ConversationID), task.Automatic,
-		nullable(task.Actor.AgentID), nullable(task.Actor.TokenID), s.now().UTC(), nullable(task.BacktestRunID), nullable(task.KBImportDraftID)).Scan(&id)
+			backtest_run_id,kb_import_draft_id,procedure_run_id)
+		VALUES($1,$2,$3,$4,$5,$6,'queued',$7,$7,$8,$9,$10) RETURNING id::text`, workspaceID, task.Kind, nullable(task.ConversationID), task.Automatic,
+		nullable(task.Actor.AgentID), nullable(task.Actor.TokenID), s.now().UTC(), nullable(task.BacktestRunID), nullable(task.KBImportDraftID),
+		nullable(task.ProcedureRunID)).Scan(&id)
 	if err == nil {
 		s.wake()
 	}
@@ -207,6 +213,8 @@ type Run struct {
 	Binding Binding
 	service *Service
 	claim   claimedTask
+	// maxAttempts is how many times the worker tries a task.
+	maxAttempts int
 }
 
 // Record writes the task's result and marks it done in one transaction of its workspace, only while
@@ -338,6 +346,10 @@ type AutomaticLimits struct {
 	IntakePerDay      int        `json:"intake_per_day"`
 	IntakeToday       int        `json:"intake_today"`
 	IntakePausedUntil *time.Time `json:"intake_paused_until"`
+	// LookupPerDay bounds the calls drafts send to lookup servers in a UTC day (0: none);
+	// LookupsToday counts them.
+	LookupPerDay int `json:"lookup_per_day"`
+	LookupsToday int `json:"lookups_today"`
 }
 
 func dayStart(at time.Time) time.Time {
@@ -349,9 +361,9 @@ func dayStart(at time.Time) time.Time {
 // minute. Tasks count, not calls: retrying a task does not use more of the limit.
 func (s *Service) automaticLimits(ctx context.Context, tx pgx.Tx, workspaceID string) (AutomaticLimits, int, error) {
 	limits := AutomaticLimits{PerDay: DefaultAutomaticPerDay, PerMinute: DefaultAutomaticPerMinute, DraftPerDay: DefaultAutomaticDraftsPerDay,
-		IntakePerDay: DefaultAutomaticIntakePerDay}
-	err := tx.QueryRow(ctx, `SELECT per_day,per_minute,draft_per_day,intake_per_day FROM ai_automatic_limits WHERE workspace_id=$1`, workspaceID).
-		Scan(&limits.PerDay, &limits.PerMinute, &limits.DraftPerDay, &limits.IntakePerDay)
+		IntakePerDay: DefaultAutomaticIntakePerDay, LookupPerDay: DefaultLookupsPerDay}
+	err := tx.QueryRow(ctx, `SELECT per_day,per_minute,draft_per_day,intake_per_day,lookup_per_day FROM ai_automatic_limits WHERE workspace_id=$1`, workspaceID).
+		Scan(&limits.PerDay, &limits.PerMinute, &limits.DraftPerDay, &limits.IntakePerDay, &limits.LookupPerDay)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return AutomaticLimits{}, 0, err
 	}
@@ -361,6 +373,9 @@ func (s *Service) automaticLimits(ctx context.Context, tx pgx.Tx, workspaceID st
 			count(*) FILTER (WHERE started_at>=$2 AND kind='intake')
 		FROM ai_tasks WHERE workspace_id=$1 AND automatic AND started_at>=LEAST($2,$3)`, workspaceID, dayStart(now), now.Add(-time.Minute)).
 		Scan(&limits.UsedToday, &minute, &limits.DraftsToday, &limits.IntakeToday); err != nil {
+		return AutomaticLimits{}, 0, err
+	}
+	if limits.LookupsToday, err = lookupsSent(ctx, tx, workspaceID, now); err != nil {
 		return AutomaticLimits{}, 0, err
 	}
 	next := dayStart(now).Add(24 * time.Hour)
@@ -399,12 +414,20 @@ func (s *Service) automaticDraftsReserved(ctx context.Context, tx pgx.Tx, worksp
 	return spent*2 >= limit, nil
 }
 
-// SetAutomaticLimits changes how many automatic tasks the workspace runs a day and a minute, and how
-// many of them a day are drafts and intake decisions (nil: kept).
-func (s *Service) SetAutomaticLimits(ctx context.Context, workspaceID string, actor Actor, perDay, perMinute int, draftPerDay, intakePerDay *int) (AutomaticLimits, error) {
+// lookupsSent counts the calls drafts sent to lookup servers in now's UTC day.
+func lookupsSent(ctx context.Context, tx pgx.Tx, workspaceID string, now time.Time) (int, error) {
+	var sent int
+	err := tx.QueryRow(ctx, `SELECT count(*) FROM ai_lookup_calls WHERE workspace_id=$1 AND sent AND started_at>=$2`, workspaceID, dayStart(now)).Scan(&sent)
+	return sent, err
+}
+
+// SetAutomaticLimits changes how many automatic tasks the workspace runs a day and a minute, how
+// many of them a day are drafts and intake decisions, and how many lookups drafts make a day (nil:
+// kept).
+func (s *Service) SetAutomaticLimits(ctx context.Context, workspaceID string, actor Actor, perDay, perMinute int, draftPerDay, intakePerDay, lookupPerDay *int) (AutomaticLimits, error) {
 	if perDay < 0 || perDay > 10000 || perMinute < 0 || perMinute > 1000 || (draftPerDay != nil && (*draftPerDay < 0 || *draftPerDay > 10000)) ||
-		(intakePerDay != nil && (*intakePerDay < 0 || *intakePerDay > 10000)) {
-		return AutomaticLimits{}, invalid("per_day is 0 to 10000, per_minute 0 to 1000, draft_per_day and intake_per_day 0 to 10000.")
+		(intakePerDay != nil && (*intakePerDay < 0 || *intakePerDay > 10000)) || (lookupPerDay != nil && (*lookupPerDay < 0 || *lookupPerDay > 10000)) {
+		return AutomaticLimits{}, invalid("per_day is 0 to 10000, per_minute 0 to 1000, draft_per_day, intake_per_day and lookup_per_day 0 to 10000.")
 	}
 	now := s.now().UTC()
 	var limits AutomaticLimits
@@ -413,28 +436,31 @@ func (s *Service) SetAutomaticLimits(ctx context.Context, workspaceID string, ac
 		if err != nil {
 			return err
 		}
-		drafts, intake := before.DraftPerDay, before.IntakePerDay
+		drafts, intake, lookups := before.DraftPerDay, before.IntakePerDay, before.LookupPerDay
+		if lookupPerDay != nil {
+			lookups = *lookupPerDay
+		}
 		if draftPerDay != nil {
 			drafts = *draftPerDay
 		}
 		if intakePerDay != nil {
 			intake = *intakePerDay
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO ai_automatic_limits(workspace_id,per_day,per_minute,draft_per_day,intake_per_day,updated_by,updated_at) VALUES($1,$2,$3,$4,$7,$5,$6)
+		if _, err := tx.Exec(ctx, `INSERT INTO ai_automatic_limits(workspace_id,per_day,per_minute,draft_per_day,intake_per_day,lookup_per_day,updated_by,updated_at) VALUES($1,$2,$3,$4,$7,$8,$5,$6)
 			ON CONFLICT (workspace_id) DO UPDATE SET per_day=EXCLUDED.per_day,per_minute=EXCLUDED.per_minute,draft_per_day=EXCLUDED.draft_per_day,
-				intake_per_day=EXCLUDED.intake_per_day,updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at`,
-			workspaceID, perDay, perMinute, drafts, nullable(actor.AgentID), now, intake); err != nil {
+				intake_per_day=EXCLUDED.intake_per_day,lookup_per_day=EXCLUDED.lookup_per_day,updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at`,
+			workspaceID, perDay, perMinute, drafts, nullable(actor.AgentID), now, intake, lookups); err != nil {
 			return err
 		}
 		if limits, _, err = s.automaticLimits(ctx, tx, workspaceID); err != nil {
 			return err
 		}
-		if before.PerDay == perDay && before.PerMinute == perMinute && before.DraftPerDay == drafts && before.IntakePerDay == intake {
+		if before.PerDay == perDay && before.PerMinute == perMinute && before.DraftPerDay == drafts && before.IntakePerDay == intake && before.LookupPerDay == lookups {
 			return nil
 		}
 		return addEvent(ctx, tx, workspaceID, "automatic_limits_changed", actor, "", "", "", map[string]any{
-			"from": map[string]any{"per_day": before.PerDay, "per_minute": before.PerMinute, "draft_per_day": before.DraftPerDay, "intake_per_day": before.IntakePerDay},
-			"to":   map[string]any{"per_day": perDay, "per_minute": perMinute, "draft_per_day": drafts, "intake_per_day": intake}}, now)
+			"from": map[string]any{"per_day": before.PerDay, "per_minute": before.PerMinute, "draft_per_day": before.DraftPerDay, "intake_per_day": before.IntakePerDay, "lookup_per_day": before.LookupPerDay},
+			"to":   map[string]any{"per_day": perDay, "per_minute": perMinute, "draft_per_day": drafts, "intake_per_day": intake, "lookup_per_day": lookups}}, now)
 	})
 	return limits, err
 }

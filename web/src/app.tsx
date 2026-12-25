@@ -32,7 +32,10 @@ import { useSidebarData } from './features/shell/use-sidebar-data';
 import { inboxIsCurrent } from './features/shell/sidebar-items';
 import { paletteEntries } from './features/shell/palette-entries';
 import { preloadQuickStart, QuickStart } from './features/onboarding/quick-start';
-import { SeatPausedScreen } from './features/shell/seat-paused-screen';
+import { leaveTo } from './lib/leave-to';
+import { groupPart } from './features/inbox/groups/group-part';
+// The paused and locked screens' styles stay in the first CSS: a CSS file of their part's own would be listed in the first bundle.
+import './features/shell/locked.css';
 import { PlanNotices } from './features/shell/plan-notices';
 import { messages } from './messages';
 import { AtIcon, BookIcon, ChartIcon, ChatIcon, InboxIcon, SettingsIcon, UserIcon } from './ui/icons';
@@ -198,7 +201,7 @@ function AppLayout() {
   const knowledge = me.data ? knowledgeHome(me.data) : '/knowledge';
   const inboxOpen = sidebar.inboxOpen ?? 0;
   // One place is marked at a time: a channel or saved view on screen, or else the Inbox around them.
-  const inboxCurrent = inboxIsCurrent(sidebar.views, sidebar.channels);
+  const inboxCurrent = !sidebar.inGroup && inboxIsCurrent(sidebar.views, sidebar.channels);
   const mentionsUnread = sidebar.mentionsUnread ?? 0;
   // The page the top bar names: the area the sidebar marks current.
   const page = inSettings ? { title: messages.settings, icon: <SettingsIcon /> } : inReview ? { title: messages.review, icon: <ChatIcon /> }
@@ -217,10 +220,11 @@ function AppLayout() {
   const palette = me.data && !locked ? { ...paletteEntries(me.data, { inboxOpen, mentionsUnread, onNewConversation }), onNavigate: (href: string) => router.history.push(href) } : undefined;
   return <SettingsNavLinkContext.Provider value={settingsRouterLink}><AppShell me={me.data} appVersion={config.data?.version} signedOut={signedOut}
     page={page} views={locked ? undefined : sidebar.views} channels={locked ? undefined : sidebar.channels}
+    groups={sidebar.groups && <Part part={groupPart} render={({ SidebarGroups }) => <SidebarGroups {...sidebar.groups!} />} />}
     palette={palette} onNewConversation={onNewConversation}
     quickStart={me.data && plain ? <QuickStart key={String(me.data.setup_guide_hidden)} progress={setup.data} me={me.data} /> : undefined}
     canInvite={plain && can(me.data, 'team:invite')}
-    notice={me.data && <PlanNotices me={me.data} onBillingPage={inBilling} analytics={config.data?.product_analytics} />} lockedScreen={locked && me.data ? (paused && me.data.plan ? <SeatPausedScreen plan={messages.plans[me.data.plan.plan]} isAdmin={can(me.data, 'billing:manage')} onSignOut={() => { if (confirmDiscardUnsavedSettings()) signOut.mutate(); }} /> : <Part part={lockedRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ LockedRoute }) => <LockedRoute me={me.data} />} />) : undefined}
+    notice={me.data && <PlanNotices me={me.data} onBillingPage={inBilling} analytics={config.data?.product_analytics} />} lockedScreen={locked && me.data ? <Part part={lockedRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ LockedRoute }) => <LockedRoute me={me.data} paused={paused} leaveTo={leaveTo} onSignOut={() => { if (confirmDiscardUnsavedSettings()) signOut.mutate(); }} />} /> : undefined}
     onSignOut={() => { if (confirmDiscardUnsavedSettings()) signOut.mutate(); }} signOutFailed={signOut.isError} signingOut={signOut.isPending} workspaceSwitch={workspaceSwitch}
     settingsExit={inSettings && !phone && !locked && !closed && !notFound ? { href: keeper ? beforeSettings(keeper) : '/', onBack: backToApp } : undefined}
     brand={<Link to="/" className="rail-brand" aria-label={messages.brand}><LogoMark /></Link>}
@@ -476,7 +480,6 @@ const membersRoute = createRoute({ getParentRoute: () => rootRoute, path: '/sett
     return <SettingsChunkPage title={messages.members} render={({ MembersRoute }) =>
       <MembersRoute tab={tab === 'roles' ? 'advanced' : tab} onTab={(next, how) => void navigate({ to: '/settings/members', search: { tab: next }, replace: how === 'key' })} />} />;
   } });
-// Reserved: the menu holds the place of Conversation fields, and the page says what is coming.
 const fieldsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings/fields', loader: pageChunk(settingsRoutePart),
   component: () => <SettingsChunkPage title={conversationFieldsTitle} render={({ FieldsRoute }) => <FieldsRoute />} /> });
 const savedRepliesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings/saved-replies', loader: pageChunk(settingsRoutePart),

@@ -50,7 +50,8 @@ func (o WorkerOptions) withDefaults() WorkerOptions {
 	}
 	if o.Timeouts == nil {
 		o.Timeouts = map[string]time.Duration{SlotTriage: 30 * time.Second, SlotDraft: 90 * time.Second, SlotIntake: 75 * time.Second,
-			TaskBacktestDraft: 90 * time.Second, TaskBacktestJudge: 90 * time.Second, TaskBacktestSort: 30 * time.Second, TaskKBImportDraft: 90 * time.Second}
+			TaskBacktestDraft: 90 * time.Second, TaskBacktestJudge: 90 * time.Second, TaskBacktestSort: 30 * time.Second, TaskKBImportDraft: 90 * time.Second,
+			TaskProcedureKinds: 90 * time.Second, TaskProcedureWrite: 90 * time.Second}
 	}
 	return o
 }
@@ -194,8 +195,8 @@ func (w *Worker) claim(ctx context.Context, limit int) ([]claimedTask, error) {
 				SELECT workspace_id, count(*) AS n, count(*) FILTER (WHERE kind='`+TaskKBImportDraft+`') AS imports
 				FROM ai_tasks WHERE state='running' AND lease_until>$1 GROUP BY workspace_id),
 			ranked AS (
-				SELECT t.id, t.automatic, t.next_run_at, t.backtest_run_id IS NOT NULL OR t.kb_import_draft_id IS NOT NULL AS backtest,
-					row_number() OVER (PARTITION BY t.workspace_id ORDER BY t.backtest_run_id IS NOT NULL OR t.kb_import_draft_id IS NOT NULL, t.automatic,
+				SELECT t.id, t.automatic, t.next_run_at, t.backtest_run_id IS NOT NULL OR t.kb_import_draft_id IS NOT NULL OR t.procedure_run_id IS NOT NULL AS backtest,
+					row_number() OVER (PARTITION BY t.workspace_id ORDER BY t.backtest_run_id IS NOT NULL OR t.kb_import_draft_id IS NOT NULL OR t.procedure_run_id IS NOT NULL, t.automatic,
 						t.automatic AND t.kind='draft',
 						t.next_run_at) + COALESCE(r.n, 0) AS place,
 					t.kind<>'`+TaskKBImportDraft+`' OR (COALESCE(r.imports, 0)=0
@@ -245,6 +246,11 @@ func (w *Worker) sweep(ctx context.Context) error {
 			WHERE status='started' AND started_at<$2`, now, now.Add(-w.options.Lease-2*time.Minute)); err != nil {
 			return err
 		}
+		// So does a lookup left started; a call takes seconds.
+		if _, err := tx.Exec(ctx, `UPDATE ai_lookup_calls SET status='error',error_code='timeout',finished_at=$1
+			WHERE status='started' AND started_at<$2`, now, now.Add(-w.options.Lease-2*time.Minute)); err != nil {
+			return err
+		}
 		// A ready draft or suggestion nobody decided on for a week expired (a suggestion partly applied
 		// counts as partly accepted, one that named nothing stays without an outcome); 90 days after a draft ended, its text and prompt are erased and
 		// its numbers stay.
@@ -257,8 +263,14 @@ func (w *Worker) sweep(ctx context.Context) error {
 			now, now.Add(-triageExpiry)); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE ai_drafts SET text=NULL,prompt='',missing_info=NULL,warnings='[]',text_cleared_at=$1
+		if _, err := tx.Exec(ctx, `UPDATE ai_drafts SET text=NULL,prompt='',missing_info=NULL,warnings='[]',handoff_reason=NULL,text_cleared_at=$1
 			WHERE text_cleared_at IS NULL AND (decided_at IS NOT NULL OR status<>'ready') AND COALESCE(decided_at,created_at)<$2`, now, now.Add(-draftTextRetention)); err != nil {
+			return err
+		}
+		// What a draft's lookups sent and got goes with its text.
+		if _, err := tx.Exec(ctx, `UPDATE ai_lookup_calls c SET input=NULL,result=NULL,text_cleared_at=$1
+			WHERE c.text_cleared_at IS NULL AND c.started_at<$2 AND EXISTS(SELECT 1 FROM ai_drafts d
+				WHERE d.workspace_id=c.workspace_id AND d.id=c.draft_id AND d.text_cleared_at IS NOT NULL)`, now, now.Add(-draftTextRetention)); err != nil {
 			return err
 		}
 		// A suggestion's reason, the only generated text it holds, goes 90 days after it ended too.
@@ -267,7 +279,14 @@ func (w *Worker) sweep(ctx context.Context) error {
 			now.Add(-draftTextRetention)); err != nil {
 			return err
 		}
+		// A procedure deleted 30 days ago goes for good, with its history; its drafts keep its name.
+		if _, err := tx.Exec(ctx, `DELETE FROM ai_procedures WHERE deleted_at IS NOT NULL AND deleted_at<$1`, now.Add(-procedureTrashRetention)); err != nil {
+			return err
+		}
 		if err := sweepBacktests(ctx, tx, now); err != nil {
+			return err
+		}
+		if err := sweepSuggestions(ctx, tx, now); err != nil {
 			return err
 		}
 		return sweepChats(ctx, tx, now)
@@ -377,7 +396,7 @@ func (w *Worker) run(ctx context.Context, item claimedTask) {
 		timeout = 90 * time.Second
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
-	err = handler.Run(runCtx, &Run{Task: task, Binding: binding, service: w.service, claim: item})
+	err = handler.Run(runCtx, &Run{Task: task, Binding: binding, service: w.service, claim: item, maxAttempts: w.options.MaxAttempts})
 	cancel()
 	var providerErr *aiprovider.Error
 	switch {
@@ -423,15 +442,15 @@ func (w *Worker) run(ctx context.Context, item claimedTask) {
 func (w *Worker) load(ctx context.Context, item claimedTask) (Task, error) {
 	task := Task{ID: item.id, WorkspaceID: item.workspaceID}
 	err := w.db.InWorkspace(ctx, item.workspaceID, func(tx pgx.Tx) error {
-		var conversation, gathering, agent, token, backtest, importDrafts *string
+		var conversation, gathering, agent, token, backtest, importDrafts, procedureRun *string
 		if err := tx.QueryRow(ctx, `SELECT kind,conversation_id::text,gathering_id::text,automatic,requested_by_agent_id::text,requested_by_token_id::text,attempts,created_at,
-				backtest_run_id::text,kb_import_draft_id::text
+				backtest_run_id::text,kb_import_draft_id::text,procedure_run_id::text
 			FROM ai_tasks WHERE workspace_id=$1 AND id=$2 AND claim_token=$3`, item.workspaceID, item.id, item.token).
-			Scan(&task.Kind, &conversation, &gathering, &task.Automatic, &agent, &token, &task.Attempts, &task.CreatedAt, &backtest, &importDrafts); err != nil {
+			Scan(&task.Kind, &conversation, &gathering, &task.Automatic, &agent, &token, &task.Attempts, &task.CreatedAt, &backtest, &importDrafts, &procedureRun); err != nil {
 			return err
 		}
 		task.ConversationID, task.GatheringID, task.Actor.AgentID, task.Actor.TokenID = deref(conversation), deref(gathering), deref(agent), deref(token)
-		task.BacktestRunID, task.KBImportDraftID = deref(backtest), deref(importDrafts)
+		task.BacktestRunID, task.KBImportDraftID, task.ProcedureRunID = deref(backtest), deref(importDrafts), deref(procedureRun)
 		return nil
 	})
 	return task, err
@@ -611,6 +630,10 @@ func (w *Worker) finish(ctx context.Context, item claimedTask, state, code strin
 		}
 		// So does a topic of an offer of drafts after an import.
 		if err := kbImportDraftTaskEnded(ctx, tx, item.workspaceID, item.id, state, code, now); err != nil {
+			return err
+		}
+		// And a run of suggestions of procedures.
+		if err := w.service.suggestionTaskEnded(ctx, tx, item.workspaceID, item.id, code); err != nil {
 			return err
 		}
 		// An intake card AI will not decide (a limit, the feature off, a failure) goes to the sweep now, not

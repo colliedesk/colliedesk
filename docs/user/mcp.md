@@ -93,7 +93,7 @@ A sign-up on the website starts with an empty inbox.
 A tool the token has no permission for fails with the message, `missing_permissions` and
 `missing_from` of [a refused call](roles-and-permissions.md#when-a-permission-is-missing): `token`
 means you hold the permission and a token that includes it would work, `person` that you would need a
-role that holds it. An invite, a new inbound email secret, an export link or a results share link is
+role that holds it. An invite link that is not emailed, a new inbound email secret, an export link or a results share link is
 returned to the agent so it can give it to you. Connecting Gmail, Microsoft 365 or GitHub, sending a
 fix through GitHub, and billing checkout and portal answer an address only you can finish, in a
 browser signed in to Colliedesk. Creating a token is for people only: no tool makes one.
@@ -115,6 +115,7 @@ Then ask the agent, for example: "Triage the open conversations nobody owns: tag
 with `billing` and leave a note with a summary."
 
 Coming from a Freshdesk MCP server? [Which tool does each Freshdesk action](freshdesk-mcp-map.md).
+Still choosing a helpdesk? See [helpdesk MCP servers compared](https://colliedesk.com/helpdesk-mcp-server).
 
 ## Toolsets
 
@@ -133,17 +134,17 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 <!-- generated:toolsets -->
 | Toolset | Tools | For |
 |---|---|---|
-| `inbox` (default) | 61 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
+| `inbox` (default) | 63 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
 | `kb` | 72 | Writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics |
 | `help_center` | 19 | The public help centers: create, address and domain, languages, theme, analytics and Search Console |
-| `ai` | 38 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
+| `ai` | 50 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
 | `channels` | 32 | Channels and routing: chat and messaging channels and their intake queue, the web form, the help chat, rules, and disconnecting a mailbox |
-| `library` | 7 | Keeping saved replies and saved views: write, change, delete, restore and their history |
+| `library` | 8 | Keeping saved replies, saved views and conversation fields: write, change, delete, restore and their history |
 | `imports` | 12 | Moving data in from another helpdesk: preview, run, report and undo an import |
 | `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
-| `team` | 11 | The team: invites, roles and members, sign-in sessions and tokens |
+| `team` | 13 | The team: invites, roles and members, sign-in sessions and tokens |
 | `workspace` | 19 | The workspace and your account: settings, name and address, reply targets, numbering, results, history and team reports, billing, export and your own preferences |
-| `all` | 290 | Every tool |
+| `all` | 307 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -182,8 +183,8 @@ which toolset a task needs.
 | `colliedesk_time_entry_delete` | inbox | Deletes a time entry, or restores it | `conversations:read`, `conversations:update`, `team:read` |
 | `colliedesk_time_entries_export` | inbox | Totals logged time per company and gives it as CSV | `conversations:read`, `results:read` |
 | `colliedesk_attachment_get` | inbox | Reads an attachment, or a file of a reply draft (with `conversation_id` and `draft_id`): name, size, type, the text of a plain text file, and a PNG, JPEG, GIF or WebP image up to 2 MiB | `ai_assist:read`, `messages:read` |
-| `colliedesk_conversation_update` | inbox | Sets status, priority, assignee and adds or removes tags in one idempotent call; a tag name that does not exist yet is created | `conversations:update`, `tags:create`, `tags:read`, `team:read` |
-| `colliedesk_conversations_bulk_update` | inbox | Sets status, assignee and tags of up to 50 conversations at once, all or nothing | `conversations:update`, `tags:read`, `team:read` |
+| `colliedesk_conversation_update` | inbox | Sets status, priority, assignee and group and adds or removes tags in one idempotent call; a tag name that does not exist yet is created | `conversations:read`, `conversations:update`, `tags:create`, `tags:read`, `team:read` |
+| `colliedesk_conversations_bulk_update` | inbox | Sets status, assignee, group and tags of up to 50 conversations at once, all or nothing | `conversations:read`, `conversations:update`, `tags:read`, `team:read` |
 | `colliedesk_conversations_spam` | inbox | Moves up to 50 conversations into Spam with their senders (their later mail goes there too; no clock, not in Reports), or back where they were with `spam` false; all or nothing | `conversations:update` |
 | `colliedesk_note_add` | inbox | Adds a private note, with files if needed (up to 10, 5 MiB a call), and asks teammates in it | `messages:note` |
 | `colliedesk_note_mention` | inbox | Asks more teammates on a note you wrote; only the new ones are told | `messages:note` |
@@ -214,8 +215,12 @@ which toolset a task needs.
 | `colliedesk_saved_view_create` | library | Saves inbox or knowledge base article filters as a personal or shared view | `saved_views:create` |
 | `colliedesk_saved_view_update` | library | Changes the name, the filters or who sees a view | `saved_views:update` |
 | `colliedesk_saved_view_trash` | library | Moves a view to the trash for 30 days, or takes it back out; changes no conversation | `saved_views:delete` |
+| `colliedesk_conversation_fields_list` | inbox | Lists the [conversation fields](conversation-fields.md) the team keeps: name, type, dropdown options and whether one is required before resolving | `conversations:read` |
+| `colliedesk_conversation_field_save` | library | Adds, changes, archives, restores or deletes a [conversation field](conversation-fields.md); a field that holds values is archived, never deleted. Cannot be undone | `conversations:read`, `workspace:update` |
+| `colliedesk_groups_list` | inbox | Lists the team's [groups](groups.md), who is in each and whether you are | `conversations:read` |
+| `colliedesk_group_save` | team | Creates, changes, archives, restores or deletes a [group](groups.md) and its members; a group anything uses is archived, never deleted. Cannot be undone | `conversations:read`, `team:read`, `workspace:update` |
 | `colliedesk_rules_list` | channels | Lists the [rules](rules.md), on arrival and after a wait, in order, with what they did, failures and warnings, or the ones in the trash | `channels:read` |
-| `colliedesk_rule_save` | channels | Adds a rule on arrival or after a wait, or changes one: conditions, actions, wait, on or off, its place in the order | `channels:update` |
+| `colliedesk_rule_save` | channels | Adds a rule on arrival or after a wait, or changes one: conditions, actions, wait, on or off, its place in the order | `channels:update`, `conversations:read` |
 | `colliedesk_rule_trash` | channels | Moves a rule to the trash for 30 days, or puts it back in its place; changes no conversation | `channels:update` |
 | `colliedesk_kb_collections_list` | inbox | Lists the knowledge base collections (at most six levels deep) with how many articles each holds, or those in the trash | `kb_articles:read` |
 | `colliedesk_kb_collection_create` | kb | Adds a collection, at the top or inside another | `kb_articles:create` |
@@ -327,7 +332,8 @@ which toolset a task needs.
 | `colliedesk_my_kb_settings_set` | kb | Chooses the editor you write articles in (visual or Markdown) and the columns of your article list; only for you | `profile:update` |
 | `colliedesk_team_member_update` | team | Changes a team member's display name or public name, deactivates or reactivates them, or sets their roles by name | `team:manage_roles`, `team:read` |
 | `colliedesk_invites_list` | team | Lists invites and their state, never their links | `team:read` |
-| `colliedesk_invite_create` | inbox | Invites a person with roles by name and returns the one-time link | `team:invite` |
+| `colliedesk_invite_create` | inbox | Invites up to 50 people at once and emails each their link, or returns the links | `team:invite` |
+| `colliedesk_invite_resend` | team | Emails a pending invite again or makes a new link | `team:invite`, `team:read` |
 | `colliedesk_invite_revoke` | team | Revokes a pending invite. Cannot be undone | `team:revoke` |
 | `colliedesk_sessions_list` | team | Lists sign-ins and agent tokens (the whole workspace with `admin`, otherwise your own) | any token |
 | `colliedesk_session_revoke` | team | Revokes a token or signs out a session; another person's needs team:revoke. Cannot be undone | any token |
@@ -375,6 +381,18 @@ which toolset a task needs.
 | `colliedesk_ai_slot_set` | ai | Sets an AI feature: its provider and model, on or off, and what it does by itself by default | `ai_settings:update` |
 | `colliedesk_ai_usage_get` | ai | Shows a month of AI usage per feature and provider, and what is left of the included AI | `billing:read` |
 | `colliedesk_ai_automatic_limits_set` | ai | Changes how many automatic AI runs a workspace allows a day and a minute | `ai_settings:update` |
+| `colliedesk_ai_lookup_servers_get` | ai | Shows the lookup servers, their tools and the newest calls | `ai_settings:read` |
+| `colliedesk_ai_lookup_server_add` | ai | Adds an MCP server drafts may read customer data from, and reads its tools. The credential passes through the conversation | `ai_settings:manage_credentials` |
+| `colliedesk_ai_lookup_server_update` | ai | Renames, turns on or off, or sets which read-only tools a lookup server is called with | `ai_settings:update` |
+| `colliedesk_ai_lookup_server_credential_set` | ai | Replaces a lookup server's credential after trying it. The credential passes through the conversation | `ai_settings:manage_credentials` |
+| `colliedesk_ai_lookup_server_check` | ai | Reads a lookup server's tools again and turns off allowed ones that changed | `ai_settings:update` |
+| `colliedesk_ai_lookup_server_remove` | ai | Removes a lookup server and erases its credential. Cannot be undone | `ai_settings:update` |
+| `colliedesk_ai_procedures_list` | ai | Lists the procedures AI drafts follow and what their drafts came to | `ai_assist:read` |
+| `colliedesk_ai_procedure_get` | ai | Shows one procedure with its history and the drafts behind its numbers | `ai_assist:read` |
+| `colliedesk_ai_procedure_save` | ai | Writes or changes a procedure, and makes it live or stops it | `ai_settings:update` |
+| `colliedesk_ai_procedure_trash` | ai | Deletes a procedure to a 30-day trash, or restores it | `ai_settings:update` |
+| `colliedesk_ai_procedure_version_restore` | ai | Brings back an earlier version of a procedure | `ai_settings:update` |
+| `colliedesk_ai_procedures_suggest` | ai | Suggests procedures from past conversations, with its cost first | `ai_settings:update` |
 | `colliedesk_ai_backtest_start` | ai | Estimates, then after the person confirms starts, a backtest of AI drafts on resolved conversations | `ai_settings:update` |
 | `colliedesk_ai_backtest_get` | ai | Reads a backtest's report: how close the drafts came, per tag and cause | `results:read` |
 | `colliedesk_ai_backtest_rows_list` | ai | Lists a backtest's conversations, or shows one draft beside the reply the agent sent | `conversations:read`, `messages:read` |

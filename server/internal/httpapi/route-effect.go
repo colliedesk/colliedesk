@@ -87,6 +87,8 @@ var routeEffects = map[string]Effect{
 	"DELETE /api/v1/operator/sessions/{id}":                    Final,
 	"DELETE /api/v1/conversations/{id}/time-entries/{entryId}": Changes, // restore brings it back
 	"DELETE /api/v1/tags/{id}":                                 Final,
+	"DELETE /api/v1/conversation-fields/{id}":                  Final, // only a field nothing ever used
+	"DELETE /api/v1/groups/{id}":                               Final, // only a group nothing ever used
 	"DELETE /api/v1/channels/{id}":                             Final,
 	"DELETE /api/v1/channels/email":                            Final,
 	"DELETE /api/v1/channels/email/gmail":                      Final,
@@ -94,6 +96,7 @@ var routeEffects = map[string]Effect{
 	"DELETE /api/v1/channels/email/microsoft":                  Final,
 	"DELETE /api/v1/channels/{id}/email/microsoft":             Final,
 	"DELETE /api/v1/ai/providers/{id}":                         Final, // erases its key
+	"DELETE /api/v1/ai/lookup-servers/{id}":                    Final, // erases its credential
 	"DELETE /api/v1/ai/chat/sessions/{id}":                     Final,
 	"DELETE /api/v1/ai/backtests/{id}":                         Final, // erases its drafts
 	"DELETE /api/v1/autofix/github/installations/{id}":         Final,
@@ -111,6 +114,7 @@ var routeEffects = map[string]Effect{
 	"DELETE /api/v1/conversations/{id}/article-request":           Changes,
 	"DELETE /api/v1/contacts/{id}/merges/{mergeId}":               Changes,
 	"DELETE /api/v1/saved-replies/{id}":                           Changes,
+	"DELETE /api/v1/ai/procedures/{id}":                           Changes,
 	"DELETE /api/v1/kb/templates/{id}":                            Changes,
 	"DELETE /api/v1/saved-views/{id}":                             Changes,
 	"DELETE /api/v1/rules/{id}":                                   Changes,
@@ -163,6 +167,10 @@ var routesReachingOutside = map[string]string{
 	"POST /api/v1/billing/migration-request":                        "emails Colliedesk support",
 	"POST " + problemReportPath:                                     "files the report with Colliedesk support",
 
+	// A person invited by email gets their link (#444).
+	"POST /api/v1/auth/invites/bulk":        "emails each invited person their link",
+	"POST /api/v1/auth/invites/{id}/resend": "emails the invited person their link",
+
 	// A drafted trial email an operator sends (#242).
 	"POST /api/v1/operator/lifecycle-emails/{workspace_id}/{key}/send": "emails the trial email to the workspace's team",
 
@@ -170,6 +178,7 @@ var routesReachingOutside = map[string]string{
 	"POST /api/v1/ai/chat/preview":                               "AI provider",
 	"POST /api/v1/conversations/{id}/ai-drafts":                  "AI provider",
 	"POST /api/v1/ai/backtests":                                  "AI provider",
+	"POST /api/v1/ai/procedures/suggestions":                     "AI provider",
 	"POST /api/v1/conversations/{id}/ai-triage":                  "AI provider",
 	"POST /api/v1/kb/gaps/{id}/draft":                            "AI provider",
 	"POST /api/v1/kb/gaps/import-drafts/{id}/start":              "AI provider",
@@ -179,6 +188,9 @@ var routesReachingOutside = map[string]string{
 	"PATCH /api/v1/ai/providers/{id}":                            "AI provider",
 	"PUT /api/v1/ai/providers/{id}/key":                          "AI provider",
 	"POST /api/v1/ai/providers/{id}/check":                       "AI provider",
+	"POST /api/v1/ai/lookup-servers":                             "the workspace's MCP server",
+	"PUT /api/v1/ai/lookup-servers/{id}/credential":              "the workspace's MCP server",
+	"POST /api/v1/ai/lookup-servers/{id}/check":                  "the workspace's MCP server",
 	"POST /api/v1/imports":                                       "Freshdesk",
 	"POST /api/v1/imports/{id}/start":                            "Freshdesk",
 	"PUT /api/v1/imports/{id}/sync":                              "Freshdesk",

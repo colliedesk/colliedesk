@@ -23,6 +23,9 @@ const m = {
   wait: (hours: number, state: string) => `after ${hours.toLocaleString('en')} h ${state}`,
   states: { waiting_on_team: 'waiting on the team', pending: 'in Pending', open_unassigned: 'open and unassigned' } as Record<string, string>,
   skippedAssign: (name: string) => `Skipped: assign to ${name}, who is deactivated`,
+  putIn: (group: string) => `put it in ${group}`,
+  unassigned: (name: string) => `unassigned ${name}`,
+  skippedGroup: (name: string) => `Skipped: put in ${name}, which is archived`,
 };
 const words = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' });
 
@@ -34,7 +37,9 @@ export function ruleDid(run: RuleRun): string {
   let status: string | undefined;
   let spam = false;
   for (const item of run.applied) {
-    if (item.action === 'assign' && item.agent) parts.push(m.assigned(item.agent.name));
+    if (item.action === 'group' && item.group) parts.push(m.putIn(item.group.name));
+    else if (item.action === 'unassign' && item.agent) parts.push(m.unassigned(item.agent.name));
+    else if (item.action === 'assign' && item.agent) parts.push(m.assigned(item.agent.name));
     else if (item.action === 'add_tags' && item.tags?.length) parts.push(m.added(words.format(item.tags.map((tag) => tag.name))));
     else if (item.action === 'priority' && item.priority) priority = messages.priorities[item.priority];
     else if (item.action === 'status' && item.status) { if (item.status === 'spam') spam = true; else status = messages.statuses[item.status]; }
@@ -52,10 +57,10 @@ export function RuleEvent({ run, timezone, linkRules }: { run: RuleRun; timezone
   const name = linkRules && run.rule_id
     ? <a href={`/settings/rules?rule=${encodeURIComponent(run.rule_id)}`}>{run.name}</a>
     : <span className="rule-event-name">{run.name}</span>;
-  const skipped = run.outcome === 'applied' ? run.skipped.filter((item) => item.action === 'assign' && item.reason === 'agent_inactive') : [];
+  const skipped = run.outcome === 'applied' ? run.skipped.filter((item) => item.reason === 'agent_inactive' || item.reason === 'group_archived') : [];
   return <p className="status-event rule-event"><RuleIcon />
     <span>{m.rule} {name} {run.wait && `${m.wait(run.wait.hours, m.states[run.wait.state] ?? '')}${run.outcome === 'failed' ? ' ' : ': '}`}{run.outcome === 'failed' ? m.failed : ruleDid(run)}</span>
     <time dateTime={run.at} title={stampTitle(run.at, timezone)}>{formatDate(run.at, timezone)}{zoneSuffix(run.at, timezone)}</time>
-    {skipped.map((item, index) => <span key={index} className="rule-event-sub"><TriangleAlertIcon />{m.skippedAssign(item.agent?.name ?? messages.someone)}</span>)}
+    {skipped.map((item, index) => <span key={index} className="rule-event-sub"><TriangleAlertIcon />{item.reason === 'group_archived' ? m.skippedGroup(item.group?.name ?? '') : m.skippedAssign(item.agent?.name ?? messages.someone)}</span>)}
   </p>;
 }

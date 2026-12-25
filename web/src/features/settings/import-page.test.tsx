@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
+import { undoReportSchema } from '../../api/imports';
 import type { ImportJob, ImportPreview, ImportReport, PortalHelpCenter } from '../../api/imports';
 import { ImportPage } from './import-page';
 import type { ImportPageProps } from './import-page';
@@ -152,6 +153,7 @@ test('a finished import compares Freshdesk with Colliedesk, downloads its report
   expect(screen.getByRole('link', { name: 'Download report' })).toHaveAttribute('href', `/api/v1/imports/${job().id}/report?format=markdown`);
   fireEvent.click(screen.getByRole('button', { name: 'Undo import' }));
   expect(onUndo).not.toHaveBeenCalled();
+  expect(screen.getByText(/Suggested procedures from it that nobody edited or made live move to the trash/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Remove imported data' }));
   expect(onUndo).toHaveBeenCalledWith(job().id);
 });
@@ -419,6 +421,19 @@ test('after an undo the page offers a new import, and a failed undo can be tried
   fireEvent.click(screen.getByRole('button', { name: 'New import' }));
   expect(onNewImport).toHaveBeenCalled();
   expect(within(screen.getByRole('region', { name: 'Earlier imports' })).getByRole('list')).toHaveTextContent('Removed');
+});
+
+test('an undo says which suggested procedures went and which were kept', () => {
+  const undone = job({ id: '33333333-3333-4333-8333-333333333333', kind: 'undo', undo_of: job().id, state: 'finished', phase: 'undo', has_report: true });
+  const report = undoReportSchema.parse({ conversations: 3, contacts: 1, suggested_procedures: 2, kept_suggested_procedures: [{ name: 'Refund request', live: true }, { name: 'Late delivery', live: false }] });
+  page({ job: undone, undoReport: report });
+  expect(screen.getByRole('status')).toHaveTextContent('2 suggested procedures moved to the trash. Kept: Refund request (live), Late delivery.');
+});
+
+test('an undo with only kept suggestions says they were kept', () => {
+  const undone = job({ id: '33333333-3333-4333-8333-333333333333', kind: 'undo', undo_of: job().id, state: 'finished', phase: 'undo', has_report: true });
+  page({ job: undone, undoReport: undoReportSchema.parse({ conversations: 3, contacts: 1, suggested_procedures: 0, kept_suggested_procedures: [{ name: 'Refund request', live: true }] }) });
+  expect(screen.getByRole('status')).toHaveTextContent('Kept the suggested procedures your team changed or made live: Refund request (live).');
 });
 
 test('a failed undo can be tried again', () => {
@@ -851,4 +866,46 @@ test('a time of today reads as the time only', () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+test('a finished import from before ticket fields came across says to import again; one with them does not', () => {
+  const finished = job({ state: 'finished', phase: 'full', status: 'OK', preview: null });
+  const groups = { groups: [], missing_at_source: [] };
+  page({ job: finished, report: { status: 'OK', ticket_groups: groups } });
+  expect(screen.getByText(/This import ran before ticket fields came across/)).toBeInTheDocument();
+  cleanup();
+  page({ job: finished, report: { status: 'OK', ticket_fields: { fields: [], not_mapped: [] }, ticket_groups: groups } });
+  expect(screen.queryByText(/ran before/)).not.toBeInTheDocument();
+  cleanup();
+  // Groups came later (#442): their own sentence, and one sentence where a report lacks both.
+  page({ job: finished, report: { status: 'OK', ticket_fields: { fields: [], not_mapped: [] } } });
+  expect(screen.getByText('This import ran before groups came across. Import again to fill them in: nothing is copied twice.')).toBeInTheDocument();
+  cleanup();
+  page({ job: finished, report: { status: 'OK' } });
+  expect(screen.getByText('This import ran before groups and ticket fields came across. Import again to fill them in: nothing is copied twice.')).toBeInTheDocument();
+});
+
+// A team that was syncing before ticket fields came across gets them in the switch pass: that screen says so (#443).
+test('the switched screen lists the ticket fields and what stayed on the conversation', () => {
+  const report: ImportReport = { ...okReport, ticket_fields: {
+    fields: [{ name: 'cf_order', label: 'Order number', group: '', type: 'custom_text', field_id: null, becomes: 'text', created: true, required_on_close: false, source: 12, imported: 12, kept_changed_here: 0, note: '' }],
+    not_mapped: [{ name: 'cf_asset', label: 'Related asset', type: 'custom_lookup', tickets: 4, reason: 'not a single value' }] } };
+  page({ job: syncing({ state: 'switched', switched_at: '2026-10-22T10:04:00Z' }, { state: 'finished', phase: 'switch' }), report });
+  expect(screen.getByRole('heading', { name: 'Ticket fields' })).toBeInTheDocument();
+  expect(screen.getByRole('row', { name: /Order number/ })).toHaveTextContent('12');
+  expect(screen.getByText('Related asset: 4 tickets, not a single value')).toBeInTheDocument();
+});
+
+test('a finished undo names the groups it kept, and how many more', () => {
+  const undo = job({ kind: 'undo', phase: 'undo', state: 'finished', has_report: true });
+  const report = (names: string[], total: number) => undoReportSchema.parse({ conversations: 55, contacts: 115, kept_groups: names, kept_groups_total: total });
+  page({ job: undo, undoReport: report(['Billing', 'Technical'], 2) });
+  expect(screen.getByRole('status')).toHaveTextContent('Import removed: 55 conversations and 115 contacts. What your team changed since stays. Kept 2 groups your team uses or changed: Billing, Technical.');
+  cleanup();
+  page({ job: undo, undoReport: report(['Billing'], 1) });
+  expect(screen.getByRole('status')).toHaveTextContent('Kept 1 group your team uses or changed: Billing.');
+  cleanup();
+  page({ job: undo, undoReport: report(Array.from({ length: 20 }, (_, index) => `Region ${index + 1}`), 25) });
+  expect(screen.getByRole('status')).toHaveTextContent('Kept 25 groups your team uses or changed: Region 1, Region 2,');
+  expect(screen.getByRole('status')).toHaveTextContent('Region 20 and 5 more.');
 });

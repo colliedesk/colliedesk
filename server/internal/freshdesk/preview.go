@@ -52,6 +52,14 @@ type PreviewResult struct {
 	Archive         Access `json:"archive"`
 	CannedResponses Access `json:"canned_responses"`
 	KnowledgeBase   Access `json:"knowledge_base"`
+	// TicketFields are the custom ticket fields and what each becomes; refused, their values stay on the
+	// tickets as imported text and the report is UNVERIFIED at best.
+	TicketFieldsAccess Access               `json:"ticket_fields_access"`
+	TicketFields       []PreviewTicketField `json:"ticket_fields"`
+	// Groups are the account's groups; refused, tickets keep their group on the imported ticket only and
+	// the report is UNVERIFIED at best.
+	GroupsAccess Access         `json:"groups_access"`
+	Groups       []PreviewGroup `json:"groups"`
 	// HelpCenters is the help center each Freshdesk portal would become, the primary one first; empty
 	// when the categories name no portal or the knowledge base cannot be read.
 	HelpCenters []KBPortalHelpCenter `json:"help_centers"`
@@ -119,6 +127,12 @@ func Preview(ctx context.Context, options Options) (*PreviewResult, error) {
 	result.Archive = r.access(ctx, r.endpoint("/api/v2/tickets/archived/"+strconv.FormatInt(probe, 10), nil), &ignored, true)
 	result.CannedResponses = r.access(ctx, r.endpoint("/api/v2/canned_response_folders", pageQuery()), &[]fdCannedFolder{}, false)
 	if result.KnowledgeBase, result.HelpCenters, err = r.previewKnowledgeBase(ctx); err != nil {
+		return nil, err
+	}
+	if result.TicketFieldsAccess, result.TicketFields, err = r.previewTicketFields(ctx); err != nil {
+		return nil, err
+	}
+	if result.GroupsAccess, result.Groups, err = r.previewGroups(ctx); err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {

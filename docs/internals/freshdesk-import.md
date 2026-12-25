@@ -391,6 +391,53 @@ done. This is the behaviour of a re-run too.
 `sync_paused`, or active in phase `sync` or `switch`, as `finished` with its key erased, before it
 restores the old constraints: an older server cannot run a sync.
 
+## Custom ticket fields
+
+`freshdesk/ticket-fields.go`. `GET /api/v2/ticket_fields` gives the definitions; values are
+`custom_fields` on a ticket, on list pages too, so filling them costs no request per active ticket. The
+public documentation gives examples of types, not a full list, so an unknown type with a single text or
+number is imported as that, and anything else is not mapped.
+
+- **The ledger is the mapping.** Entity `ticket_field` points at the Colliedesk field. Definitions are
+  written on the first import only; later runs add new dropdown choices and touch nothing else (name,
+  needed, order, archived, `updated_at`), because the team owns them. A mapped field keeps importing even
+  when a later run is refused the list.
+- **Values a person or an agent wrote or cleared are kept** (`source` is not `import`) and counted as
+  `kept_changed_here`. Status and subject are overwritten by a sync; typed values are not, because
+  losing them is losing data.
+- **A choice is mapped once.** The `ticket_field` entry records the option each Freshdesk choice went to
+  (`meta.choices`), read before the labels: by label alone, a renamed option would come back under its
+  old name and its tickets would move to it.
+- **Nothing is dropped silently.** What does not fit goes to `conversations.origin.custom_fields` as
+  `{name, label, value}`, recomputed from each ticket read; an unchanged ticket's are placed again from
+  there on every full or recent run (room made since), without reading Freshdesk; a sync pass does not, so
+  that an idle one lists no ticket fields. NUL is dropped (`storableJSON`):
+  PostgreSQL holds it nowhere. A value that does not fit clears the imported one in its field. A read without `custom_fields` must keep the
+  old list, and the old values. The reconcile counts values per field (`countTicketFields`); a missing
+  one fails the report, and a refused field list makes it `UNVERIFIED`.
+- **Teams that imported before fields existed.** An unchanged ticket is skipped by `updated_at`, so the
+  ledger entry records `fields`; an entry without it is filled from the list page, and an archived ticket
+  is read once. A sync pass only lists changed tickets: the full run at the switch fills the rest.
+- A dependent field (`nested_field`) is one dropdown per level; which choice belongs under which is not
+  kept. A level is not made needed when a choice above it leads to nothing to pick.
+
+## Groups
+
+`freshdesk/ticket-groups.go`; the model is in [groups](groups.md). `GET /api/v2/groups` is documented without
+`agent_ids`, which `GET /api/v2/groups/{id}` has, so a listed group lacking the key is read alone. Tickets
+carry `group_id` on lists, single reads and the archive. `/admin/groups` is not used: only newer accounts
+have it.
+
+- **The ledger is the mapping** (entity `ticket_group`, `meta.created`). A team group with the same name is
+  shared; later runs rename, unarchive and remove nothing.
+- **A sync pass** reads the ledger only, and reads Freshdesk for a group id it has not seen.
+- **Teams that imported before groups existed.** A ledger entry without `meta.group` was never read: the
+  rerun fills it from the list page, an archived ticket is read once (the read it shares with fields), and
+  `updated_at` does not move.
+- **The source group is kept** on `conversations.origin.group` whatever happens here, also when Freshdesk
+  refuses the list (`ticket_groups_unavailable`, status `UNVERIFIED`).
+- **An import does not unassign**: group and assignee both come from Freshdesk.
+
 ## Knowledge base (solutions)
 
 Code: `solutions*.go`; the writes are `store/kb-import.go`, which take the same lock, limits,

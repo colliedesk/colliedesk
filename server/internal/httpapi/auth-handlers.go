@@ -52,6 +52,10 @@ func (a *API) redeem(response http.ResponseWriter, request *http.Request) {
 	if writePlanLimit(response, err) {
 		return
 	}
+	if errors.Is(err, auth.ErrInviteLapsed) {
+		writeError(response, http.StatusUnauthorized, "invalid_link", "This invite link no longer works. Ask an admin to invite you again.")
+		return
+	}
 	if err != nil {
 		a.refuseLink(response, request, err)
 		return
@@ -60,6 +64,10 @@ func (a *API) redeem(response http.ResponseWriter, request *http.Request) {
 	// their email. A failure never stops the sign-in; a person can link them in the import page.
 	if _, err := a.imports.LinkByEmail(request.Context(), result.Workspace.ID, result.Agent.ID, result.Agent.Email); err != nil {
 		slog.Error("link imported Freshdesk agent", "workspace_id", result.Workspace.ID, "error", err)
+	}
+	// And the groups an import found them in, in a transaction of its own: neither blocks the other.
+	if err := a.store.PlaceGroupMembersByEmail(request.Context(), result.Workspace.ID, result.Agent.Email); err != nil {
+		slog.Error("join imported groups", "workspace_id", result.Workspace.ID, "error", err)
 	}
 	a.startOnBrowserTimezone(request.Context(), &result, input.Timezone)
 	if input.SessionType == "cookie" && !a.finishBrowserSignIn(response, request, &result, input.Next) {

@@ -74,6 +74,12 @@ const (
 	// StoppedSyncedFromFreshdesk: the conversation is kept in sync with Freshdesk, where the team answers
 	// until it switches (#98); nothing failed.
 	StoppedSyncedFromFreshdesk = "synced_from_freshdesk"
+	// StoppedLookedUp: the draft read data from another system; a person checks it (#104).
+	StoppedLookedUp = "looked_up"
+	// StoppedProcedure: the draft was written under a procedure, or AI could not choose one; a person
+	// checks it (#825).
+	StoppedProcedure  = "procedure"
+	StoppedPickFailed = "procedure_pick_failed"
 )
 
 // Why an automatic draft would not have been sent: the first rule it failed, in this order. A draft
@@ -81,6 +87,9 @@ const (
 const (
 	ExcludedNoReplyNeeded     = "no_reply_needed"
 	ExcludedNotEmail          = "not_email"
+	ExcludedLookedUp          = "looked_up"
+	ExcludedProcedure         = "procedure"
+	ExcludedPickFailed        = "procedure_pick_failed"
 	ExcludedMissingInfo       = "missing_info"
 	ExcludedWarnings          = "warnings"
 	ExcludedNoArticle         = "no_article"
@@ -180,7 +189,9 @@ func articleResets() []string {
 // ArticleGateSQL counts, per article of wanted (a query of article_id in workspace $1), the drafts AI wrote
 // (source ai, asked for or automatic) that cite it and that a person sent nearly as written after its last
 // reset: article_id, sent_as_written, since (the last reset, NULL without one), since_reason. A draft AI
-// sent by itself never counts (#232), nor does one sent edited or discarded (it resets nothing either).
+// sent by itself never counts (#232), nor does one sent edited or discarded (it resets nothing either),
+// nor one that looked something up: it may be right because of that data, not the article (#104). A draft
+// written under a procedure, or whose procedure could not be chosen, does not count either (#825).
 // $2 is now.
 func ArticleGateSQL(wanted string) string {
 	return `WITH wanted AS (` + wanted + `),
@@ -188,7 +199,8 @@ func ArticleGateSQL(wanted string) string {
 		last AS (SELECT DISTINCT ON (article_id) article_id,at,reason FROM resets WHERE at<=$2 ORDER BY article_id,at DESC,reason)
 	SELECT x.article_id,
 		(SELECT count(DISTINCT d.id) FROM ai_draft_sources s JOIN ai_drafts d ON d.workspace_id=s.workspace_id AND d.id=s.draft_id
-			WHERE s.workspace_id=$1 AND s.kb_article_id=x.article_id AND d.source='ai' AND d.outcome='sent_unchanged'
+			WHERE s.workspace_id=$1 AND s.kb_article_id=x.article_id AND d.source='ai' AND d.outcome='sent_unchanged' AND NOT d.looked_up
+				AND d.procedure_version IS NULL AND d.procedure_pick IS DISTINCT FROM 'failed'
 				AND d.decided_at<=$2 AND (l.at IS NULL OR d.decided_at>l.at)),
 		l.at,l.reason
 	FROM wanted x LEFT JOIN last l ON l.article_id=x.article_id`
@@ -198,10 +210,14 @@ func ArticleGateSQL(wanted string) string {
 type Facts struct {
 	ReplyNeeded bool
 	// Email: the message came by email (live only; a replay is of an email conversation or not at all).
-	Email       bool
-	MissingInfo bool
-	Warnings    int
-	Articles    int
+	Email bool
+	// LookedUp: the draft asked a lookup server about the customer (live only; a replay looks nothing up).
+	LookedUp bool
+	// Procedure: the draft was written under one; PickFailed: AI could not choose one (live only).
+	Procedure, PickFailed bool
+	MissingInfo           bool
+	Warnings              int
+	Articles              int
 	// Public: every source is an article a customer may read (PublicSourcesSQL).
 	Public bool
 	// Open and SenderOK are the conversation's state and the sender check now (live only).
@@ -217,6 +233,12 @@ func Excluded(f Facts) string {
 		return ExcludedNoReplyNeeded
 	case !f.Email:
 		return ExcludedNotEmail
+	case f.LookedUp:
+		return ExcludedLookedUp
+	case f.Procedure:
+		return ExcludedProcedure
+	case f.PickFailed:
+		return ExcludedPickFailed
 	case f.MissingInfo:
 		return ExcludedMissingInfo
 	case f.Warnings > 0:
@@ -271,7 +293,7 @@ const ReplayPublicSQL = `NOT EXISTS (SELECT 1 FROM ai_backtest_sources s WHERE s
 // (TestReplayCoverageAndPrecisionUseTheSameCandidateRulesAsLive): a replay is of an email conversation,
 // with no state or sender to check now.
 const ReplayRowSQL = `CASE WHEN b.reply_needed IS NOT TRUE OR b.score IS NULL THEN NULL
-	WHEN b.has_missing_info IS NOT FALSE OR b.warning_count>0
+	WHEN b.procedure_version IS NOT NULL OR b.has_missing_info IS NOT FALSE OR b.warning_count>0
 		OR NOT EXISTS (SELECT 1 FROM ai_backtest_sources s0 WHERE s0.workspace_id=b.workspace_id AND s0.run_id=b.run_id
 			AND s0.conversation_id=b.conversation_id AND s0.kb_article_id IS NOT NULL)
 		OR NOT ` + ReplayPublicSQL + ` THEN '` + ReplayHanded + `'

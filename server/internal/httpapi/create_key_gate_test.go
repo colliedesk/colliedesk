@@ -76,6 +76,7 @@ var postWithoutKey = map[string]string{
 	"POST /api/v1/channels/email/inbound/recipient":        "Answers whether an address takes mail; it stores nothing.",
 	"POST /api/v1/ai/models":                               "Lists the models a key may use; nothing is saved.",
 	"POST /api/v1/ai/providers/{id}/check":                 "Checks one provider's key and stores its last result.",
+	"POST /api/v1/ai/lookup-servers/{id}/check":            "Reads one lookup server's tools again and stores its last result: a repeat checks again.",
 	"POST /api/v1/results/shared":                          "Reads the totals a share link shows; it stores nothing.",
 	"POST /api/v1/help-center/theme/preview":               "Renders a page with a candidate theme without saving it; it stores nothing.",
 	"POST /api/v1/help-center/theme/check":                 "Checks a candidate theme without saving it; it stores nothing.",
@@ -110,8 +111,9 @@ var postWithoutKey = map[string]string{
 // request for an article; stopping a reply AI was about to send and the customer's answer under one (#281);
 // the customer's rating page, a browser form that sends no header, like /f/ (#120); a web form page's
 // suggestions, which store nothing, and its request avoided, counted once per signed list (#344); restoring
-// a deleted time entry (#119); resetting and opening the one sandbox of a workspace (#116).
-const maxPostWithoutKey = 77
+// a deleted time entry (#119); resetting and opening the one sandbox of a workspace (#116); checking a
+// lookup server again, as an AI provider (#104).
+const maxPostWithoutKey = 78
 
 func takesIdempotencyKey(path *openapi3.PathItem, operation *openapi3.Operation) bool {
 	for _, parameters := range []openapi3.Parameters{path.Parameters, operation.Parameters} {

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { createWorkspace, servers, uniqueSuffix } from './support/cli';
+import { createWorkspace, databaseFor, psql, servers, uniqueSuffix } from './support/cli';
+import { waitForMail } from './support/mailpit';
 import { appNavigationWith, expectReadablePage, redeemLink } from './support/browser';
 
 // Journey 2: docs/user/invites.md and docs/user/sessions.md with two real browsers.
@@ -18,14 +19,16 @@ test('invite teammate: admin invites, teammate joins with the Agent role, admin 
   await admin.getByRole('link', { name: 'Settings' }).click();
   await admin.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Members' }).click();
   await admin.getByRole('tab', { name: /^Invites/ }).click();
-  await admin.getByLabel('Invite email').fill(teammateEmail);
+  await admin.getByRole('textbox', { name: 'Email addresses' }).fill(teammateEmail);
   // An invite gives the Agent role unless the admin picks other roles.
-  await expect(admin.getByRole('button', { name: 'Roles: Agent' })).toBeVisible();
-  await admin.getByRole('button', { name: 'Create invite' }).click();
-  const inviteURL = await admin.getByRole('textbox', { name: 'One-time invite link' }).inputValue();
+  await expect(admin.getByRole('button', { name: 'Roles Agent' })).toBeVisible();
+  // This server sends no mail, so the admin gets a link to hand over.
+  await expect(admin.getByText('This server cannot send email, so send each person their link yourself.')).toBeVisible();
+  await admin.getByRole('button', { name: 'Make 1 link' }).click();
+  const inviteURL = await admin.getByRole('textbox', { name: `Invite link for ${teammateEmail.toLowerCase()}` }).inputValue();
   expect(inviteURL).toMatch(new RegExp(`^${baseURL}/sign-in\\?token=`));
-  const invites = admin.getByRole('region', { name: 'Invites' });
-  await expect(invites.getByRole('article').filter({ hasText: teammateEmail.toLowerCase() })).toContainText('Pending');
+  const invites = admin.getByRole('list', { name: 'Invites' });
+  await expect(invites.getByRole('listitem').filter({ hasText: teammateEmail.toLowerCase() })).toContainText('Link made');
 
   const teammateContext = await browser.newContext();
   const teammate = await teammateContext.newPage();
@@ -34,6 +37,8 @@ test('invite teammate: admin invites, teammate joins with the Agent role, admin 
     data: { token: new URL(inviteURL).searchParams.get('token'), requested_role: 'admin', session_type: 'cookie' },
   });
   expect(escalate.status()).toBe(401);
+  // This browser is already signed in to another workspace: the invite's Join still signs in to this one.
+  await redeemLink(teammate, createWorkspace(`Other Desk ${suffix}`, `other-${suffix}@example.com`));
   // The invite page names the workspace, who invited and the role before the link is used.
   await teammate.goto(inviteURL);
   await expect(teammate.getByRole('heading', { level: 1, name: `Join Invite Desk ${suffix}` })).toBeVisible();
@@ -51,7 +56,7 @@ test('invite teammate: admin invites, teammate joins with the Agent role, admin 
   // Agents work conversations but cannot invite, manage the email channel or change the workspace timezone.
   await teammate.getByRole('link', { name: 'Settings' }).click();
   await expect(teammate.getByRole('heading', { name: 'Account', level: 1 })).toBeVisible();
-  await expect(teammate.getByRole('button', { name: 'Create invite' })).toHaveCount(0);
+  await expect(teammate.getByRole('textbox', { name: 'Email addresses' })).toHaveCount(0);
   await expect(teammate.getByLabel('Workspace timezone')).toHaveCount(0);
   // The email channel lives under Channels; an agent reads it there and cannot change it.
   await teammate.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Channels' }).click();
@@ -72,7 +77,8 @@ test('invite teammate: admin invites, teammate joins with the Agent role, admin 
 
   // The admin sees the accepted invite and the teammate's device, then revokes the device.
   await admin.reload();
-  await expect(invites.getByRole('article').filter({ hasText: teammateEmail.toLowerCase() })).toContainText('Accepted');
+  await admin.getByRole('tab', { name: /^Invites/ }).click();
+  await expect(invites.getByRole('listitem').filter({ hasText: teammateEmail.toLowerCase() })).toContainText('Joined');
   // The devices signed in are listed on Account.
   await admin.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Account' }).click();
   const sessions = admin.getByRole('region', { name: 'Sessions' });
@@ -110,11 +116,11 @@ test('invite teammate: admin invites, teammate joins with the Agent role, admin 
 
   // An unused invite can be revoked; its link then signs nobody in. Invites are their own tab.
   await admin.getByRole('tab', { name: /^Invites/ }).click();
-  await admin.getByLabel('Invite email').fill(`late-${suffix}@example.com`);
-  await admin.getByRole('button', { name: 'Create invite' }).click();
-  const lateURL = await admin.getByRole('textbox', { name: 'One-time invite link' }).inputValue();
+  await admin.getByRole('textbox', { name: 'Email addresses' }).fill(`late-${suffix}@example.com`);
+  await admin.getByRole('button', { name: 'Make 1 link' }).click();
+  const lateURL = await admin.getByRole('textbox', { name: `Invite link for late-${suffix}@example.com` }).inputValue();
   expect(lateURL).not.toBe(inviteURL);
-  const late = invites.getByRole('article').filter({ hasText: `late-${suffix}@example.com` });
+  const late = invites.getByRole('listitem').filter({ hasText: `late-${suffix}@example.com` });
   await late.getByRole('button', { name: `Actions for late-${suffix}@example.com` }).click();
   await late.getByRole('menuitem', { name: 'Revoke' }).click();
   await expect(late).toContainText('Revoked');
@@ -131,4 +137,54 @@ test('invite teammate: admin invites, teammate joins with the Agent role, admin 
   await expectReadablePage(latePage);
 
   await Promise.all([adminContext.close(), teammateContext.close(), lateContext.close()]);
+});
+
+// A team of five invited in one paste, on a server that sends mail (docs/user/invites.md).
+test('invite five teammates by email: each gets a working link, one joins, one is sent again', { tag: '@onboarding' }, async ({ browser }) => {
+  const suffix = uniqueSuffix();
+  const cloud = servers.cloud;
+  const adminContext = await browser.newContext();
+  const admin = await adminContext.newPage();
+  await redeemLink(admin, createWorkspace(`Team Desk ${suffix}`, `admin-${suffix}@example.com`, cloud));
+  await admin.goto(`${cloud}/settings/members?tab=invites`);
+  const emails = [1, 2, 3, 4, 5].map((n) => `mate${n}-${suffix}@example.com`);
+  await admin.getByRole('textbox', { name: 'Email addresses' }).fill(emails.join(', '));
+  await admin.getByRole('button', { name: 'Send 5 invites' }).click();
+  const results = admin.getByRole('region', { name: 'Last invites' });
+  await expect(results.getByRole('status')).toContainText(/5 invites (on their way|sent)/);
+
+  // Everyone has a link of their own, and it opens their own invite.
+  const links: string[] = [];
+  for (const email of emails) {
+    const link = /https?:\/\/\S+\/sign-in\?token=[\w-]+/.exec((await waitForMail(email)).text)![0];
+    const preview = await admin.request.get(`${cloud}/api/v1/auth/invite-preview?token=${new URL(link).searchParams.get('token')}`);
+    expect(await preview.json()).toMatchObject({ email, state: 'pending' });
+    links.push(link);
+  }
+  expect(new Set(links).size).toBe(5);
+  const invites = admin.getByRole('list', { name: 'Invites' });
+  await expect(invites.getByRole('listitem').filter({ hasText: emails[4] })).toContainText('Sent');
+
+  const mateContext = await browser.newContext();
+  const mate = await mateContext.newPage();
+  await mate.goto(links[0]!);
+  await mate.getByRole('button', { name: `Join Team Desk ${suffix}` }).click();
+  await expect(mate).toHaveURL(`${cloud}/`);
+
+  // A second email waits a minute after the first; the clock of this workspace's invite mail is moved back instead.
+  psql(`UPDATE invite_emails SET created_at = created_at - interval '2 minutes' WHERE link_id IN (SELECT id FROM pairing_links WHERE lower(email) = '${emails[1]}')`, databaseFor(cloud));
+  await admin.reload();
+  await expect(invites.getByRole('listitem').filter({ hasText: emails[0] })).toContainText('Joined');
+  await admin.getByRole('button', { name: `Actions for ${emails[1]}` }).click();
+  await admin.getByRole('menuitem', { name: 'Resend' }).click();
+  await expect(admin.getByText(/^On its way again\. The link works until /)).toBeVisible();
+  // The second email carries another link, and both open the same invite.
+  await expect.poll(async () => {
+    const link = /https?:\/\/\S+\/sign-in\?token=[\w-]+/.exec((await waitForMail(emails[1]!)).text)![0];
+    return link !== links[1];
+  }).toBe(true);
+  const first = await admin.request.get(`${cloud}/api/v1/auth/invite-preview?token=${new URL(links[1]!).searchParams.get('token')}`);
+  expect(await first.json()).toMatchObject({ email: emails[1], state: 'pending' });
+
+  await Promise.all([adminContext.close(), mateContext.close()]);
 });
