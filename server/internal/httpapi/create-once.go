@@ -66,6 +66,9 @@ const (
 	kbBulkUndoOperation                  = "kb_articles_bulk_undo"
 	importKBImageOperation               = "kb_image_import"
 	startAIBacktestOperation             = "ai_backtest"
+	addAIProcedureOperation              = "ai_procedure"
+	restoreAIProcedureOperation          = "ai_procedure_restore"
+	restoreAIProcedureVersionOperation   = "ai_procedure_version_restore"
 	syncImportNowOperation               = "import_sync_now"
 	switchImportOperation                = "import_switch"
 )

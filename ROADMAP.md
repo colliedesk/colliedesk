@@ -46,6 +46,9 @@ uptime and self-hosted installs.
 - **Customer data in drafts**: reply drafts look up plans, orders or invoices through your own MCP
   servers, only with the read-only tools you allow; a draft that looked something up is always sent by a
   person.
+- **Procedures for reply drafts**: write once how your team handles a kind of request, try it on past
+  conversations, and drafts follow the one that fits, with only the tools it names; a person sends every
+  reply that follows one.
 - **Auto-answer**: off until an admin turns it on; AI sends a reply by itself only from articles whose
   drafts a person sent as written 10 times and, with imported history, after a check on past
   conversations found none wrong; every reply waits 5 minutes with Stop, is checked by a person at
@@ -77,7 +80,7 @@ uptime and self-hosted installs.
 ## Later
 
 - Slack notifications ([#102](https://github.com/colliedesk/colliedesk/issues/102)).
-- Procedures: tell the AI how to handle each kind of request and which tools it may use; actions wait for a person's approval ([#825](https://github.com/colliedesk/colliedesk/issues/825)).
+- Procedures, further: suggested from your history, with steps that change data waiting for a person's approval, and replies AI may send by itself under one ([#825](https://github.com/colliedesk/colliedesk/issues/825)).
 - Importer for Zendesk ([#122](https://github.com/colliedesk/colliedesk/issues/122)).
 
 How items get here: ideas start in [Discussions → Ideas](https://github.com/colliedesk/colliedesk/discussions/categories/ideas),

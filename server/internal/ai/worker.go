@@ -262,7 +262,7 @@ func (w *Worker) sweep(ctx context.Context) error {
 			now, now.Add(-triageExpiry)); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE ai_drafts SET text=NULL,prompt='',missing_info=NULL,warnings='[]',text_cleared_at=$1
+		if _, err := tx.Exec(ctx, `UPDATE ai_drafts SET text=NULL,prompt='',missing_info=NULL,warnings='[]',handoff_reason=NULL,text_cleared_at=$1
 			WHERE text_cleared_at IS NULL AND (decided_at IS NOT NULL OR status<>'ready') AND COALESCE(decided_at,created_at)<$2`, now, now.Add(-draftTextRetention)); err != nil {
 			return err
 		}
@@ -276,6 +276,10 @@ func (w *Worker) sweep(ctx context.Context) error {
 		// An open one has expired long before (one naming nothing never does, so it goes by its age).
 		if _, err := tx.Exec(ctx, `UPDATE ai_triage_suggestions SET reason=NULL WHERE reason IS NOT NULL AND COALESCE(decided_at,created_at)<$1`,
 			now.Add(-draftTextRetention)); err != nil {
+			return err
+		}
+		// A procedure deleted 30 days ago goes for good, with its history; its drafts keep its name.
+		if _, err := tx.Exec(ctx, `DELETE FROM ai_procedures WHERE deleted_at IS NOT NULL AND deleted_at<$1`, now.Add(-procedureTrashRetention)); err != nil {
 			return err
 		}
 		if err := sweepBacktests(ctx, tx, now); err != nil {
@@ -388,7 +392,7 @@ func (w *Worker) run(ctx context.Context, item claimedTask) {
 		timeout = 90 * time.Second
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
-	err = handler.Run(runCtx, &Run{Task: task, Binding: binding, service: w.service, claim: item})
+	err = handler.Run(runCtx, &Run{Task: task, Binding: binding, service: w.service, claim: item, maxAttempts: w.options.MaxAttempts})
 	cancel()
 	var providerErr *aiprovider.Error
 	switch {

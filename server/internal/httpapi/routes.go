@@ -54,6 +54,8 @@ func (a *API) routeSpecs() []routeSpec {
 		a.getAISettings, a.addAIProvider, a.listAIModels, a.updateAIProvider, a.setAIProviderKey, a.checkAIProvider, a.setAISlot, a.removeAIProvider,
 		a.getAIUsage,
 		a.listAILookupServers, a.addAILookupServer, a.updateAILookupServer, a.setAILookupServerCredential, a.checkAILookupServer, a.removeAILookupServer, a.listAILookupCalls,
+		a.listAIProcedures, a.createAIProcedure, a.getAIProcedure, a.updateAIProcedure, a.deleteAIProcedure, a.restoreAIProcedure,
+		a.listAIProcedureVersions, a.restoreAIProcedureVersion, a.listAIProcedureDrafts,
 		a.getAIChatUsage, a.listAIChatSessions, a.getAIChatSession, a.deleteAIChatSession, a.previewAIChat, a.getHelpChat, a.setHelpChatLive, a.setAIAutomaticLimits,
 		a.listAIBacktests, a.startAIBacktest, a.estimateAIBacktest, a.getAIBacktest, a.stopAIBacktest, a.deleteAIBacktest, a.listAIBacktestRows, a.getAIBacktestRow,
 		a.listAIBacktestSorted,

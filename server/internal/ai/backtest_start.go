@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -138,6 +139,8 @@ type BacktestEstimate struct {
 	source           *backtestSource
 	// skipped are the runs whose conversations a check of the workspace leaves out (gateSkipped).
 	skipped []string
+	// procedures are those the run would use.
+	procedures []BacktestProcedure
 }
 
 // BacktestSampleOf is the earlier run a run again replays: Kept of its SampleSize conversations are left.
@@ -234,20 +237,23 @@ func loadBacktestSource(ctx context.Context, tx pgx.Tx, workspaceID, id string) 
 		return nil, ErrBacktestNotFound
 	}
 	source := &backtestSource{id: id}
-	var state string
+	var state, purpose string
 	var judgeProvider *string
 	var sortSize *int
 	err := tx.QueryRow(ctx, `SELECT r.state, r.knowledge, r.created_at, r.sample_size, r.considered, r.eligible, r.judge_source, r.judge_provider_id::text,
-			r.judge_provider_label, r.judge_model, r.sort_size, r.sorting_run_id::text,
+			r.judge_provider_label, r.judge_model, r.sort_size, r.sorting_run_id::text, r.purpose,
 			(SELECT count(*) FROM ai_backtest_rows b WHERE b.workspace_id=r.workspace_id AND b.run_id=r.id)
 		FROM ai_backtest_runs r WHERE r.workspace_id=$1 AND r.id=$2`, workspaceID, id).Scan(&state, &source.knowledge, &source.createdAt, &source.sampleSize,
 		&source.considered, &source.eligible, &source.judge.Source, &judgeProvider, &source.judge.ProviderLabel, &source.judge.Model, &sortSize,
-		&source.sortingRunID, &source.kept)
+		&source.sortingRunID, &purpose, &source.kept)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrBacktestNotFound
 	}
 	if err != nil {
 		return nil, err
+	}
+	if purpose == BacktestPurposeProcedures {
+		return nil, invalid("That run tried procedures, so there is nothing to run again; start a new backtest or a new trial instead.")
 	}
 	if state == TaskQueued || state == TaskRunning || state == BacktestWaiting {
 		return nil, invalid("That backtest has not ended yet; run again once it did.")
@@ -283,8 +289,20 @@ func (s *Service) estimateBacktest(ctx context.Context, tx pgx.Tx, workspaceID s
 				"the drafts' own judge: leave sample_size, knowledge, judge, drafts and sample_of out.", autoanswer.ReplayGateSampleSize)
 		}
 		estimate.Knowledge, estimate.RequestedSize = BacktestAsOfReply, autoanswer.ReplayGateSampleSize
+	case BacktestPurposeProcedures:
+		if input.SampleOf != "" || len(input.Drafts) > 0 {
+			return estimate, invalid("A trial of procedures replays the newest conversations with the model drafts use: leave drafts and sample_of out.")
+		}
 	default:
-		return estimate, invalid("purpose is backtest, or auto_answer_gate to check the workspace for AI sending replies by itself.")
+		return estimate, invalid("purpose is backtest, auto_answer_gate to check the workspace for AI sending replies by itself, or procedures to try procedures.")
+	}
+	if len(input.Procedures) > 0 && estimate.Purpose != BacktestPurposeProcedures {
+		return estimate, invalid("procedures goes with purpose procedures.")
+	}
+	trial := estimate.Purpose == BacktestPurposeProcedures
+	var err error
+	if estimate.procedures, err = backtestProcedures(ctx, tx, workspaceID, estimate.Purpose, input.Procedures); err != nil {
+		return estimate, err
 	}
 	if input.SampleOf != "" {
 		source, err := loadBacktestSource(ctx, tx, workspaceID, input.SampleOf)
@@ -324,7 +342,11 @@ func (s *Service) estimateBacktest(ctx context.Context, tx pgx.Tx, workspaceID s
 		estimate.EnoughReplies = source.kept > 0
 		estimate.SampleSize = source.kept
 	} else {
-		estimate.Sorting = &BacktestSortEstimate{}
+		// A trial of procedures sorts nothing: it is about the procedures, not about what came in.
+		sorting := BacktestSortEstimate{}
+		if !trial {
+			estimate.Sorting = &sorting
+		}
 		skipped, err := gateSkipped(ctx, tx, workspaceID, estimate.Purpose)
 		if err != nil {
 			return estimate, err
@@ -334,7 +356,7 @@ func (s *Service) estimateBacktest(ctx context.Context, tx pgx.Tx, workspaceID s
 				(SELECT count(*) FROM (`+candidatesFor(estimate.Purpose, "$2")+`) x), (SELECT count(*) FROM (`+backtestSortable+`) y),
 				(SELECT count(*) FROM (`+backtestCandidates+` AND `+autoanswer.ReplaySkippedSQL("$2::uuid[]")+`) z)`,
 			workspaceID, skipped).
-			Scan(&estimate.Resolved, &estimate.Available, &estimate.Sorting.Considered, &estimate.SkippedChecked); err != nil {
+			Scan(&estimate.Resolved, &estimate.Available, &sorting.Considered, &estimate.SkippedChecked); err != nil {
 			return estimate, err
 		}
 		estimate.EnoughReplies = estimate.Available >= BacktestMinReplies
@@ -348,7 +370,7 @@ func (s *Service) estimateBacktest(ctx context.Context, tx pgx.Tx, workspaceID s
 			}
 		}
 		// The sorting reads as many of the latest conversations as the run replays (200 by default).
-		estimate.Sorting.SortSize = min(estimate.RequestedSize, estimate.Sorting.Considered)
+		sorting.SortSize = min(estimate.RequestedSize, sorting.Considered)
 	}
 	estimate.Judge.BacktestModel = grader
 	var prices map[string]Price
@@ -370,8 +392,14 @@ func (s *Service) estimateBacktest(ctx context.Context, tx pgx.Tx, workspaceID s
 		perRow += *estimate.judgeCost * k
 		estimate.priced = true
 	}
+	// With procedures, a call on the draft model chooses one before each draft. The estimate counts
+	// every conversation as drafted: the most it can cost.
+	picks := len(estimate.procedures) > 0
 	for _, model := range models {
 		cost := price(model, typicalDraftInput, typicalDraftOutput)
+		if cost != nil && picks {
+			*cost += *price(model, typicalPickInput, typicalPickOutput)
+		}
 		estimate.draftCosts = append(estimate.draftCosts, cost)
 		if cost != nil {
 			perRow += *cost
@@ -449,7 +477,11 @@ func (s *Service) estimateBacktest(ctx context.Context, tx pgx.Tx, workspaceID s
 	estimate.Judge.Calls = n * len(models)
 	estimate.Judge.MicroUSD = times(estimate.judgeCost, estimate.Judge.Calls)
 	total += deref64(estimate.Judge.MicroUSD)
-	estimate.Calls = n*len(models) + estimate.Judge.Calls + sorts
+	pickCalls := 0
+	if picks {
+		pickCalls = n
+	}
+	estimate.Calls = (n+pickCalls)*len(models) + estimate.Judge.Calls + sorts
 	estimate.Minutes = int(math.Ceil(float64(n*len(models)*backtestSecondsPerRow+sorts*backtestSecondsPerSort) / 60))
 	if estimate.priced {
 		estimate.EstimateMicroUSD = &total
@@ -478,7 +510,7 @@ func (s *Service) estimateBacktest(ctx context.Context, tx pgx.Tx, workspaceID s
 			Model: model.Model, Calls: calls, MicroUSD: cost, providerID: deref(model.ProviderID)})
 	}
 	for i, model := range models {
-		calls, cost := n, times(estimate.draftCosts[i], n)
+		calls, cost := n+pickCalls, times(estimate.draftCosts[i], n)
 		if i == 0 && sorts > 0 {
 			calls += sorts
 			if estimate.Sorting.MicroUSD != nil {
@@ -539,6 +571,10 @@ func (s *Service) StartBacktest(ctx context.Context, workspaceID string, actor A
 		if err != nil {
 			return err
 		}
+		if estimate.Purpose == BacktestPurposeProcedures && !estimate.EnoughReplies {
+			return invalid("A trial of procedures needs at least %d resolved conversations with an agent reply; this workspace has %d. "+
+				"Make the procedure live and read its drafts instead.", BacktestMinReplies, estimate.Available)
+		}
 		if (confirm == nil) != (estimate.EstimateMicroUSD == nil) || (confirm != nil && *confirm != *estimate.EstimateMicroUSD) {
 			return &BacktestEstimateChanged{Estimate: estimate}
 		}
@@ -559,7 +595,7 @@ func (s *Service) StartBacktest(ctx context.Context, workspaceID string, actor A
 		var sortSize, sortConsidered, spam any
 		if source := estimate.source; source != nil {
 			sampleOf, sortingRun = &source.id, source.sortingRunID
-		} else {
+		} else if estimate.Sorting != nil {
 			sortSize, sortConsidered, spam = estimate.Sorting.SortSize, estimate.Sorting.Considered, 0
 		}
 		judge := estimate.Judge.BacktestModel
@@ -594,12 +630,12 @@ func (s *Service) StartBacktest(ctx context.Context, workspaceID string, actor A
 			if _, err := tx.Exec(ctx, `INSERT INTO ai_backtest_runs(id,workspace_id,group_id,group_position,sample_of_run_id,sorting_run_id,state,error_code,
 					trigger,knowledge,requested_size,sample_size,considered,eligible,draft_source,draft_provider_id,draft_provider_label,draft_model,draft_effort,
 					judge_source,judge_provider_id,judge_provider_label,judge_model,grader_version,estimate_micro_usd,requested_by_agent_id,requested_by_token_id,
-					created_at,finished_at,sort_size,sort_considered,sort_marked_spam,sort_types,purpose)
-				VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34)`,
+					created_at,finished_at,sort_size,sort_considered,sort_marked_spam,sort_types,purpose,procedures)
+				VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35)`,
 				id, workspaceID, first, i+1, sampleOf, sortingRun, state, code, trigger, estimate.Knowledge, estimate.RequestedSize, estimate.SampleSize,
 				estimate.Resolved, estimate.Available, model.Source, model.ProviderID, model.ProviderLabel, model.Model, estimate.effort,
 				judge.Source, judge.ProviderID, judge.ProviderLabel, judge.Model, BacktestGraderVersion, share, nullable(actor.AgentID), nullable(actor.TokenID),
-				now, finished, sortSize, sortConsidered, spam, types, estimate.Purpose); err != nil {
+				now, finished, sortSize, sortConsidered, spam, types, estimate.Purpose, estimate.procedures); err != nil {
 				return err
 			}
 			runIDs = append(runIDs, id)
@@ -615,7 +651,10 @@ func (s *Service) StartBacktest(ctx context.Context, workspaceID string, actor A
 					SELECT workspace_id,$2,conversation_id,position,reply_message_id,replay_at FROM ai_backtest_rows WHERE workspace_id=$1 AND run_id=$3
 					ORDER BY position LIMIT $4`, workspaceID, id, estimate.source.id, estimate.SampleSize)
 			default:
-				if err = startBacktestSorting(ctx, tx, workspaceID, id, estimate.Sorting.SortSize); err == nil {
+				if estimate.Sorting != nil {
+					err = startBacktestSorting(ctx, tx, workspaceID, id, estimate.Sorting.SortSize)
+				}
+				if err == nil {
 					_, err = tx.Exec(ctx, `INSERT INTO ai_backtest_rows(workspace_id,run_id,conversation_id,position,reply_message_id,replay_at)
 						SELECT $1,$2,x.id,row_number() OVER (ORDER BY x.replay_at DESC, x.id),x.reply_id,x.replay_at
 						FROM (`+candidatesFor(estimate.Purpose, "$4")+` ORDER BY r.created_at DESC, c.id LIMIT $3) x`,
@@ -800,6 +839,51 @@ func gateArgs(purpose string, skipped []string) []any {
 		return []any{skipped}
 	}
 	return nil
+}
+
+// backtestProcedures are the procedures a run of purpose uses: for a trial the newest version of each
+// one asked for (all that are not in the trash when none is), for a backtest the live ones, so it
+// measures the drafts people get, and none for a check for auto-answer: AI never sends a draft written
+// under a procedure.
+func backtestProcedures(ctx context.Context, tx pgx.Tx, workspaceID, purpose string, ids []string) ([]BacktestProcedure, error) {
+	if purpose == BacktestPurposeGate {
+		return []BacktestProcedure{}, nil
+	}
+	trial := purpose == BacktestPurposeProcedures
+	wanted := []string{}
+	for _, id := range ids {
+		if !isUUID(id) {
+			return nil, ErrProcedureNotFound
+		}
+		if id = strings.ToLower(id); !slices.Contains(wanted, id) {
+			wanted = append(wanted, id)
+		}
+	}
+	rows, err := tx.Query(ctx, `SELECT p.id::text,v.name,v.version FROM ai_procedures p
+		JOIN ai_procedure_versions v ON v.workspace_id=p.workspace_id AND v.procedure_id=p.id
+			AND v.version=CASE WHEN $2::boolean THEN p.version ELSE p.live_version END
+		WHERE p.workspace_id=$1 AND p.deleted_at IS NULL AND (cardinality($3::uuid[])=0 OR p.id=ANY($3::uuid[]))
+		ORDER BY lower(v.name),p.id`, workspaceID, trial, wanted)
+	if err != nil {
+		return nil, err
+	}
+	procedures, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (BacktestProcedure, error) {
+		var p BacktestProcedure
+		return p, row.Scan(&p.ID, &p.Name, &p.Version)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(wanted) > 0 && len(procedures) != len(wanted) {
+		return nil, ErrProcedureNotFound
+	}
+	if trial && len(procedures) == 0 {
+		return nil, invalid("No procedure to try: write one first (POST /api/v1/ai/procedures).")
+	}
+	if procedures == nil {
+		procedures = []BacktestProcedure{}
+	}
+	return procedures, nil
 }
 
 // gateSkipped are the runs whose conversations a run of purpose leaves out: for a check of the workspace,

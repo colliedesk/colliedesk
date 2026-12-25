@@ -654,3 +654,35 @@ test('the history names every provider and model a confirmed backtest sends the 
   fireEvent.click(screen.getByRole('tab', { name: 'History' }));
   expect(screen.getByText(/ran an AI backtest of 200 conversations, sent to Colliedesk AI \(claude-haiku-5-5\) and OpenRouter \(anthropic\/claude-sonnet-5-5\)/)).toBeInTheDocument();
 });
+
+test('the Procedures tab sits before Lookups, opens its list and offers no Add provider there', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => new Response(JSON.stringify(String(input).includes('lookup-servers')
+    ? { servers: [], server_limit: 5, tool_limit: 10, can_store_credentials: true, allowed_tools: 0 } : { items: [], limit: 50, live_limit: 20 }), { headers: { 'Content-Type': 'application/json' } })));
+  page({ settings: settings({ server }) });
+  const names = screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
+  expect(names.indexOf('Procedures')).toBe(names.findIndex((name) => name.startsWith('Providers')) + 1);
+  expect(names.indexOf('Lookups')).toBe(names.indexOf('Procedures') + 1);
+  fireEvent.click(screen.getByRole('tab', { name: 'Procedures' }));
+  expect(await screen.findByRole('heading', { name: 'Tell AI how your team handles a request' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Add provider/ })).not.toBeInTheDocument();
+  vi.unstubAllGlobals();
+});
+
+test('leaving the Procedures tab with unsaved text asks first, for another tab and for the other view', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: string) => new Response(JSON.stringify(String(input).includes('lookup-servers')
+    ? { servers: [], server_limit: 5, tool_limit: 10, can_store_credentials: true, allowed_tools: 0 } : { items: [], limit: 50, live_limit: 20 }), { headers: { 'Content-Type': 'application/json' } })));
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const onView = vi.fn();
+  page({ settings: settings({ server }), view: 'built-in', onView, agents: <p>Agents outside.</p> });
+  fireEvent.click(screen.getByRole('tab', { name: 'Procedures' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'New procedure' }));
+  fireEvent.change(screen.getByLabelText('Steps'), { target: { value: 'Typed and not saved.' } });
+  fireEvent.click(screen.getByRole('tab', { name: 'Features' }));
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText('Steps')).toHaveValue('Typed and not saved.');
+  fireEvent.click(screen.getByRole('tab', { name: 'External AI agents' }));
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(onView).not.toHaveBeenCalled();
+  confirm.mockRestore();
+  vi.unstubAllGlobals();
+});

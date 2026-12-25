@@ -136,14 +136,14 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | `inbox` (default) | 62 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
 | `kb` | 72 | Writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics |
 | `help_center` | 19 | The public help centers: create, address and domain, languages, theme, analytics and Search Console |
-| `ai` | 44 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
+| `ai` | 49 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
 | `channels` | 32 | Channels and routing: chat and messaging channels and their intake queue, the web form, the help chat, rules, and disconnecting a mailbox |
 | `library` | 8 | Keeping saved replies, saved views and conversation fields: write, change, delete, restore and their history |
 | `imports` | 12 | Moving data in from another helpdesk: preview, run, report and undo an import |
 | `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
 | `team` | 11 | The team: invites, roles and members, sign-in sessions and tokens |
 | `workspace` | 19 | The workspace and your account: settings, name and address, reply targets, numbering, results, history and team reports, billing, export and your own preferences |
-| `all` | 298 | Every tool |
+| `all` | 303 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -383,6 +383,11 @@ which toolset a task needs.
 | `colliedesk_ai_lookup_server_credential_set` | ai | Replaces a lookup server's credential after trying it. The credential passes through the conversation | `ai_settings:manage_credentials` |
 | `colliedesk_ai_lookup_server_check` | ai | Reads a lookup server's tools again and turns off allowed ones that changed | `ai_settings:update` |
 | `colliedesk_ai_lookup_server_remove` | ai | Removes a lookup server and erases its credential. Cannot be undone | `ai_settings:update` |
+| `colliedesk_ai_procedures_list` | ai | Lists the procedures AI drafts follow and what their drafts came to | `ai_assist:read` |
+| `colliedesk_ai_procedure_get` | ai | Shows one procedure with its history and the drafts behind its numbers | `ai_assist:read` |
+| `colliedesk_ai_procedure_save` | ai | Writes or changes a procedure, and makes it live or stops it | `ai_settings:update` |
+| `colliedesk_ai_procedure_trash` | ai | Deletes a procedure to a 30-day trash, or restores it | `ai_settings:update` |
+| `colliedesk_ai_procedure_version_restore` | ai | Brings back an earlier version of a procedure | `ai_settings:update` |
 | `colliedesk_ai_backtest_start` | ai | Estimates, then after the person confirms starts, a backtest of AI drafts on resolved conversations | `ai_settings:update` |
 | `colliedesk_ai_backtest_get` | ai | Reads a backtest's report: how close the drafts came, per tag and cause | `results:read` |
 | `colliedesk_ai_backtest_rows_list` | ai | Lists a backtest's conversations, or shows one draft beside the reply the agent sent | `conversations:read`, `messages:read` |

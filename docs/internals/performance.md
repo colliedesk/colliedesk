@@ -117,6 +117,17 @@ from the workspace's conversations. Five warm-up calls, then 40
 timed. A card and its items are found by uuid: comparing `id::text` to a parameter skips the index and
 took 17 ms on the dev host; the uuid compare takes 2 ms. Do not widen either budget.
 
+## Procedures list budget
+
+`TestProceduresListLatencyBudget` holds `GET /api/v1/ai/procedures` to 50 ms p95: 50 procedures, 20
+of them live, 10,000 drafts of the last 30 days written under them, each with a billed call, and a
+finished trial of 100 conversations for each procedure. The numbers of all procedures are read in one
+query, and their last trials in another, never one per procedure, without parallel query and on one
+connection; 17–22 ms p95 on a dev host that other work was loading. The count looks a conversation up
+for a sent draft alone: joining every draft to its conversation cost a few milliseconds of it. Trial rows are counted before the join: with fifty
+trials of 1,000 conversations each, joining first sorted on disk and took the list past the budget.
+Do not widen the 50 ms.
+
 ## Setup progress budget
 
 `TestSetupProgressLatencyBudget` holds the store call behind `GET /api/v1/workspace/setup` to 50 ms p95. The

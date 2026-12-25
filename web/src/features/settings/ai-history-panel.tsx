@@ -35,6 +35,11 @@ function eventText(event: AIEvent): string {
       return [allowed.length ? m.eventLookupAllowed(allowed.join(', '), lookupLabel(event)) : '', stopped.length ? m.eventLookupStopped(stopped.join(', '), lookupLabel(event)) : '']
         .filter(Boolean).join(' and ');
     }
+    case 'procedure_live': {
+      const { name = '', version = 0 } = event.detail as { name?: string; version?: number };
+      return m.eventProcedureLive(name, version);
+    }
+    case 'procedure_off': return m.eventProcedureOff(String((event.detail as { name?: unknown }).name ?? ''));
     case 'chat_deleted': return m.eventChatDeleted(Number((event.detail as { turns?: number }).turns ?? 0));
     case 'backtest_confirmed': {
       // Who receives the conversations is what an admin agreed to: every provider is named.

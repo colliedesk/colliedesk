@@ -11,7 +11,7 @@ function draft(change: Partial<AIDraft> = {}): AIDraft {
   return { id: '55555555-5555-4555-8555-555555555555', conversation_id: conversation, status: 'ready', source: 'ai', cc: null, written_by: null, files: [], error_code: null, prompt: '', text: 'Hi Jordan, I refunded INV-20932.',
     missing_info: null, sources: [], lookups: [], warnings: [], model: 'claude-sonnet-5-5', outcome: null, similarity: null, sent_message_id: null, requested_by_agent_id: null,
     automatic: true, answers_message_id: '66666666-6666-4666-8666-666666666666', reply_needed: true, created_at: '2026-10-22T10:31:00Z', ready_at: '2026-10-22T10:31:20Z',
-    decided_at: null, decided_by_name: null, restored_at: null, auto_send_candidate: null, would_auto_send: null, auto_send_excluded: null, gate_snapshot: null, auto_send_at: null, auto_send_stopped_at: null, auto_send_stopped_reason: null, auto_send_stopped_by_name: null, ...change };
+    decided_at: null, decided_by_name: null, restored_at: null, auto_send_candidate: null, would_auto_send: null, auto_send_excluded: null, gate_snapshot: null, auto_send_at: null, auto_send_stopped_at: null, auto_send_stopped_reason: null, auto_send_stopped_by_name: null, procedure: null, procedure_pick: null, procedure_chosen_by: null, ...change };
 }
 
 function serve(items: AIDraft[], onDiscard = vi.fn()) {
@@ -270,4 +270,13 @@ test('back in the conversation, the running draft is still the one waited for', 
   await act(() => client.invalidateQueries({ queryKey: ['ai-drafts', conversation] }));
   await act(() => new Promise<void>((resolve) => setTimeout(resolve, 100)));
   expect(held.at(-1)).toBe(writingID);
+});
+
+test('a folded draft that is for a person says so and must be opened before it is used', async () => {
+  // On a phone or a short screen every draft starts folded.
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  serve([draft({ procedure: { id: '77777777-7777-4777-8777-777777777777', name: 'Refund request', version: 1, chosen_by: 'ai', handed_off: true, handoff_reason: 'Over $500' } })]);
+  show();
+  expect(await screen.findByText('This one is for a person')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Use draft' })).not.toBeInTheDocument();
 });

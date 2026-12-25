@@ -113,6 +113,7 @@ var routeEffects = map[string]Effect{
 	"DELETE /api/v1/conversations/{id}/article-request":           Changes,
 	"DELETE /api/v1/contacts/{id}/merges/{mergeId}":               Changes,
 	"DELETE /api/v1/saved-replies/{id}":                           Changes,
+	"DELETE /api/v1/ai/procedures/{id}":                           Changes,
 	"DELETE /api/v1/kb/templates/{id}":                            Changes,
 	"DELETE /api/v1/saved-views/{id}":                             Changes,
 	"DELETE /api/v1/rules/{id}":                                   Changes,

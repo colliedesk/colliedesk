@@ -156,6 +156,8 @@ type BacktestInput struct {
 	Judge      *BacktestModelInput  `json:"judge"`
 	Drafts     []BacktestModelInput `json:"drafts"`
 	SampleOf   string               `json:"sample_of"`
+	// Procedures are the procedures a trial tries (purpose procedures), all of them when left out.
+	Procedures []string `json:"procedures"`
 	// Purpose is backtest, or auto_answer_gate for "Run the replay" (#281): a check of the workspace for
 	// auto-answer, on autoanswer.ReplayGateSampleSize conversations as of each reply, with the drafts model,
 	// leaving out what an earlier check that did not pass replayed. Only such a run opens auto-answer.
@@ -166,6 +168,8 @@ type BacktestInput struct {
 const (
 	BacktestPurposeBacktest = "backtest"
 	BacktestPurposeGate     = autoanswer.ReplayGatePurpose
+	// BacktestPurposeProcedures tries procedures on past conversations (#825).
+	BacktestPurposeProcedures = "procedures"
 )
 
 // BacktestGroupEntry is one model of a comparison: its run, state and numbers.
@@ -286,24 +290,48 @@ type BacktestSorting struct {
 	FromRun      *BacktestRunRef    `json:"from_run"`
 }
 
+// BacktestProcedure is a procedure a run uses, at the version it uses.
+type BacktestProcedure struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Version int    `json:"version"`
+}
+
+// BacktestProcedureTally is how the conversations a run wrote under one procedure went: Chosen of
+// Counts.Sampled is its coverage.
+type BacktestProcedureTally struct {
+	BacktestProcedure
+	Chosen       int `json:"chosen"`
+	Scored       int `json:"scored"`
+	Close        int `json:"close"`
+	Partly       int `json:"partly"`
+	Off          int `json:"off"`
+	NeededLookup int `json:"needed_lookup"`
+	HandedOff    int `json:"handed_off"`
+}
+
 // BacktestCounts is where a run's conversations are: the one source every sentence about a run counts
-// from (the report, the Results card, the email). Replayed is Drafted + Failed: a draft was tried.
+// from (the report, the Results card, the email). Replayed is Drafted + Failed + NoProcedure.
 type BacktestCounts struct {
-	Sampled  int `json:"sampled"`
-	Drafted  int `json:"drafted"`
-	Scored   int `json:"scored"`
-	Failed   int `json:"failed"`
-	Pending  int `json:"pending"`
-	Removed  int `json:"removed"`
-	Sorted   int `json:"sorted"`
-	SortSize int `json:"sort_size"`
+	Sampled int `json:"sampled"`
+	Drafted int `json:"drafted"`
+	Scored  int `json:"scored"`
+	Failed  int `json:"failed"`
+	// NoProcedure and PickFailed count in a trial of procedures only: conversations none fitted, which
+	// are not drafted, and those AI could not choose one for (among Failed).
+	NoProcedure int `json:"no_procedure"`
+	PickFailed  int `json:"pick_failed"`
+	Pending     int `json:"pending"`
+	Removed     int `json:"removed"`
+	Sorted      int `json:"sorted"`
+	SortSize    int `json:"sort_size"`
 	// SortPending are the conversations not sorted yet: a run stopped while some were left stopped while
 	// it sorted, before any replay.
 	SortPending int `json:"sort_pending"`
 }
 
-// Replayed is how many rows a draft was tried for.
-func (c BacktestCounts) Replayed() int { return c.Drafted + c.Failed }
+// Replayed is how many rows the run is done with: a draft was tried, or no procedure fitted.
+func (c BacktestCounts) Replayed() int { return c.Drafted + c.Failed + c.NoProcedure }
 
 // BacktestRun is one run: its state, who and what it ran on, and its report.
 type BacktestRun struct {
@@ -336,6 +364,10 @@ type BacktestRun struct {
 	ByTag            []BacktestTag       `json:"by_tag"`
 	ByType           []BacktestTypeTally `json:"by_type"`
 	ByCause          []BacktestCause     `json:"by_cause"`
+	// Procedures are those the run uses (the ones a trial tries, or those live when a backtest
+	// started); ByProcedure how each went, in the report of one run only.
+	Procedures  []BacktestProcedure      `json:"procedures"`
+	ByProcedure []BacktestProcedureTally `json:"by_procedure"`
 	// Sorting is the run's sorting pass, in its report only (null in the list, and for a run without one).
 	Sorting *BacktestSorting `json:"sorting"`
 	// GroupID names the runs compared on one sample (a run alone is its own group); Group lists them, in
@@ -654,7 +686,9 @@ func (s *Service) BacktestSortHandler() Handler  { return HandlerFunc(s.runBackt
 
 func (s *Service) runBacktestDraft(ctx context.Context, run *Run) error {
 	ws := run.Task.WorkspaceID
-	var c draftContext
+	c := draftContext{replay: true}
+	var purpose string
+	var procedures []draftProcedure
 	err := s.db.InWorkspace(ctx, ws, func(tx pgx.Tx) error {
 		// The first call of a run starts it: until then it waits behind people's AI work.
 		if _, err := tx.Exec(ctx, `UPDATE ai_backtest_runs SET state='running',started_at=$3 WHERE workspace_id=$1 AND id=$2 AND state='queued'`,
@@ -663,18 +697,76 @@ func (s *Service) runBacktestDraft(ctx context.Context, run *Run) error {
 		}
 		var replayAt time.Time
 		var knowledge string
-		if err := tx.QueryRow(ctx, `SELECT b.replay_at,r.knowledge,cv.subject,COALESCE(ct.name,'') FROM ai_backtest_rows b
+		var snapshot []BacktestProcedure
+		var chosen *string
+		var chosenVersion *int
+		if err := tx.QueryRow(ctx, `SELECT b.replay_at,r.knowledge,cv.subject,COALESCE(ct.name,''),r.purpose,r.procedures,
+				b.procedure_id::text,b.procedure_version FROM ai_backtest_rows b
 			JOIN ai_backtest_runs r ON r.workspace_id=b.workspace_id AND r.id=b.run_id
 			JOIN conversations cv ON cv.workspace_id=b.workspace_id AND cv.id=b.conversation_id
 			LEFT JOIN contacts ct ON ct.workspace_id=cv.workspace_id AND ct.id=cv.contact_id
 			WHERE b.workspace_id=$1 AND b.run_id=$2 AND b.conversation_id=$3`, ws, run.Task.BacktestRunID, run.Task.ConversationID).
-			Scan(&replayAt, &knowledge, &c.subject, &c.contactName); err != nil {
+			Scan(&replayAt, &knowledge, &c.subject, &c.contactName, &purpose, &snapshot, &chosen, &chosenVersion); err != nil {
 			return fmt.Errorf("read the backtest row: %w", err)
+		}
+		// Chosen before, by an earlier try of this task: it stands.
+		if chosen != nil && chosenVersion != nil {
+			var err error
+			if c.procedure, err = procedureVersion(ctx, tx, ws, *chosen, *chosenVersion); err != nil {
+				return err
+			}
+		} else {
+			for _, p := range snapshot {
+				version, err := procedureVersion(ctx, tx, ws, p.ID, p.Version)
+				if err != nil {
+					return err
+				}
+				if version != nil {
+					procedures = append(procedures, *version)
+				}
+			}
 		}
 		return loadDraftThreadAndSources(ctx, tx, ws, run.Task.ConversationID, &c, &replayAt, knowledge == BacktestAsOfReply)
 	})
 	if err != nil {
 		return err
+	}
+	if c.procedure == nil && len(procedures) > 0 {
+		picked, outcome, cause, err := s.pickProcedure(ctx, run, procedures, c)
+		if err != nil {
+			return err
+		}
+		if purpose == BacktestPurposeProcedures {
+			// A trial measures the procedures only: a conversation none fits is neither drafted nor
+			// graded, and one none could be chosen for says so.
+			switch outcome {
+			case procedurePickFailed:
+				if cause != nil && slices.Contains(stopsTheRun, string(cause.Code)) {
+					return cause
+				}
+				return &TaskError{Code: codeProcedurePickFailed}
+			case procedureNone:
+				return run.Record(ctx, func(tx pgx.Tx) error {
+					if _, err := tx.Exec(ctx, `UPDATE ai_backtest_rows SET state='no_procedure'
+						WHERE workspace_id=$1 AND run_id=$2 AND conversation_id=$3 AND state='queued'`, ws, run.Task.BacktestRunID, run.Task.ConversationID); err != nil {
+						return err
+					}
+					return s.advanceBacktest(ctx, tx, ws, run.Task.BacktestRunID)
+				})
+			}
+		}
+		if picked != nil {
+			err := s.db.InWorkspace(ctx, ws, func(tx pgx.Tx) error {
+				_, err := tx.Exec(ctx, `UPDATE ai_backtest_rows SET procedure_id=$4,procedure_version=$5
+					WHERE workspace_id=$1 AND run_id=$2 AND conversation_id=$3 AND state='queued'`,
+					ws, run.Task.BacktestRunID, run.Task.ConversationID, picked.id, picked.version)
+				return err
+			})
+			if err != nil {
+				return fmt.Errorf("record the procedure: %w", err)
+			}
+			c.procedure = picked
+		}
 	}
 	written, err := s.writeDraft(ctx, run, c, nil)
 	if err != nil {
@@ -689,13 +781,13 @@ func (s *Service) runBacktestDraft(ctx context.Context, run *Run) error {
 		// The draft's own time and cost, from the usage rows of its task (a retry after a provider error
 		// writes another), never its grade or the queue's wait.
 		tag, err := tx.Exec(ctx, `UPDATE ai_backtest_rows SET state='drafted',draft_text=$4,missing_info=$5,reply_needed=$6,warnings=$7,source_count=$8,
-				draft_model=$9,drafted_at=$10,has_missing_info=$11,warning_count=$12,
+				draft_model=$9,drafted_at=$10,has_missing_info=$11,warning_count=$12,handed_off=$14,
 				draft_latency_ms=(SELECT sum(u.latency_ms) FROM ai_usage u WHERE u.workspace_id=$1 AND u.task_id=$13),
 				draft_cost_micro_usd=(SELECT sum(u.cost_micro_usd) FROM ai_usage u WHERE u.workspace_id=$1 AND u.task_id=$13),
 				draft_provider_cost=(SELECT sum(u.provider_cost) FROM ai_usage u WHERE u.workspace_id=$1 AND u.task_id=$13)
 			WHERE workspace_id=$1 AND run_id=$2 AND conversation_id=$3 AND state='queued'`, ws, run.Task.BacktestRunID, run.Task.ConversationID,
 			written.reply, nullable(written.missing), replyNeeded, encodedWarnings, len(written.sources), nullable(written.response.Model), s.now().UTC(),
-			written.missing != "", len(written.warnings), run.Task.ID)
+			written.missing != "", len(written.warnings), run.Task.ID, written.handoff != "")
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}

@@ -6,7 +6,7 @@ import type { StoppedRun } from './backtest-entry-messages';
 import table from '../../../../server/internal/ai/testdata/backtest-stop-sentences.json';
 
 // The stop sentence (spec §6): one source of counts, the same words in the report, the entries and the email.
-const counts = (over: Partial<BacktestCounts> = {}): BacktestCounts => ({ sampled: 10, drafted: 0, scored: 0, failed: 0, pending: 10, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0, ...over });
+const counts = (over: Partial<BacktestCounts> = {}): BacktestCounts => ({ sampled: 10, drafted: 0, scored: 0, failed: 0, pending: 10, removed: 0, sorted: 0, sort_size: 0, sort_pending: 0, no_procedure: 0, pick_failed: 0, ...over });
 const run = (over: Partial<StoppedRun> = {}): StoppedRun => ({ state: 'cancelled', error_code: 'cancelled', started_at: '2026-11-29T08:00:00Z',
   counts: counts(), stopped_by: { name: 'Mai' }, ...over });
 
@@ -57,7 +57,7 @@ test('the short forms count from the same numbers', () => {
 });
 
 test('stopped while sorting counts what was sorted, never "0 of 0"', () => {
-  const sorting = (sorted: number) => counts({ sort_size: 150, sorted, sort_pending: 150 - sorted });
+  const sorting = (sorted: number) => counts({ sort_size: 150, sorted, sort_pending: 150, no_procedure: 0, pick_failed: 0 - sorted });
   expect(stopSentence(run({ counts: sorting(12) }))).toEqual({
     head: 'Stopped by Mai while sorting, at 12 of 150 sorted.', tail: 'Nothing was replayed. The sorting numbers count those 12.',
   });
@@ -77,7 +77,9 @@ test('a sort-only run (too few replies) stopped counts its sorted conversations'
 });
 
 test.each(table.cases)('the shared table (backtest-stop-sentences.json): $name', (entry) => {
-  expect(stopSentence({ state: entry.state, error_code: entry.error_code, started_at: entry.started ? '2026-11-28T09:00:00Z' : null, counts: entry.counts,
+  expect(stopSentence({ state: entry.state, error_code: entry.error_code, started_at: entry.started ? '2026-11-28T09:00:00Z' : null,
+    // The table's cases are of ordinary backtests: none has a try's counts.
+    counts: { no_procedure: 0, pick_failed: 0, ...entry.counts },
     stopped_by: entry.stopped_by ? { name: entry.stopped_by } : null })).toEqual({ head: entry.head, tail: entry.tail });
 });
 

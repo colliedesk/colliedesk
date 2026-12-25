@@ -144,6 +144,13 @@ were, the report says how many it left out: part of the difference comes from th
 another model to draft with, so a change can come from the model too. A backtest that replayed nothing
 (too few replies) cannot be run again: its report offers **Run backtest** instead.
 
+## Procedures
+
+A backtest you run yourself follows the [procedures](ai-procedures.md) that were live when it started.
+**Try on past conversations**, in **Settings → AI & agents → Procedures**, replays with the newest
+version of the procedures you pick, live or not, and reports each one; see
+[Procedures](ai-procedures.md#try-it-on-past-conversations).
+
 ## Auto-answer on replay
 
 With imported history (at least 300 imported conversations a person answered), AI may send replies by itself
@@ -193,7 +200,7 @@ they are, and its calls stay in the AI usage. Every run, with its rows, is part 
 ## For developers and AI agents
 
 `colliedesk_ai_backtest_start` (first with `confirm` false for the estimate, then with `confirm` true
-once the person agreed; `purpose` `auto_answer_gate` starts a check for auto-answer; `drafts` compares models, `sample_of` runs again on an earlier run's
+once the person agreed; `purpose` `auto_answer_gate` starts a check for auto-answer, `procedures` a try of procedures; `drafts` compares models, `sample_of` runs again on an earlier run's
 conversations), `colliedesk_ai_backtest_get` (without an id: the newest report, the runs, and
 `first_run`, why none started by itself; its `sorting` is what came in), `colliedesk_ai_backtest_rows_list`
 (`part` `sorted` for the sorted conversations), `colliedesk_ai_backtest_cancel`

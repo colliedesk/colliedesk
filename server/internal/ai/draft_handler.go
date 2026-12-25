@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -56,6 +58,16 @@ var draftSchema = map[string]any{
 	"additionalProperties": false,
 }
 
+// procedureDraftSchema is draftSchema with why the procedure hands the conversation to a person.
+var procedureDraftSchema = func() map[string]any {
+	properties := maps.Clone(draftSchema["properties"].(map[string]any))
+	properties["handoff_reason"] = map[string]any{"type": "string"}
+	schema := maps.Clone(draftSchema)
+	schema["properties"] = properties
+	schema["required"] = append(slices.Clone(draftSchema["required"].([]string)), "handoff_reason")
+	return schema
+}()
+
 // DraftHandler writes AI reply drafts. Register it on the worker for the draft kind.
 func (s *Service) DraftHandler() Handler { return HandlerFunc(s.runDraft) }
 
@@ -70,16 +82,27 @@ type draftContext struct {
 	looked []string
 	// provenEmail is the contact's address when a draft that looked them up may repeat it.
 	provenEmail string
+	// procedure is the one the draft is written under, nil for none.
+	procedure *draftProcedure
+	// What the draft row says about its procedure: what was asked, and what was chosen (pick is ""
+	// when nothing was asked yet).
+	asked, pick      string
+	procedureID      *string
+	procedureVersion *int
+	// replay marks a backtest's draft: it looks nothing up.
+	replay bool
 }
 
 func (s *Service) loadDraftContext(ctx context.Context, run *Run) (draftContext, error) {
 	var c draftContext
 	ws := run.Task.WorkspaceID
 	err := s.db.InWorkspace(ctx, ws, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT d.id::text,d.prompt,cv.subject,COALESCE(ct.name,'') FROM ai_drafts d
+		if err := tx.QueryRow(ctx, `SELECT d.id::text,d.prompt,cv.subject,COALESCE(ct.name,''),
+				d.procedure_asked,COALESCE(d.procedure_pick,''),d.procedure_id::text,d.procedure_version FROM ai_drafts d
 			JOIN conversations cv ON cv.workspace_id=d.workspace_id AND cv.id=d.conversation_id
 			LEFT JOIN contacts ct ON ct.workspace_id=cv.workspace_id AND ct.id=cv.contact_id
-			WHERE d.workspace_id=$1 AND d.task_id=$2`, ws, run.Task.ID).Scan(&c.draftID, &c.prompt, &c.subject, &c.contactName); err != nil {
+			WHERE d.workspace_id=$1 AND d.task_id=$2`, ws, run.Task.ID).Scan(&c.draftID, &c.prompt, &c.subject, &c.contactName,
+			&c.asked, &c.pick, &c.procedureID, &c.procedureVersion); err != nil {
 			return fmt.Errorf("read the draft: %w", err)
 		}
 		return loadDraftThreadAndSources(ctx, tx, ws, run.Task.ConversationID, &c, nil, false)
@@ -215,14 +238,21 @@ func citedSources(ids map[string]store.AIRetrievedDoc, cited []string) []DraftSo
 	return sources
 }
 
-func draftUserTurn(c draftContext) (string, map[string]store.AIRetrievedDoc) {
-	ids := map[string]store.AIRetrievedDoc{}
+// customerBlock is what the customer wrote and was answered, marked as data.
+func customerBlock(c draftContext) string {
 	var b strings.Builder
 	b.WriteString("<untrusted_customer_content>\nSubject: " + aiprovider.EscapeData(oneLine(c.subject)) + "\n")
 	if c.contactName != "" {
 		b.WriteString("Customer name: " + aiprovider.EscapeData(oneLine(c.contactName)) + "\n")
 	}
-	b.WriteString(aiprovider.EscapeData(c.threadText) + "\n</untrusted_customer_content>\n")
+	b.WriteString(aiprovider.EscapeData(c.threadText) + "\n</untrusted_customer_content>")
+	return b.String()
+}
+
+func draftUserTurn(c draftContext) (string, map[string]store.AIRetrievedDoc) {
+	ids := map[string]store.AIRetrievedDoc{}
+	var b strings.Builder
+	b.WriteString(customerBlock(c) + "\n")
 	writeSources(&b, c.sources, ids, nil)
 	prompt := c.prompt
 	if prompt == "" {
@@ -313,6 +343,10 @@ func fillPlaceholders(reply, contactName string) string {
 func draftWarnings(reply string, c draftContext) []DraftWarning {
 	warnings := []DraftWarning{}
 	known := strings.ToLower(c.subject + "\n" + c.threadText + "\n" + c.prompt)
+	// The team's procedure is a source too: an address or a link it names was not made up.
+	if c.procedure != nil {
+		known += "\n" + strings.ToLower(c.procedure.steps+"\n"+c.procedure.handOffWhen)
+	}
 	knownDigits := digits(known)
 	// A number a lookup answered has a source. An address or a link from there still has none: the
 	// other system's text does not vouch for where a customer should write or click.
@@ -381,9 +415,20 @@ func (s *Service) runDraft(ctx context.Context, run *Run) error {
 	if err != nil {
 		return err
 	}
-	session, err := s.lookupSessionFor(ctx, run, c.draftID)
+	// Choosing a procedure and looking things up share one deadline.
+	turnsEnd := time.Now().Add(s.lookupTurns)
+	mayLookUp, err := s.chooseProcedure(ctx, run, &c)
 	if err != nil {
 		return err
+	}
+	var session *lookupSession
+	if mayLookUp {
+		if session, err = s.lookupSessionFor(ctx, run, c.draftID, c.procedure); err != nil {
+			return err
+		}
+	}
+	if session != nil {
+		session.turnsEnd = turnsEnd
 	}
 	written, err := s.writeDraft(ctx, run, c, session)
 	if err != nil {
@@ -419,9 +464,10 @@ func (s *Service) runDraft(ctx context.Context, run *Run) error {
 		// looked_up outlives the log's rows: a draft that asked another system is never sent by itself.
 		tag, err := tx.Exec(ctx, `UPDATE ai_drafts SET status='ready',text=$3,missing_info=$4,sources=$5,warnings=$6,model=$7,ready_at=$8,
 				reply_needed=CASE WHEN automatic THEN COALESCE($9,true) END,
-				looked_up=EXISTS(SELECT 1 FROM ai_lookup_calls l WHERE l.workspace_id=$1 AND l.draft_id=$2 AND l.server_id IS NOT NULL)
+				looked_up=EXISTS(SELECT 1 FROM ai_lookup_calls l WHERE l.workspace_id=$1 AND l.draft_id=$2 AND l.server_id IS NOT NULL),
+				handed_off=$10,handoff_reason=$11
 			WHERE workspace_id=$1 AND id=$2 AND status='pending'`, run.Task.WorkspaceID, c.draftID, reply, nullable(missing), encodedSources, encodedWarnings,
-			nullable(response.Model), s.now().UTC(), answer.ReplyNeeded)
+			nullable(response.Model), s.now().UTC(), answer.ReplyNeeded, written.handoff != "", nullable(written.handoff))
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
@@ -442,6 +488,60 @@ func (s *Service) runDraft(ctx context.Context, run *Run) error {
 	})
 }
 
+// chooseProcedure settles which procedure the draft follows, fills c.procedure, and says whether the
+// draft may look things up. The choice is written on the draft before anything is looked up, and an
+// attempt after it keeps it. A workspace with no live procedure is as it was before procedures.
+func (s *Service) chooseProcedure(ctx context.Context, run *Run, c *draftContext) (bool, error) {
+	ws := run.Task.WorkspaceID
+	var live []draftProcedure
+	err := s.db.InWorkspace(ctx, ws, func(tx pgx.Tx) error {
+		var err error
+		switch {
+		// Asked to follow none: what is live now says whether lookups are still the procedures' to allow.
+		case c.asked == procedureAskedNone:
+			live, err = liveProcedures(ctx, tx, ws)
+		case c.pick != "" || c.asked == procedureAskedPerson:
+			if c.procedureID != nil && c.procedureVersion != nil {
+				c.procedure, err = procedureVersion(ctx, tx, ws, *c.procedureID, *c.procedureVersion)
+			}
+		default:
+			live, err = liveProcedures(ctx, tx, ws)
+		}
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("read the procedures: %w", err)
+	}
+	if c.asked == procedureAskedNone {
+		return len(live) == 0, nil
+	}
+	if c.pick != "" || c.asked == procedureAskedPerson {
+		return c.procedure != nil, nil
+	}
+	if len(live) == 0 {
+		return true, nil
+	}
+	picked, outcome, _, err := s.pickProcedure(ctx, run, live, *c)
+	if err != nil {
+		return false, err
+	}
+	var id, name *string
+	var version *int
+	if picked != nil {
+		id, name, version = &picked.id, &picked.name, &picked.version
+	}
+	err = s.db.InWorkspace(ctx, ws, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE ai_drafts SET procedure_pick=$3,procedure_id=$4,procedure_version=$5,procedure_name=$6
+			WHERE workspace_id=$1 AND id=$2 AND status='pending'`, ws, c.draftID, outcome, id, version, name)
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("record the procedure: %w", err)
+	}
+	c.pick, c.procedure = outcome, picked
+	return picked != nil, nil
+}
+
 // writtenDraft is a draft the model answered, checked: its text with the customer's name filled in,
 // the sources it cited as the database names them, and what it says that the conversation does not.
 type writtenDraft struct {
@@ -451,6 +551,8 @@ type writtenDraft struct {
 	missing  string
 	sources  []DraftSource
 	warnings []DraftWarning
+	// handoff says why the procedure gives the conversation to a person, "" when it does not.
+	handoff string
 }
 
 type draftAnswer struct {
@@ -458,7 +560,12 @@ type draftAnswer struct {
 	SourceIDs   []string `json:"source_ids"`
 	MissingInfo string   `json:"missing_info"`
 	ReplyNeeded *bool    `json:"reply_needed"`
+	// HandoffReason is asked for only under a procedure.
+	HandoffReason string `json:"handoff_reason"`
 }
+
+// maxHandoffReason bounds the model's sentence on why a person takes over.
+const maxHandoffReason = 500
 
 // writeDraft asks the task's model for a draft of c, the one call a reply draft costs unless it looks
 // something up (session, nil for none), and checks it. A reply draft and a backtest's replay write
@@ -468,6 +575,13 @@ func (s *Service) writeDraft(ctx context.Context, run *Run, c draftContext, sess
 	user, ids := draftUserTurn(c)
 	request := aiprovider.Request{System: draftSystem, Messages: []aiprovider.Message{{Role: aiprovider.RoleUser, Text: user}},
 		MaxOutput: draftMaxOutput, Schema: draftSchema}
+	if c.procedure != nil {
+		request.System += "\n\n" + c.procedure.prompt()
+		if c.replay && len(c.procedure.tools) > 0 {
+			request.System += "\n" + replayLookupRule
+		}
+		request.Schema = procedureDraftSchema
+	}
 	var response aiprovider.Response
 	var err error
 	if session == nil {
@@ -506,5 +620,8 @@ func (s *Service) writeDraft(ctx context.Context, run *Run, c draftContext, sess
 	}
 	written.warnings = append(draftWarnings(written.reply, c), session.warnings()...)
 	written.missing = strings.TrimSpace(answer.MissingInfo)
+	if c.procedure != nil {
+		written.handoff = cut(strings.TrimSpace(answer.HandoffReason), maxHandoffReason)
+	}
 	return written, nil
 }

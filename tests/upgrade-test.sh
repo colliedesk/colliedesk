@@ -299,6 +299,10 @@ restore_one_workspace() {
     echo "SELECT count(*) FROM ai_lookup_servers WHERE workspace_id = '$acme' AND enabled;" | psql_as postgres colliedesk -At | grep -qx 0 ||
       fail 'a restored lookup server of acme is turned on'
   fi
+  if echo "SELECT to_regclass('ai_procedures') IS NOT NULL;" | psql_as postgres colliedesk -At | grep -qx t; then
+    echo "SELECT count(*) FROM ai_procedures WHERE workspace_id = '$acme' AND live_version IS NOT NULL;" | psql_as postgres colliedesk -At | grep -qx 0 ||
+      fail 'a restored procedure of acme is live'
+  fi
   echo "DROP DATABASE colliedesk_restore;" | psql_as postgres postgres
   step 'acme restored twice the same; beta and cobalt untouched'
 }

@@ -10,7 +10,8 @@ const nullableDate = z.string().datetime().nullable();
 // What AI read from the workspace's lookup servers while writing the draft. Only the type is here: this file is in
 // the first bundle, and the block that shows the lookups loads with the draft panel.
 export type AIDraftLookup = Generated<'AIDraftLookup'>;
-export const aiDraftSchema = z.object({
+// The procedure fields (#825) pass through unread here, typed by the contract: only the lazy draft parts show them.
+const draftShape = z.object({
   id: z.string().uuid(), conversation_id: z.string().uuid(), status: z.enum(['queued', 'running', 'ready', 'failed', 'cancelled']),
   // written: words someone (usually an agent token) left for a person to send, shown even while AI drafts are off.
   source: z.enum(['ai', 'written']), cc: z.array(z.string()).nullable(),
@@ -29,18 +30,17 @@ export const aiDraftSchema = z.object({
   // Auto-answer, measured once a person decided (null before, so it never sways them): whether AI would have sent this
   // automatic draft by itself, why not, and the gate at the time. An unknown reason from a newer server is kept.
   auto_send_candidate: z.boolean().nullable(), would_auto_send: z.boolean().nullable(),
-  auto_send_excluded: z.enum(['no_reply_needed', 'not_email', 'looked_up', 'missing_info', 'warnings', 'no_article', 'not_public', 'not_open', 'sender_unverified',
-    'workspace_not_ready', 'article_not_ready']).nullable().catch(null),
+  auto_send_excluded: z.string().nullable() as z.ZodType<Generated<'AIDraft'>['auto_send_excluded']>,
   gate_snapshot: z.object({ at: z.string().datetime(), workspace: autoAnswerWorkspaceGateSchema, articles: z.array(autoAnswerArticleGateSchema) }).nullable(),
   // AI sends by itself: when the held reply goes unless someone stops it, and why and by whom it stopped.
   auto_send_at: nullableDate, auto_send_stopped_at: nullableDate,
   // Only the type lists the reasons (the first bundle carries this file): one without words shows no line.
   auto_send_stopped_reason: z.string().nullable() as z.ZodType<Generated<'AIDraft'>['auto_send_stopped_reason']>,
   auto_send_stopped_by_name: z.string().nullable(),
-}) satisfies z.ZodType<Generated<'AIDraft'>>;
+}).loose() satisfies z.ZodType<Omit<Generated<'AIDraft'>, 'procedure' | 'procedure_pick' | 'procedure_chosen_by'>>;
+export type AIDraft = Generated<'AIDraft'>;
+export const aiDraftSchema = draftShape as unknown as z.ZodType<AIDraft>;
 const aiDraftListSchema = z.object({ items: z.array(aiDraftSchema), next_before: z.string().uuid().nullable() }) satisfies z.ZodType<JsonResponse<'listAIDrafts', 200>>;
-
-export type AIDraft = z.infer<typeof aiDraftSchema>;
 
 const base = (conversation: string) => `/api/v1/conversations/${conversation}/ai-drafts`;
 

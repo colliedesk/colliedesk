@@ -102,7 +102,7 @@ func (l *lookupEnv) message(t *testing.T, w workspace, conversation, from, via, 
 
 func (l *lookupEnv) draftOn(t *testing.T, w workspace, conversation string) string {
 	t.Helper()
-	draft, err := l.service.CreateDraft(context.Background(), w.id, l.actor(w), conversation, "")
+	draft, err := l.service.CreateDraft(context.Background(), w.id, l.actor(w), conversation, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

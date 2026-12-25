@@ -31,7 +31,13 @@ export interface ToolModelRequest {
   messages: Array<{ role: string; content: string | null; tool_call_id?: string; tool_calls?: unknown[] }>;
   tools?: Array<{ type: 'function'; function: { name: string; description?: string; parameters: { properties?: Record<string, unknown> } } }>;
   tool_choice?: unknown;
+  response_format?: { json_schema?: { schema?: { properties?: Record<string, unknown> } } };
 }
+
+// What a call that is no draft asks for, told by its answer's schema: which procedure fits (the first one), or how
+// close a draft of a backtest came (close).
+const otherAnswer = (asked: Record<string, unknown>) => ('procedure' in asked ? { procedure: 'p1' }
+  : 'score' in asked ? { score: 'close', cause: 'other', reason: 'Same answer.' } : undefined);
 
 // startToolModel stands in for a model that reads data while it drafts. Asked with tools and nothing read yet,
 // it calls the tools that calls names (by the end of their name: the server's label comes first), once. Its
@@ -53,7 +59,7 @@ export async function startToolModel(calls: (request: ToolModelRequest) => Array
         : [];
       const message = wanted.length > 0
         ? { role: 'assistant', content: null, tool_calls: wanted }
-        : { role: 'assistant', content: JSON.stringify({ reply_text: results.length > 0 ? `Here is what we have: ${results.join(' ')}` : 'Thanks, we are looking into it.', source_ids: [], missing_info: '' }) };
+        : { role: 'assistant', content: JSON.stringify(otherAnswer(chat.response_format?.json_schema?.schema?.properties ?? {}) ?? { reply_text: results.length > 0 ? `Here is what we have: ${results.join(' ')}` : 'Thanks, we are looking into it.', source_ids: [], missing_info: '' }) };
       response.setHeader('Content-Type', 'application/json');
       response.end(JSON.stringify({ id: 'fake', model: 'llama-4-scout', choices: [{ message, finish_reason: wanted.length > 0 ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 900, completion_tokens: 40 } }));
     });

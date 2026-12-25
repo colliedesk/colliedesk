@@ -28,6 +28,24 @@ export const aiDraftMessages = {
   editable: 'A draft: edit it, then send. The AI never sends.',
   loadFailed: 'The draft could not be loaded. Try again in a moment.',
   failed: (code: string | null) => failures[code ?? ''] ?? 'The draft could not be written. Try again in a moment.',
+  // The procedure a draft follows (#825).
+  follows: 'Follows',
+  version: (n: number) => `, version ${n}`,
+  chosenBy: (who: string) => `, chosen by ${who}`,
+  you: 'you',
+  aPerson: 'a person',
+  newTab: ' (opens in a new tab)',
+  noneFits: 'No procedure fits this request',
+  writtenWithout: (who: string) => `Written without a procedure, chosen by ${who}`,
+  pickFailed: 'Could not choose a procedure.',
+  pickFailedRest: 'This draft follows none, and nothing was looked up.',
+  chooseOne: 'Choose one',
+  forPerson: 'This one is for a person.',
+  forPersonRest: 'Reply yourself, or use the draft as a start.',
+  procedure: 'Procedure',
+  letAI: 'Let AI choose',
+  noProcedure: 'No procedure',
+  procedureGone: 'That procedure was just turned off. Pick another one.',
 };
 
 const failures: Record<string, string> = {

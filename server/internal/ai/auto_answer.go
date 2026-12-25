@@ -25,7 +25,7 @@ func recordAutoAnswer(ctx context.Context, tx pgx.Tx, workspaceID, draftID strin
 		replyNeeded                       *bool
 		warnings                          int
 		articles                          []string
-		lookedUp                          bool
+		lookedUp, procedure, pickFailed   bool
 	)
 	// Email is mail through a mailbox (the platform's address, the workspace's own domain, or a connected
 	// Gmail inbox): a web form or a help center line never proved its address.
@@ -36,12 +36,12 @@ func recordAutoAnswer(ctx context.Context, tx pgx.Tx, workspaceID, draftID strin
 			lower(btrim(COALESCE(m.email_meta->>'from',''))),lower(btrim(COALESCE(ct.email,''))),
 			ARRAY(SELECT s.kb_article_id::text FROM ai_draft_sources s
 				WHERE s.workspace_id=d.workspace_id AND s.draft_id=d.id ORDER BY 1),
-			`+autoanswer.PublicSourcesSQL+`,d.looked_up
+			`+autoanswer.PublicSourcesSQL+`,d.looked_up,d.procedure_version IS NOT NULL,COALESCE(d.procedure_pick='failed',false)
 		FROM ai_drafts d JOIN conversations cv ON cv.workspace_id=d.workspace_id AND cv.id=d.conversation_id
 		LEFT JOIN contacts ct ON ct.workspace_id=cv.workspace_id AND ct.id=cv.contact_id
 		LEFT JOIN messages m ON m.workspace_id=d.workspace_id AND m.id=d.answers_message_id AND m.kind='incoming'
 		WHERE d.workspace_id=$1 AND d.id=$2 AND d.status='ready'`, workspaceID, draftID).
-		Scan(&automatic, &source, &replyNeeded, &missing, &warnings, &status, &email, &auth, &aligned, &from, &contactEmail, &articles, &public, &lookedUp)
+		Scan(&automatic, &source, &replyNeeded, &missing, &warnings, &status, &email, &auth, &aligned, &from, &contactEmail, &articles, &public, &lookedUp, &procedure, &pickFailed)
 	if err != nil {
 		return fmt.Errorf("read the draft for auto-answer: %w", err)
 	}
@@ -52,7 +52,7 @@ func recordAutoAnswer(ctx context.Context, tx pgx.Tx, workspaceID, draftID strin
 	// shadow numbers never promise more than AI would send): a check that vouches for the From domain itself
 	// (DMARC aligned, #281 Q3), and the mail came from the address a reply goes to.
 	excluded := autoanswer.Excluded(autoanswer.Facts{
-		ReplyNeeded: replyNeeded != nil && *replyNeeded, Email: email, LookedUp: lookedUp, MissingInfo: strings.TrimSpace(missing) != "",
+		ReplyNeeded: replyNeeded != nil && *replyNeeded, Email: email, LookedUp: lookedUp, Procedure: procedure, PickFailed: pickFailed, MissingInfo: strings.TrimSpace(missing) != "",
 		Warnings: warnings, Articles: len(articles), Public: public, Open: status == "open",
 		SenderOK: aligned && auth != "fail" && from != "" && from == contactEmail,
 	})

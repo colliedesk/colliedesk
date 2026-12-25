@@ -5,7 +5,7 @@ import type { AIView } from './settings-anchors';
 import type { AutoSendState } from './auto-send-state';
 import type { Shown } from './settings-nav';
 
-export type AITab = 'features' | 'providers' | 'lookups' | 'chat' | 'backtest' | 'usage' | 'history';
+export type AITab = 'features' | 'providers' | 'procedures' | 'lookups' | 'chat' | 'backtest' | 'usage' | 'history';
 // FieldError places a refusal under the field it is about.
 export interface FieldError { field: 'label' | 'base_url' | 'api_key' | 'models' | 'form'; text: string }
 

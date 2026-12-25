@@ -19,13 +19,13 @@ const sorting = (over: Partial<BacktestSorting> = {}): BacktestSorting => ({
 function run(overrides: Partial<Backtest> = {}): Backtest {
   return backtestSchema.parse({
     id: id(1), state: 'finished', error_code: null, trigger: 'manual', knowledge: 'as_of_reply', purpose: 'backtest', requested_size: 200,
-    counts: { sampled: 200, drafted: 200, scored: 200, failed: 0, pending: 0, removed: 0, sorted: 140, sort_size: 150, sort_pending: 0 },
+    counts: { sampled: 200, drafted: 200, scored: 200, failed: 0, pending: 0, removed: 0, sorted: 140, sort_size: 150, sort_pending: 0, no_procedure: 0, pick_failed: 0 },
     replies: { with_reply: 230, resolved: 240 }, kb_left_out: 0, draft: model, judge: model, grader_version: 'grade-1', estimate_micro_usd: 710_000,
     cost_micro_usd: 700_000, provider_cost: null, seconds_per_draft: 4, requested_by: null, stopped_by: { id: id(9), name: 'Mai' },
     created_at: '2026-11-29T02:12:00Z', started_at: '2026-11-29T02:12:00Z', finished_at: '2026-11-29T02:38:00Z',
     totals: { close: 82, partly: 72, off: 46 }, by_tag: [], by_cause: [],
     by_type: [{ type: 'Bug', replayed: 60, close: 30, partly: 20, off: 10 }, { type: null, replayed: 40, close: 10, partly: 20, off: 10 }],
-    sorting: sorting(), group_id: id(1), group_position: 1, sample_of_run_id: null, group: [], before: null, ...overrides,
+    sorting: sorting(), group_id: id(1), group_position: 1, sample_of_run_id: null, procedures: [], by_procedure: [], group: [], before: null, ...overrides,
   });
 }
 const link = (children: ReactNode, className?: string) => <a href="#" className={className}>{children}</a>;
@@ -101,7 +101,7 @@ describe('what came in', () => {
   });
 
   it('a run with too few replies puts the sorting by ticket types first, under why it could not replay', () => {
-    report({ run: run({ state: 'not_enough_replies', error_code: 'not_enough_replies', counts: { sampled: 0, drafted: 0, scored: 0, failed: 0, pending: 0, removed: 0, sorted: 31, sort_size: 31, sort_pending: 0 },
+    report({ run: run({ state: 'not_enough_replies', error_code: 'not_enough_replies', counts: { sampled: 0, drafted: 0, scored: 0, failed: 0, pending: 0, removed: 0, sorted: 31, sort_size: 31, sort_pending: 0, no_procedure: 0, pick_failed: 0 },
       replies: { with_reply: 7, resolved: 31 }, totals: { close: 0, partly: 0, off: 0 }, sorting: sorting({ sort_size: 31, sorted: 31, failed: 0, automated: 10 }) }) });
     expect(screen.getByText('7 of 31 resolved conversations have an agent reply.')).toBeInTheDocument();
     expect(screen.getByText('A backtest needs at least 20. We sorted your inbox instead.')).toBeInTheDocument();
@@ -111,14 +111,14 @@ describe('what came in', () => {
   });
 
   it('while it sorts, the progress counts sorted conversations', () => {
-    report({ run: run({ state: 'running', finished_at: null, counts: { sampled: 200, drafted: 0, scored: 0, failed: 0, pending: 200, removed: 0, sorted: 40, sort_size: 150, sort_pending: 110 },
+    report({ run: run({ state: 'running', finished_at: null, counts: { sampled: 200, drafted: 0, scored: 0, failed: 0, pending: 200, removed: 0, sorted: 40, sort_size: 150, sort_pending: 110, no_procedure: 0, pick_failed: 0 },
       totals: { close: 0, partly: 0, off: 0 }, sorting: sorting({ state: 'running', sorted: 40, failed: 0 }) }) });
     expect(screen.getByRole('heading', { name: 'Sorting 40 of 150 conversations' })).toBeInTheDocument();
     expect(screen.getByText('Replaying starts after that. You can leave this page.')).toBeInTheDocument();
   });
 
   it('stopped while sorting says what was sorted and shows no score', () => {
-    report({ run: run({ state: 'cancelled', error_code: 'cancelled', counts: { sampled: 200, drafted: 0, scored: 0, failed: 0, pending: 200, removed: 0, sorted: 12, sort_size: 150, sort_pending: 138 },
+    report({ run: run({ state: 'cancelled', error_code: 'cancelled', counts: { sampled: 200, drafted: 0, scored: 0, failed: 0, pending: 200, removed: 0, sorted: 12, sort_size: 150, sort_pending: 138, no_procedure: 0, pick_failed: 0 },
       totals: { close: 0, partly: 0, off: 0 }, sorting: sorting({ state: 'failed', sorted: 12, failed: 0, automated: 3 }) }) });
     expect(screen.getByText('Stopped by Mai while sorting, at 12 of 150 sorted.').parentElement).toHaveTextContent('Nothing was replayed. The sorting numbers count those 12.');
     expect(screen.queryByRole('region', { name: 'How close the drafts came' })).not.toBeInTheDocument();
