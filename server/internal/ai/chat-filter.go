@@ -86,12 +86,11 @@ func earlyCut(buffer string) int {
 		before := strings.TrimRightFunc(buffer[:cut], unicode.IsSpace)
 		start := 0
 		if space := strings.LastIndexFunc(before, unicode.IsSpace); space >= 0 {
-			// A space may be more than one byte (a thin or no-break space).
-			_, size := utf8.DecodeRuneInString(before[space:])
+			_, size := utf8.DecodeRuneInString(before[space:]) // a no-break space is two bytes
 			start = space + size
 		}
 		word := before[start:]
-		if word == "" || strings.IndexFunc(word, func(r rune) bool { return !phoneWordRune(r) }) >= 0 {
+		if word == "" || strings.IndexFunc(word, func(r rune) bool { return foldNumberRune(r) == unicode.ReplacementChar }) >= 0 {
 			break
 		}
 		cut = start
@@ -102,8 +101,6 @@ func earlyCut(buffer string) int {
 var (
 	chatEmail = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}`)
 	chatPhone = regexp.MustCompile(`\+?\(?\d[\d\s().-]{4,}\d`)
-	// chatPhoneFolded is chatPhone for folded text, where '~' is a wave dash.
-	chatPhoneFolded = regexp.MustCompile(`\+?\(?\d[\d\s().~-]{4,}\d`)
 	// chatLink: a scheme, www., a domain with a path, or a bare lower-case domain under any top-level
 	// domain of letters (acme-login.xyz, bit.ly). A capitalised word after a missing space ("Save.Then")
 	// is no domain, and a file name (invoice.pdf) is left to chatFileName.
@@ -127,59 +124,48 @@ func newChatFilter(articles string) *chatFilter {
 	return &chatFilter{text: normalizeLinks(strings.ToLower(articles)), articles: articles}
 }
 
-// knownDigits are the digits of the articles' phone numbers.
+// knownDigits are the digits of the articles' phone numbers, in ASCII or not.
 func (f *chatFilter) knownDigits() []string {
 	if !f.scanned {
-		f.digits, f.articles, f.scanned = phoneDigits(f.articles), "", true
+		f.digits = phoneDigits(f.articles)
+		for _, number := range unicodeNumbers(f.articles) {
+			f.digits = append(f.digits, phoneDigits(number.folded)...)
+		}
+		f.articles, f.scanned = "", true
 	}
 	return f.digits
 }
 
-// phoneDigits are the digits of each phone number (chatPhoneFolded) in text, read as foldPhones writes
-// it, and of each number of a run that lists several ("0912 345 678 – 028 3822 9999", or one a line).
-// A number is made only of digits, spaces and +().~-, and the pattern has no anchor or word boundary, so
-// its matches are the same when it reads only the runs of those characters that hold two digits and six
-// characters or more: the pattern over 180 KB of excerpts took 12 ms (docs/internals/performance.md).
-// Each run is folded on its own, so the letters between runs are never copied.
+// phoneDigits are the digits of each phone number (chatPhone) in text. A number is made only of
+// digits, ASCII spaces and +().-, and chatPhone has no anchor or word boundary, so its matches are
+// the same when it reads only the runs of those characters that hold two digits and six characters
+// or more: the pattern over 180 KB of excerpts took 12 ms (docs/internals/performance.md).
 func phoneDigits(text string) []string {
 	var digits []string
-	var run []byte
-	count := 0
-	flush := func() {
-		if count >= 2 && len(run) >= 6 {
-			for _, match := range chatPhoneFolded.FindAllString(string(run), -1) {
-				digits = append(digits, onlyDigits(match))
-				if parts := phoneListSeparator.Split(match, -1); len(parts) > 1 {
-					for _, part := range parts {
-						if d := onlyDigits(part); len(d) >= minPhoneDigits {
-							digits = append(digits, d)
-						}
-					}
-				}
-			}
+	for start := 0; start < len(text); {
+		if !phoneByte(text[start]) {
+			start++
+			continue
 		}
-		run, count = run[:0], 0
-	}
-	for _, r := range text {
-		f := foldPhoneRune(r)
-		switch {
-		case f < 0: // an invisible character inside a number
-		case f >= utf8.RuneSelf || !phoneByte(byte(f)):
-			flush()
-		default:
-			run = append(run, byte(f))
-			if f >= '0' && f <= '9' {
+		end, count := start, 0
+		for ; end < len(text) && phoneByte(text[end]); end++ {
+			if text[end] >= '0' && text[end] <= '9' {
 				count++
 			}
 		}
+		if count >= 2 && end-start >= 6 {
+			for _, match := range chatPhone.FindAllString(text[start:end], -1) {
+				digits = append(digits, onlyDigits(match))
+			}
+		}
+		start = end
 	}
-	flush()
 	return digits
 }
 
-// phoneByte is a folded byte chatPhoneFolded can match: a digit, \s (ASCII spaces) or +().~-.
+// phoneByte is a byte chatPhone can match: a digit, \s (ASCII spaces) or +().-.
 func phoneByte(b byte) bool {
-	return b >= '0' && b <= '9' || strings.IndexByte(" \t\n\f\r+().~-", b) >= 0
+	return b >= '0' && b <= '9' || strings.IndexByte(" \t\n\f\r+().-", b) >= 0
 }
 
 func onlyDigits(text string) string {
@@ -208,11 +194,18 @@ func (f *chatFilter) check(sentence string) (string, bool, []string) {
 			return hiddenSentence(sentence), true, nil
 		}
 	}
-	known := func(digits string) bool {
-		return slices.ContainsFunc(f.knownDigits(), func(known string) bool { return strings.Contains(known, digits) })
+	phones := chatPhone.FindAllString(sentence, -1)
+	for _, number := range unicodeNumbers(sentence) {
+		phones = append(phones, chatPhone.FindAllString(number.folded, -1)...)
 	}
-	if len(madeUpNumbers(sentence, chatPhone, chatPhoneFolded, known, f.knownDigits)) > 0 {
-		return hiddenSentence(sentence), true, nil
+	for _, phone := range phones {
+		digits := onlyDigits(phone)
+		if len(digits) < 6 {
+			continue
+		}
+		if !slices.ContainsFunc(f.knownDigits(), func(known string) bool { return strings.Contains(known, digits) }) {
+			return hiddenSentence(sentence), true, nil
+		}
 	}
 	var links []string
 	for _, link := range chatLink.FindAllString(sentence, -1) {
