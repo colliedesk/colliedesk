@@ -32,6 +32,10 @@ export function visibleSteps(progress: SetupProgress, me: Permissions) {
   return [...first, ...plan, ...offers.filter((step) => !first.includes(step))].filter((step) => mayTake(me, step.key));
 }
 
+// canAnswerTest: a mailbox in this state takes the test message and sends its reply. One that is off or cannot send fails
+// at one of the two; one whose inbound secret is not made yet does both.
+export const canAnswerTest = (state: string, reason: string | null | undefined) => state === 'waiting' || state === 'working' || reason === 'no_inbound_secret';
+
 // nothingToDo is a step this workspace cannot take here: AI drafts on a server without built-in AI and with no
 // provider of the workspace's own. It is neither done nor to do, and is left out of the count.
 export const nothingToDo = (step: Pick<SetupStep, 'key' | 'state'>) => step.key === 'ai_drafts' && step.state === 'unavailable';
