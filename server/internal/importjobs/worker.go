@@ -444,9 +444,11 @@ func (r *jobRun) recent(ctx context.Context, options freshdesk.Options) error {
 	}
 	r.flush(ctx)
 	r.job.HasInterimReport = true
-	if err := r.update(ctx, `phase='full', interim_report=$4, updated_at=$5`, encoded, r.now()); err != nil {
-		return r.endFailed(ctx, err, nil, nil)
+	if err := r.update(ctx, `phase='full', interim_report=$4, end_failures=0, updated_at=$5`, encoded, r.now()); err != nil {
+		return r.endFailed(ctx, err, "", nil, nil)
 	}
+	// Refused ends count in a row; this one was recorded, and the full pass that follows counts its own.
+	r.job.endFailures = 0
 	return nil
 }
 
@@ -471,11 +473,12 @@ func (r *jobRun) full(ctx context.Context, options freshdesk.Options) error {
 	}
 	if report.Status == freshdesk.StatusFailed && r.job.fullRetries < maxFullRetries && fewerFailures(report, r.job.report) {
 		r.ended = true
-		if err := r.update(ctx, `state='retry_wait', report=$4, report_markdown=$5, error_code=$6, error_message=$7, next_run_at=$8, full_retries=full_retries+1,
+		if err := r.update(ctx, `state='retry_wait', report=$4, report_markdown=$5, error_code=$6, error_message=$7, next_run_at=$8, full_retries=full_retries+1, end_failures=0,
 			claim_token=NULL, lease_until=NULL, updated_at=$9`, encoded, report.Markdown(), CodeRetryingFailures,
 			fmt.Sprintf("%d item(s) failed; the import tries them again.", len(report.Failures)), r.now().Add(time.Minute), r.now()); err != nil {
-			return r.endFailed(ctx, err, encoded, ptr(report.Markdown()))
+			return r.endFailed(ctx, err, report.Status, encoded, ptr(report.Markdown()))
 		}
+		r.job.endFailures = 0
 		return nil
 	}
 	if r.job.Phase == PhaseSwitch && report.Status != freshdesk.StatusOK {
@@ -542,6 +545,15 @@ func (r *jobRun) undo(ctx context.Context) error {
 		return r.endAnd(ctx, forget, StateFinished, "", "", "", nil, nil)
 	}
 	result, err := r.worker.undo(ctx, r.worker.options.Pool, r.worker.options.Storage, freshdesk.UndoOptions{WorkspaceSlug: r.job.slug, Source: *r.job.AccountSource})
+	if errors.Is(err, freshdesk.ErrNoImport) {
+		report, markdown, found, lookup := r.givenUpUndo(ctx)
+		if lookup != nil {
+			return errors.Join(err, lookup)
+		}
+		if found {
+			return r.endAnd(ctx, forget, StateFinished, "", "", "", report, markdown)
+		}
+	}
 	if err != nil {
 		return r.fail(ctx, err)
 	}
@@ -550,6 +562,22 @@ func (r *jobRun) undo(ctx context.Context) error {
 		return err
 	}
 	return r.endAnd(ctx, forget, StateFinished, "", "", "", encoded, ptr(result.Markdown()))
+}
+
+// givenUpUndo finds the undo an undo with nothing left to remove finishes: an earlier one of the account that
+// ended end_failed, with no undo finished since. It had committed what it removed, and its report says what.
+func (r *jobRun) givenUpUndo(ctx context.Context) (report []byte, markdown *string, found bool, err error) {
+	err = r.worker.options.DB.InWorkspace(ctx, r.item.workspaceID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT report, report_markdown FROM (
+				SELECT state, report, report_markdown FROM import_jobs
+				WHERE workspace_id=$1 AND kind='undo' AND account_source=$2 AND id<>$3 AND (state='finished' OR error_code=$4)
+				ORDER BY created_at DESC LIMIT 1) last
+			WHERE state='failed'`, r.item.workspaceID, *r.job.AccountSource, r.item.id, CodeEndFailed).Scan(&report, &markdown)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil, false, nil
+	}
+	return report, markdown, err == nil, err
 }
 
 // fail turns a run error into the job's next state: retry what may pass later, end the rest.
@@ -653,7 +681,7 @@ func (r *jobRun) endAnd(ctx context.Context, also func(context.Context, pgx.Tx) 
 		// and code, and never waits to retry (a preview would take the slot of the one active import).
 		return errors.Join(err, r.settle(ctx, state, status, code, message, report, markdown, r.job.endFailures))
 	}
-	return r.endFailed(ctx, err, report, markdown)
+	return r.endFailed(ctx, err, status, report, markdown)
 }
 
 // endFailed counts a refused write that closes a run over Freshdesk (the end of an import or an undo, the
@@ -661,8 +689,8 @@ func (r *jobRun) endAnd(ctx context.Context, also func(context.Context, pgx.Tx) 
 // its progress clears that one. The job waits and runs again (the ledger skips what is done) until the end
 // failed maxEndFailures times in a row; then it stops without that write, keeping the run's report: a switch
 // pauses with its key, so the team can switch again, and any other job fails. An undo keeps its report while
-// it waits: its rerun only ends it.
-func (r *jobRun) endFailed(ctx context.Context, cause error, report []byte, markdown *string) error {
+// it waits: its rerun only ends it. status is the report's, for the switch that pauses with it.
+func (r *jobRun) endFailed(ctx context.Context, cause error, status string, report []byte, markdown *string) error {
 	if errors.Is(cause, errLeaseLost) {
 		return cause
 	}
@@ -682,7 +710,7 @@ func (r *jobRun) endFailed(ctx context.Context, cause error, report []byte, mark
 		}))
 	}
 	if r.job.Phase == PhaseSwitch {
-		return errors.Join(cause, r.pauseSwitch(ctx, cause, report, markdown, failures))
+		return errors.Join(cause, r.pauseSwitch(ctx, cause, status, report, markdown, failures))
 	}
 	message := fmt.Sprintf("The server could not record the end of the %s %d times, so it was given up: %v", r.job.Kind, failures, cause)
 	err := r.updateAnd(ctx, nil, endSQL+`, report=COALESCE($9, report), report_markdown=COALESCE($10, report_markdown), end_failures=$11`,
@@ -697,14 +725,15 @@ func (r *jobRun) endFailed(ctx context.Context, cause error, report []byte, mark
 }
 
 // pauseSwitch stops a switch whose end keeps being refused as syncFail stops one its plan holds back
-// (sync.state switch_paused): the key and the report stay, and only switching again goes on.
-func (r *jobRun) pauseSwitch(ctx context.Context, cause error, report []byte, markdown *string, failures int) error {
+// (sync.state switch_paused): the key and the report stay, and only switching again goes on. The status is the
+// report's: both are saved, or, when the report is refused, both stay as they were.
+func (r *jobRun) pauseSwitch(ctx context.Context, cause error, status string, report []byte, markdown *string, failures int) error {
 	message := fmt.Sprintf("The server could not record the end of the switch %d times: %v. Choose I have switched again, or report the problem.", failures, cause)
 	if err := withReport(report, markdown, func(report []byte, markdown *string) error {
 		return r.update(ctx, `state='sync_paused', claim_token=NULL, lease_until=NULL, error_code=$4, error_message=$5, sync_error_code=$4, sync_error_message=$5,
 			sync_error_at=$6, sync_error_since=COALESCE(sync_error_since,$6), updated_at=$6, end_failures=$7,
-			report=COALESCE($8, report), report_markdown=COALESCE($9, report_markdown)`,
-			CodeEndFailed, message, r.now(), failures, report, markdown)
+			status=CASE WHEN $8::jsonb IS NULL THEN status ELSE $10 END, report=COALESCE($8, report), report_markdown=COALESCE($9, report_markdown)`,
+			CodeEndFailed, message, r.now(), failures, report, markdown, status)
 	}); err != nil {
 		return err
 	}

@@ -79,6 +79,112 @@ func TestAnUndoWhoseEndWasRefusedOnceEndsOnTheNextRunWithItsReport(t *testing.T)
 	}
 }
 
+// An undo given up after its end was refused three times had removed everything. "Try undo again" starts a new
+// undo: it finishes that one, with the report of what was removed, and does not fail on the import that is gone.
+// It undoes again only what came in since.
+func TestTryUndoAgainFinishesAnUndoWhoseEndWasGivenUp(t *testing.T) {
+	for name, c := range map[string]struct {
+		importedSince bool
+		conversations int
+	}{
+		"nothing imported since":         {false, 5},
+		"the account was imported since": {true, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, true)
+			job := e.previewWithAgents(t)
+			e.exec(t, `UPDATE import_jobs SET state='finished', status='OK', started_at=now(), sealed_key=NULL, sealed_key_id=NULL WHERE id=$1`, job.ID)
+			ledger := func(ticket string) {
+				e.exec(t, `INSERT INTO import_items (workspace_id, source, entity, source_id, status) VALUES ($1, $2, 'ticket', $3, 'done')`, e.a.id, peopleSource, ticket)
+			}
+			ledger("1001")
+			undo, err := e.service.Undo(context.Background(), e.a.id, e.a.agentID, job.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.refuse(t, "DELETE", "import_people", "", 3)
+			w := e.worker(t, e.keys)
+			removes := 5
+			importjobs.StubImporter(w, nil, nil, func(ctx context.Context, o freshdesk.UndoOptions) (freshdesk.UndoResult, error) {
+				// As freshdesk.Undo: the ledger goes with what it lists, and without one there is no import.
+				tag, err := e.pool.Exec(ctx, `DELETE FROM import_items WHERE workspace_id=$1 AND source=$2`, e.a.id, o.Source)
+				if err != nil {
+					return freshdesk.UndoResult{}, err
+				}
+				if tag.RowsAffected() == 0 {
+					return freshdesk.UndoResult{}, freshdesk.ErrNoImport
+				}
+				return freshdesk.UndoResult{Source: o.Source, Conversations: removes}, nil
+			})
+			e.keepRunning(t, w, undo.ID)
+			if got := e.get(t, undo.ID); got.State != importjobs.StateFailed || code(got) != importjobs.CodeEndFailed {
+				t.Fatalf("undo = %s %s after its end was refused three times, want failed with %q", got.State, code(got), importjobs.CodeEndFailed)
+			}
+			if c.importedSince {
+				ledger("1002")
+				removes = 2
+			}
+
+			again, err := e.service.Undo(context.Background(), e.a.id, e.a.agentID, job.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tick(t, w)
+			got := e.get(t, again.ID)
+			if got.State != importjobs.StateFinished || got.ErrorCode != nil || !got.HasReport {
+				t.Fatalf("the second undo = %s (code %s, %s), want finished with the report", got.State, code(got), value(got.ErrorMessage))
+			}
+			raw, markdown, _, err := e.service.Report(context.Background(), e.a.id, again.ID)
+			var report freshdesk.UndoResult
+			if err != nil || json.Unmarshal(raw, &report) != nil || report.Conversations != c.conversations || markdown == nil ||
+				!strings.Contains(*markdown, fmt.Sprintf("Conversations removed: %d", c.conversations)) {
+				t.Fatalf("report = %s markdown=%s err=%v, want %d conversations removed", raw, value(markdown), err, c.conversations)
+			}
+			var left int
+			if err := e.pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM import_people WHERE workspace_id=$1) + (SELECT count(*) FROM import_items WHERE workspace_id=$1)`, e.a.id).Scan(&left); err != nil || left != 0 {
+				t.Fatalf("%d Freshdesk agents or ledger rows left (%v)", left, err)
+			}
+		})
+	}
+}
+
+// Only an undo of the same workspace that was given up is finished: another workspace's undo of the same
+// Freshdesk account, or one that already finished, leaves an undo with nothing to remove failing as before.
+func TestAnUndoWithNothingToRemoveFinishesOnlyItsOwnGivenUpUndo(t *testing.T) {
+	for name, c := range map[string]struct {
+		own         bool
+		state, code string
+	}{
+		"another workspace's given-up undo": {false, "failed", importjobs.CodeEndFailed},
+		"an undo that finished":             {true, "finished", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, true)
+			job, owner := e.previewWithAgents(t), e.b
+			e.exec(t, `UPDATE import_jobs SET state='finished', status='OK', started_at=now(), sealed_key=NULL, sealed_key_id=NULL WHERE id=$1`, job.ID)
+			if c.own {
+				owner = e.a
+			}
+			e.exec(t, `WITH i AS (INSERT INTO import_jobs(workspace_id,kind,source,domain,account_source,state,phase)
+					VALUES($1,'import','freshdesk','acme.freshdesk.com',$2,'finished','full') RETURNING id)
+				INSERT INTO import_jobs(workspace_id,kind,source,domain,account_source,undo_of,state,phase,error_code,report)
+				SELECT $1,'undo','freshdesk','acme.freshdesk.com',$2,id,$3,'undo',NULLIF($4,''),'{"conversations":7}' FROM i`, owner.id, peopleSource, c.state, c.code)
+			undo, err := e.service.Undo(context.Background(), e.a.id, e.a.agentID, job.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := e.worker(t, e.keys)
+			importjobs.StubImporter(w, nil, nil, func(context.Context, freshdesk.UndoOptions) (freshdesk.UndoResult, error) {
+				return freshdesk.UndoResult{}, freshdesk.ErrNoImport
+			})
+			tick(t, w)
+			if got := e.get(t, undo.ID); got.State != importjobs.StateFailed || code(got) != importjobs.CodeImportError || got.HasReport {
+				t.Fatalf("undo = %+v (code %s), want failed with %q and no report", got, code(got), importjobs.CodeImportError)
+			}
+		})
+	}
+}
+
 // A preview whose end is refused does not wait to retry: it would take the slot of the one active import, or,
 // with an import active, stay previewing and run again for ever. It ends with its own reason.
 func TestAPreviewWhoseEndIsRefusedFailsWithItsOwnReason(t *testing.T) {

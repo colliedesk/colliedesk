@@ -41,7 +41,7 @@ func (r *jobRun) startSync(ctx context.Context, report *freshdesk.Report, encode
 		attempts_without_progress=0, end_failures=0, retrying_since=NULL, updated_at=$8`,
 		report.Status, encoded, report.Markdown(), report.ListedUpTo, now, now.Add(r.worker.options.SyncInterval))
 	if err != nil {
-		return r.endFailed(ctx, err, encoded, ptr(report.Markdown()))
+		return r.endFailed(ctx, err, report.Status, encoded, ptr(report.Markdown()))
 	}
 	r.notifyAdmins(ctx, StateFinished, report.Status, "", encoded)
 	if after := r.worker.options.AfterReport; after != nil {
@@ -67,7 +67,7 @@ func (r *jobRun) switchIncomplete(ctx context.Context, report *freshdesk.Report,
 	}
 	if err := r.update(ctx, `state='sync_paused', status=$4, report=$5, report_markdown=$6, error_code=$7, error_message=$8, claim_token=NULL, lease_until=NULL,
 		attempts_without_progress=0, updated_at=$9`, report.Status, encoded, report.Markdown(), CodeSwitchIncomplete, message, r.now()); err != nil {
-		return r.endFailed(ctx, err, encoded, ptr(report.Markdown()))
+		return r.endFailed(ctx, err, report.Status, encoded, ptr(report.Markdown()))
 	}
 	r.notifySync(ctx, "Freshdesk switch needs a look", message)
 	return nil
