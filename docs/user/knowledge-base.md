@@ -1515,8 +1515,7 @@ It can also take requests: **Customer requests** on the help center's card adds 
 **Knowledge base → Settings** shows the address. While the help center is on it is a link; while it is
 off it is plain text followed by *Turn the help center on to open its public page.*, because an off
 help center answers like an address that does not exist. To see the pages before publishing, use the
-preview under **Brand**. The API (`GET /api/v1/help-center`) and `colliedesk_help_center_get` give
-the address in `url`, on or off.
+preview under **Brand**.
 
 - **Colliedesk Cloud:** `/help` on your workspace's own address, `https://<workspace address name>.colliedesk.com/help`.
   The rest of that address is your team's desk ([your workspace's address](workspace.md#the-workspace-address)).
