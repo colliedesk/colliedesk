@@ -299,7 +299,7 @@ closes its row. Only a call that would not fit with nothing running fails `ai_al
    what the prompt offered; an id it was not offered is dropped, and the title, number and link come
    from the retrieval rows. Warnings list emails, numbers of six digits or more and other customers'
    names in the draft that the conversation, subject and prompt do not hold. Numbers are read as the
-   help chat's filter reads them (`madeUpNumbers`, docs/internals/ai-chat.md), so one written with another
+   help chat's filter reads them (`unicodeNumbers`, docs/internals/ai-chat.md), so one written with another
    script's digits or Unicode separators is listed too, as the draft wrote it. Auto-answer never sends a
    draft with a warning, so the same check guards the replies no person reads first. The articles a ready draft
    used are also rows of `ai_draft_sources`, for the article's monthly count: a containment search on

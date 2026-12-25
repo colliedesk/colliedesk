@@ -265,9 +265,6 @@ func draftUserTurn(c draftContext) (string, map[string]store.AIRetrievedDoc) {
 var (
 	emailPattern  = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
 	numberPattern = regexp.MustCompile(`\+?\d[\d \-.]{4,}\d`)
-	// numberPatternFolded is numberPattern for text foldPhones folded, with the brackets and wave dashes
-	// a number may be written with there.
-	numberPatternFolded = regexp.MustCompile(`\+?\(?\d[\d ().~-]{4,}\d`)
 )
 
 func digits(text string) string {
@@ -279,34 +276,40 @@ func digits(text string) string {
 	}, text)
 }
 
-// draftNumbers are the numbers of six digits or more in a draft, as it writes them, that known does not
-// hold: those numberPattern finds, and those written with other digits or separators, which it cannot
-// read (madeUpNumbers). numbers are the known numbers, each whole.
-func draftNumbers(reply string, known func(digits string) bool, numbers []string) []string {
+// unicodeDigits are the numbers of text that numberPattern cannot read (unicode-numbers.go), as their ASCII
+// digits, each after a "|".
+func unicodeDigits(text string) string {
+	var out strings.Builder
+	for _, line := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("\n\r\v\f", r) }) {
+		for _, number := range unicodeNumbers(line) {
+			for _, match := range chatPhone.FindAllString(number.folded, -1) {
+				out.WriteString("|" + digits(match))
+			}
+		}
+	}
+	return out.String()
+}
+
+// unknownNumbers are the numbers of six digits or more in reply whose digits known does not hold, as reply
+// writes them: those in ASCII, and those written with other digits or separators.
+func unknownNumbers(reply, known string) []string {
 	var found []string
-	for _, number := range madeUpNumbers(reply, numberPattern, numberPatternFolded, known, func() []string { return numbers }) {
-		// numberPattern reads what is written in plain ASCII.
-		if strings.Contains(number, "**") || strings.IndexFunc(number, func(r rune) bool { return r < ' ' || r >= 0x7f }) >= 0 {
-			found = append(found, number)
+	unknown := func(number string) bool {
+		d := digits(number)
+		return len(d) >= 6 && !strings.Contains(known, d)
+	}
+	for _, number := range unicodeNumbers(reply) {
+		if slices.ContainsFunc(chatPhone.FindAllString(number.folded, -1), unknown) {
+			found = append(found, number.written)
 		}
 	}
 	for _, number := range numberPattern.FindAllString(reply, -1) {
 		number = strings.TrimSpace(number)
-		if d := digits(number); len(d) >= minPhoneDigits && !known(d) &&
-			!slices.ContainsFunc(found, func(whole string) bool { return strings.Contains(whole, number) }) {
+		if unknown(number) && !slices.ContainsFunc(found, func(whole string) bool { return strings.Contains(whole, number) }) {
 			found = append(found, number)
 		}
 	}
 	return found
-}
-
-// numbersByLine are the numbers text gives, each on one line: amounts listed one per line are not one number.
-func numbersByLine(text string) []string {
-	var numbers []string
-	for _, line := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("\n\r\v\f\u0085\u2028\u2029", r) }) {
-		numbers = append(numbers, phoneDigits(line)...)
-	}
-	return numbers
 }
 
 // scripts are the alphabets a draft's words are checked against: a word in one the conversation never
@@ -380,19 +383,15 @@ func draftWarnings(reply string, c draftContext) []DraftWarning {
 	if c.procedure != nil {
 		known += "\n" + strings.ToLower(c.procedure.steps+"\n"+c.procedure.handOffWhen)
 	}
-	// A number written with other digits is known whole: joining all of them, as digits does for ASCII, would
-	// let amounts next to each other vouch for a number nobody gave.
-	numbers := numbersByLine(known)
-	knownDigits := digits(known) + "|" + strings.Join(numbers, "|")
+	// Each line is read on its own: amounts a customer lists one per line do not make up a number.
+	knownDigits := digits(known) + unicodeDigits(known)
 	// A number a lookup answered has a source. An address or a link from there still has none: the
 	// other system's text does not vouch for where a customer should write or click.
 	for _, answer := range c.looked {
 		for _, number := range numberPattern.FindAllString(answer, -1) {
 			knownDigits += "|" + digits(number)
 		}
-		looked := numbersByLine(answer)
-		numbers = append(numbers, looked...)
-		knownDigits += "|" + strings.Join(looked, "|")
+		knownDigits += unicodeDigits(answer)
 	}
 	// The contact's own address goes out whole first: emailPattern cuts "o'jane@…" down to "jane@…".
 	for _, email := range emailPattern.FindAllString(withoutAddress(reply, c.provenEmail), -1) {
@@ -400,7 +399,7 @@ func draftWarnings(reply string, c draftContext) []DraftWarning {
 			warnings = append(warnings, DraftWarning{Kind: "email", Value: email})
 		}
 	}
-	for _, number := range draftNumbers(reply, func(d string) bool { return strings.Contains(knownDigits, d) }, numbers) {
+	for _, number := range unknownNumbers(reply, knownDigits) {
 		warnings = append(warnings, DraftWarning{Kind: "number", Value: number})
 	}
 	lower := strings.ToLower(reply)
