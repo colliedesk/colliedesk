@@ -28,7 +28,11 @@ const sortingSchema = z.object({
   types: z.object({ labelled: count, matched: count, by_type: z.array(z.object({ type: z.string(), labelled: count, matched: count })) }).nullable(),
   from_run: z.object({ id, created_at: date }).nullable(),
 }) satisfies z.ZodType<Generated<'AIBacktestSorting'>>;
-const countsSchema = z.object({ sampled: count, drafted: count, scored: count, failed: count, pending: count, removed: count, sorted: count, sort_size: count, sort_pending: count }) satisfies z.ZodType<Generated<'AIBacktestCounts'>>;
+const countsSchema = z.object({ sampled: count, drafted: count, scored: count, failed: count, pending: count, removed: count, sorted: count, sort_size: count, sort_pending: count, no_procedure: count, pick_failed: count }) satisfies z.ZodType<Generated<'AIBacktestCounts'>>;
+
+const procedureRefSchema = z.object({ id, name: z.string(), version: count });
+// What one procedure came to in a run: how often AI chose it and how close the drafts written under it came.
+const procedureTallySchema = tallySchema.extend({ id, name: z.string(), version: count, chosen: count, scored: count, needed_lookup: count, handed_off: count });
 
 // waiting: a model of a comparison that runs once the one before it ended.
 const runState = z.enum(['queued', 'running', 'waiting', 'finished', 'failed', 'cancelled', 'not_enough_replies']);
@@ -36,7 +40,9 @@ export const backtestSchema = z.object({
   id, state: runState, error_code: z.string().nullable(),
   trigger: z.enum(['import', 'manual']), knowledge, requested_size: count, counts: countsSchema,
   // auto_answer_gate: a check of the workspace for AI sending by itself (#281); only such a run opens auto-answer.
-  purpose: z.enum(['backtest', 'auto_answer_gate']),
+  // procedures: a try of procedures before they go live.
+  purpose: z.enum(['backtest', 'auto_answer_gate', 'procedures']),
+  procedures: z.array(procedureRefSchema), by_procedure: z.array(procedureTallySchema), procedure_sources_left_out: count,
   replies: z.object({ with_reply: count, resolved: count }), kb_left_out: count,
   draft: modelSchema, judge: modelSchema, grader_version: z.string(),
   estimate_micro_usd: count.nullable(), cost_micro_usd: count.nullable(), provider_cost: z.number().nullable(), seconds_per_draft: z.number().nullable(),
@@ -63,7 +69,7 @@ const listSchema = z.object({
 
 const estimateModelSchema = modelSchema.extend({ calls: count, micro_usd: count.nullable() });
 export const estimateSchema = z.object({
-  knowledge, purpose: z.enum(['backtest', 'auto_answer_gate']), skipped_checked: count,
+  knowledge, purpose: z.enum(['backtest', 'auto_answer_gate', 'procedures']), skipped_checked: count,
   requested_size: count, sample_size: count, available: count, resolved: count, capped_to: count.nullable(),
   enough_replies: z.boolean(), min_replies: count,
   allowance_short: z.object({ needed_micro_usd: count, left_micro_usd: count, replays: count }).nullable(),
@@ -75,11 +81,12 @@ export const estimateSchema = z.object({
   sorting: z.object({ sort_size: count, considered: count, capped_to: count.nullable(), calls: count, micro_usd: count.nullable() }).nullable(),
   per_model: z.array(estimateModelSchema),
   sample_of: z.object({ id, created_at: date, sample_size: count, kept: count, knowledge }).nullable(),
+  procedure_sources_left_out: count,
 }) satisfies z.ZodType<Generated<'AIBacktestEstimate'>>;
 
 const rowSchema = z.object({
   conversation_id: id, number: count.nullable(), subject: z.string(), tags: z.array(z.object({ id, name: z.string() })),
-  state: z.enum(['queued', 'drafted', 'scored', 'failed']), score: score.nullable(), cause: cause.nullable(), similarity: z.number().nullable(),
+  state: z.enum(['queued', 'drafted', 'scored', 'failed', 'no_procedure']), procedure: procedureRefSchema.nullable(), handed_off: z.boolean(), score: score.nullable(), cause: cause.nullable(), similarity: z.number().nullable(),
   replay_at: date, error_code: z.string().nullable(),
 }) satisfies z.ZodType<Generated<'AIBacktestRow'>>;
 const rowPageSchema = z.object({ items: z.array(rowSchema), total: count, next_before: count.nullable() }) satisfies z.ZodType<Generated<'AIBacktestRowPage'>>;
@@ -119,15 +126,17 @@ export type BacktestKnowledge = z.infer<typeof knowledge>;
 // auto_answer: the replies as auto-answer reads them (#281): sendable as written, handed to a person, or wrong.
 export const backtestAutoAnswerParts = ['sendable', 'handed', 'wrong'] as const;
 export type BacktestAutoAnswerPart = (typeof backtestAutoAnswerParts)[number];
-export interface BacktestFilter { score?: BacktestScore; cause?: BacktestCause; tag?: string; auto_answer?: BacktestAutoAnswerPart }
+// procedure: a procedure's id, or in a try none (no procedure fitted) or failed (it could not choose).
+export interface BacktestFilter { score?: BacktestScore; cause?: BacktestCause; tag?: string; auto_answer?: BacktestAutoAnswerPart; procedure?: string; handed_off?: boolean }
+export type BacktestProcedureTally = z.infer<typeof procedureTallySchema>;
 export type BacktestGroupEntry = Backtest['group'][number];
 export interface BacktestModelInput { source: 'server' | 'provider'; provider_id?: string; model: string }
 // drafts: two or three models compare on one sample; sample_of: run again on an ended run's conversations.
 // purpose auto_answer_gate is "Run the replay" (#281): the server picks its 400 conversations, as of each reply, with the drafts'
-// model; sample_size, knowledge, drafts and sample_of are left out then.
-export interface BacktestInput { sample_size?: number; knowledge?: BacktestKnowledge; drafts?: BacktestModelInput[]; sample_of?: string; purpose?: 'auto_answer_gate' }
+// model; sample_size, knowledge, drafts and sample_of are left out then. procedures tries the procedures named.
+export interface BacktestInput { sample_size?: number; knowledge?: BacktestKnowledge; drafts?: BacktestModelInput[]; sample_of?: string; purpose?: 'auto_answer_gate' | 'procedures'; procedures?: string[] }
 
-const query = (values: Record<string, string | number | undefined>) => {
+const query = (values: Record<string, string | number | boolean | undefined>) => {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(values)) if (value !== undefined && value !== '') params.set(key, String(value));
   const text = params.toString();
@@ -138,15 +147,16 @@ export const backtestsApi = {
   list: () => request('/api/v1/ai/backtests', listSchema),
   get: (runId: string) => request(`/api/v1/ai/backtests/${encodeURIComponent(runId)}`, backtestSchema),
   estimate: (input: BacktestInput) => {
-    const params = new URLSearchParams(query(input.purpose ? { purpose: input.purpose }
-      : { sample_size: input.sample_size, knowledge: input.knowledge, sample_of: input.sample_of }).slice(1));
+    const params = new URLSearchParams(query(input.purpose === 'auto_answer_gate' ? { purpose: input.purpose }
+      : { purpose: input.purpose, sample_size: input.sample_size, knowledge: input.knowledge, sample_of: input.sample_of }).slice(1));
+    for (const procedure of input.procedures ?? []) params.append('procedures', procedure);
     for (const draft of input.drafts ?? []) params.append('draft', `${draft.source}:${draft.provider_id ?? ''}:${draft.model}`);
     const text = params.toString();
     return request('/api/v1/ai/backtests/estimate' + (text ? `?${text}` : ''), estimateSchema);
   },
   // The person saw the estimate and confirmed it; the server refuses (409 backtest_estimate_changed) when it changed since.
   start: (input: BacktestInput & { estimate_micro_usd: number | null }, key: string) => request('/api/v1/ai/backtests', backtestSchema,
-    { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(input.purpose
+    { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(input.purpose === 'auto_answer_gate'
       ? { purpose: input.purpose, estimate_micro_usd: input.estimate_micro_usd, confirm: true } : { ...input, confirm: true }) }),
   stop: (runId: string) => request(`/api/v1/ai/backtests/${encodeURIComponent(runId)}`, backtestSchema, { method: 'PATCH', body: JSON.stringify({ state: 'cancelled' }) }),
   remove: (runId: string) => requestNoContent(`/api/v1/ai/backtests/${encodeURIComponent(runId)}`, { method: 'DELETE' }),

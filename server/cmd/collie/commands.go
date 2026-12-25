@@ -34,10 +34,10 @@ var clock = func() time.Time { return time.Now().UTC() }
 
 func run(ctx context.Context, args []string, output io.Writer, databaseURL, origin string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("expected subcommand: serve, migrate, config, operator, create-workspace, pair, token, sandbox, import, trial, plan, billing, email, retention, lifecycle, intake-eval, healthcheck, mcp, or version")
+		return fmt.Errorf("expected subcommand: serve, migrate, config, operator, create-workspace, pair, token, sandbox, import, trial, plan, billing, email, retention, lifecycle, intake-eval, healthcheck, triage, mcp, or version")
 	}
 	if args[0] == "--help" || args[0] == "help" {
-		_, err := fmt.Fprintln(output, "Usage: collie <serve|migrate|config|operator|create-workspace|pair|token|sandbox|import|trial|plan|billing|email|retention|lifecycle|intake-eval|healthcheck|mcp|version>")
+		_, err := fmt.Fprintln(output, "Usage: collie <serve|migrate|config|operator|create-workspace|pair|token|sandbox|import|trial|plan|billing|email|retention|lifecycle|intake-eval|healthcheck|triage|mcp|version>")
 		return err
 	}
 	if args[0] == "version" {
@@ -46,6 +46,10 @@ func run(ctx context.Context, args []string, output io.Writer, databaseURL, orig
 	}
 	if args[0] == "healthcheck" {
 		return healthcheck(ctx, args[1:], databaseURL)
+	}
+	// triage diagnoses the database and the server, so it runs before either is needed.
+	if args[0] == "triage" {
+		return triageCommand(ctx, args[1:], output, databaseURL, origin)
 	}
 	// mcp runs on a person's computer next to their AI host: no database, and stdout carries MCP only.
 	if args[0] == "mcp" {

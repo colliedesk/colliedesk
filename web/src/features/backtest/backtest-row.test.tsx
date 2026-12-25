@@ -8,7 +8,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 function row(over: Partial<BacktestRowDetail> = {}): BacktestRowDetail {
   return {
     conversation_id: id(30), number: 18342, subject: 'Charged twice for the annual plan', tags: [{ id: id(20), name: 'billing' }], state: 'scored', score: 'off',
-    cause: 'needed_lookup', similarity: 0.18, replay_at: '2026-10-02T03:10:00Z', error_code: null, knowledge: 'as_of_reply',
+    cause: 'needed_lookup', similarity: 0.18, procedure: null, handed_off: false, replay_at: '2026-10-02T03:10:00Z', error_code: null, knowledge: 'as_of_reply',
     draft_text: 'Sorry about the double charge, a refund is on its way.', real_reply_text: 'I checked your invoices: the second charge is refunded.',
     agent: { id: id(9), name: 'Mai' }, reason: 'The agent looked up the invoices first.', missing_info: 'the invoice number', reply_needed: true,
     warnings: [], sources: [], cost_micro_usd: 3_100,
@@ -63,5 +63,19 @@ describe('a row side by side', () => {
     view({ row: row({ state: 'failed', score: null, cause: null, draft_text: null, error_code: 'timeout', similarity: null }) });
     expect(screen.getByText('The draft could not be written: the provider did not answer in time.')).toBeInTheDocument();
     expect(screen.getByText('Not scored: the provider did not answer in time')).toBeInTheDocument();
+  });
+});
+
+describe('a row of a try of procedures', () => {
+  it('says no procedure fitted, never that the run stopped', () => {
+    view({ row: row({ state: 'no_procedure', score: null, cause: null, similarity: null, draft_text: null, reason: null, missing_info: null }) });
+    expect(screen.getByText('Not written or scored.')).toBeInTheDocument();
+    expect(screen.getByText('No procedure fit')).toBeInTheDocument();
+    expect(screen.queryByText(/run stopped/)).not.toBeInTheDocument();
+  });
+
+  it('says why a row has no score when AI could not choose', () => {
+    view({ row: row({ state: 'failed', error_code: 'procedure_pick_failed', score: null, draft_text: null }) });
+    expect(screen.getByText('Not scored: AI could not choose a procedure')).toBeInTheDocument();
   });
 });

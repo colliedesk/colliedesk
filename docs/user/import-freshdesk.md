@@ -18,6 +18,8 @@ finished items are never copied twice. Your Freshdesk account is not changed.
 | Ticket description, replies, incoming replies, private and public notes, forwards | Timeline messages with the original author, time, from/to/cc/bcc and Freshdesk kind. A forward to a third party and a public note become notes, never replies to the customer |
 | Automatic replies Freshdesk flagged (an out-of-office, a messenger or bot acknowledgement) | Shown as one line, "<sender> sent an automated response", with a chevron that opens the message. Tickets imported before this was added keep those replies as ordinary messages; import them again to fold them |
 | Ticket type, channel, due dates, cc and forwarded-to addresses | Shown in the conversation details |
+| Custom ticket fields and their values | [Conversation fields](conversation-fields.md). See "Ticket fields" below |
+| Groups, who is in them and each ticket's group | [Groups](groups.md). See "Groups" below |
 | The Freshdesk mailbox a ticket was sent to | Kept with the conversation (`origin.mailboxes`). With [several email channels](email-channel.md#several-mailboxes), replies leave from the channel with that support address, otherwise from the default one. If Freshdesk does not list its mailboxes, the report warns `email_configs_unavailable` and the ticket's other addresses are used |
 | Original message HTML | Shown formatted on the message in a locked frame that runs no scripts; **Show plain text** switches to the text. Remote images load through the Colliedesk image proxy |
 | Attachments | Files stored by Colliedesk, each with a SHA-256 checksum |
@@ -30,7 +32,67 @@ Status mapping: Open → Open, Pending → Pending, Resolved → Resolved, Close
 statuses become Pending and are listed in the report. Priority: Low → Low, Medium → Normal, High → High, Urgent → Urgent. An unknown priority becomes
 Normal and is listed in the report.
 
-The report lists what is **not** imported, for example custom fields.
+The report lists what is **not** imported, for example custom contact fields.
+
+### Ticket fields
+
+Each custom ticket field becomes a [conversation field](conversation-fields.md) with the same name:
+
+| Freshdesk field | Colliedesk |
+|---|---|
+| Text, paragraph | Text |
+| Number, decimal | Number; long numbers keep every digit |
+| Dropdown | Dropdown with the same choices. A value that is no longer a choice in Freshdesk comes over as an archived option |
+| Date | Date |
+| Checkbox | Dropdown with **Yes** and **No**. Freshdesk asks for a tick when the field is required; here **No** also fills it in |
+| Dependent field (up to 3 levels) | One dropdown per level. Every value comes over; which choice belongs under which is not kept |
+| Any other type with a single text or number | Text or number, noted in the report |
+
+- A field Freshdesk requires to close a ticket arrives **Needed to resolve**; the report names these.
+  Turn it off in **Settings → Conversation fields** if your team does not want it. Imported tickets
+  keep the status they had.
+- A field your team already has with the same name and type is used as it is. With another type, the
+  import makes `<name> (Freshdesk)`.
+- A value that does not fit (too long, of another kind, or a field past the limit of 100) is kept
+  in the conversation's **Imported ticket** details and in the export, and the report counts it. Once
+  there is room (you archived another field, say), the next full import puts it into its field (a sync
+  pass does not). A field name
+  longer than 80 characters is shortened.
+- **Running again or syncing** brings Freshdesk's changes to values the import wrote. A value someone
+  set or cleared in Colliedesk stays, and the report counts it. Field names, the needed setting, order
+  and archiving are yours after the first import; a later run only adds new dropdown choices, and a
+  choice you renamed keeps your name. If Freshdesk's new value does not fit, the old imported one is
+  cleared rather than left to read as current.
+- **You imported before Colliedesk had fields?** Run the import again: it fills them on the tickets
+  already here. While a sync is on, a pass only reads changed tickets; the full run when you select
+  **I have switched** fills the rest.
+- If Freshdesk refuses the list of ticket fields to your API key, the report warns
+  `ticket_fields_unavailable`, the status is `UNVERIFIED` and the values stay in **Imported ticket**.
+
+### Groups
+
+Each Freshdesk group becomes a [group](groups.md) with the same name and description, its people and the
+tickets Freshdesk has in it.
+
+- A group your team already has with the same name (case does not matter) is used as it is, and gets the
+  people added. A name longer than 80 characters is shortened, and the report says so.
+- People who have no account here yet are listed on the group as **Waiting to join**. They are in it as
+  soon as they join the team with the same email address, or when you link them on the import page. Linking
+  a Freshdesk agent to another person moves the places the import gave them.
+- Importing does not unassign anyone: the group and the assignee both come from Freshdesk.
+- **Running again or syncing** brings a ticket's new group from Freshdesk. A group someone picked or
+  cleared in Colliedesk, a person or an AI agent or a rule, stays, and the report counts it. Group names are
+  yours after the first import, and someone you removed from a group is not added back. Someone Freshdesk
+  took out of a group before they joined your team stops waiting for it. A group you deleted here comes
+  back only for a ticket whose group nobody chose in Colliedesk.
+- **You imported before Colliedesk had groups?** Run the import again: it fills them on the tickets
+  already here, without changing when they were last updated.
+- A ticket whose group no longer exists in Freshdesk keeps the group's number in its details, and the
+  report lists it.
+- Automatic assignment, business hours and escalation settings of a group are not imported.
+- If Freshdesk refuses the list of groups to your API key, the report warns `ticket_groups_unavailable`
+  and the status is `UNVERIFIED`. Past the limit of 100 groups in use, the report warns
+  `ticket_group_limit`.
 
 ### Canned responses
 
@@ -513,9 +575,12 @@ Under **Freshdesk agents** the page lists the agents of the account. Each one li
 agent becomes the author of their imported replies and the assignee of the imported tickets they held
 (unless someone reassigned a ticket since); the original times do not change. Agents with the same email
 are linked when the account is read, and an agent links by itself when they join Colliedesk with the same
-email as in Freshdesk. **Invite by email** sends a real invitation from Colliedesk to that address and creates a one-time invite link for the others, shown
-once in their row with **Copy link** and when it expires: send it to them. When they join they are
-linked by their email, before or after the import. **Revoke invite** takes a waiting invite back. To link someone whose email differs, choose
+email as in Freshdesk. **Invite** in their row has Colliedesk email that person their invite link, and
+**Invite all N** does it for everyone not linked yet, with the Agent role. On a server that cannot send email the
+buttons are **Make link** and **Make links for all N**: you get a one-time link per person to pass on, shown once in their row. See
+[Invite your team](invites.md) for how long a link works.
+When they join they are linked by their email, before or after the import. **Revoke invite** takes a waiting
+invite back. To link someone whose email differs, choose
 the agent and select **Link**; **Unlink** takes it back. A link is applied within seconds.
 
 When an import ends on its own (complete, incomplete or stopped by an error), the admins of the
@@ -578,6 +643,7 @@ What comes over on each pass:
 | Status, priority, assignee, subject | Replaced by Freshdesk's: Freshdesk is where the team answers until the switch |
 | A tag added | Added. A tag removed in Freshdesk stays here |
 | A time entry added | Added. One changed or deleted in Colliedesk stays as you left it |
+| A ticket field value | Replaced by Freshdesk's, unless someone set or cleared it in Colliedesk |
 | A reply or a description edited | Not changed: what came over stays as it was |
 | A ticket deleted, spammed or archived | Nothing is removed here; the last check of the switch reports them |
 | Contacts, companies, saved replies, the knowledge base | Brought over again by the last catch-up of the switch |
@@ -650,7 +716,7 @@ same step.
    ```sh
    read -rs FRESHDESK_API_KEY && export FRESHDESK_API_KEY
    ```
-2. Preview the import. A dry run counts contacts, companies, agents and tickets and writes nothing:
+2. Preview the import. A dry run counts contacts, companies, agents and tickets, lists the groups and writes nothing:
    ```sh
    docker compose exec -e FRESHDESK_API_KEY server /app/collie import freshdesk \
      --workspace <slug> --domain <account>.freshdesk.com --dry-run --report-dir /data/import-reports
@@ -795,8 +861,10 @@ An import into the wrong workspace can be removed:
 Undo removes the conversations the import created, with their messages, attachments, inline
 images and time entries, the saved replies it created that nobody edited since, and the contacts and tags it created
 that nothing else uses. A conversation where your
-team wrote a message after the import, logged time, or changed imported time is kept, and so is a saved reply your team edited (the command
-lists its Freshdesk id). Contacts and tags that existed before the import
+team wrote a message after the import, logged time, changed imported time, set or cleared a conversation field, or changed its group is kept, and so is a saved reply your team edited (the command
+lists its Freshdesk id). A conversation field the import created is removed when nothing uses it and nobody changed it.
+A group the import created is removed when nothing uses it, nobody changed it and your team added nobody to it; otherwise it is kept and
+the undo names it. A group your team already had only loses the people the import added. Contacts and tags that existed before the import
 are kept. Changes without a new message (status, assignee or tags changed in Colliedesk) are
 removed together with their conversation. Run the import again afterwards if you want the data back.
 
@@ -814,6 +882,10 @@ tools.
 - **Attachment bytes**: total size reported by Freshdesk and total size stored. Every stored file
   is read again and its SHA-256 compared with the value recorded at download. **Inline image
   bytes** are checked the same way. Freshdesk reports no size for them, so only the stored total is given.
+- **Custom ticket fields**: each field, what it became, how many values came over, how many were kept
+  as your team changed them, and the fields that could not be mapped with their number of tickets.
+- **Groups**: each group, its tickets in Freshdesk and in Colliedesk, the people in it and waiting to join,
+  what your team changed and kept, and the groups Freshdesk no longer has.
 - **Ticket ids that could not be resolved (archive unavailable)**: ticket numbers Freshdesk does
   not return while the archive is refused. Not counted as absent. Check them in Freshdesk.
 - **Deleted in Freshdesk during the import**, **In Freshdesk Trash**, **In Freshdesk Spam**:

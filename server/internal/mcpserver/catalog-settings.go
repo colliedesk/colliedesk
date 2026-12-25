@@ -9,8 +9,11 @@ const (
 	memberProperty = `"member":{"type":"string","minLength":1,"maxLength":254,"description":"The team member's email, display name or id (see colliedesk_agents_list)."}`
 
 	inviteSchema = `{"type":"object","required":["id","email","roles","state"],"properties":{"id":{"type":"string"},"email":{"type":"string"},` +
-		`"roles":{"type":"array","items":{"type":"string"},"description":"Names of the roles the person gets on joining."},"state":{"type":"string","enum":["pending","accepted","revoked","expired"]},` +
-		`"invited_by":{"type":"string"},"created_at":{"type":"string"},"expires_at":{"type":"string"}}}`
+		`"roles":{"type":"array","items":{"type":"string"},"description":"Names of the roles the person gets on joining."},` +
+		`"state":{"type":"string","enum":["sending","sent","not_sent","link_made","opened","joined","expired","revoked"],` +
+		`"description":"sending, sent (the mail relay took it; delivery is never known) or not_sent: the latest email; link_made: no email, someone passes the link on; opened: they opened their link; joined."},` +
+		`"invited_by":{"type":"string"},"created_at":{"type":"string"},"expires_at":{"type":"string"},` +
+		`"sent_at":{"type":"string"},"opened_at":{"type":"string"},"send_error":{"type":"string","description":"With not_sent: refused (the address), gave_up (the mail server) or inviter_changed (the inviter lost the role: resend)."}}}`
 
 	sessionSchema = `{"type":"object","required":["id","label","owner","state"],"properties":{"id":{"type":"string"},"label":{"type":"string"},` +
 		`"owner":{"type":"string","description":"Email of the team member it acts as"},"owner_name":{"type":"string"},` +
@@ -147,41 +150,68 @@ func teamMemberUpdateSpec() Spec {
 
 func invitesListSpec() Spec {
 	return Spec{
-		Name:        "colliedesk_invites_list",
-		Title:       "List invites",
-		Description: `List the workspace's invites, newest first, with their state (pending, accepted, revoked, expired). The one-time link of an invite is never shown.`,
-		REST:        []string{"GET /api/v1/auth/invites"},
-		Input:       noArguments,
-		Output:      `{"type":"object","required":["invites"],"properties":{"invites":{"type":"array","items":` + inviteSchema + `}}}`,
-		run:         invitesList,
+		Name:  "colliedesk_invites_list",
+		Title: "List invites",
+		Description: `List the workspace's invites, newest first, with their state: whether each email went, whether the person opened it or joined. ` +
+			`Also whether this server can email invites and how many seats are left. The one-time link of an invite is never shown.`,
+		REST:  []string{"GET /api/v1/auth/invites"},
+		Input: noArguments,
+		Output: `{"type":"object","required":["invites","can_email"],"properties":{"invites":{"type":"array","items":` + inviteSchema + `},` +
+			`"can_email":{"type":"boolean"},"seats_left":{"type":"integer"}}}`,
+		run: invitesList,
 	}
 }
+
+const deliveryProperty = `"delivery":{"type":"string","enum":["email","link"],"description":"email: Colliedesk emails each person their link. link: you get the links to pass on. Leave out to email when this server can."}`
 
 func inviteCreateSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_invite_create",
-		Title: "Invite a team member",
-		Description: `Invite a person by email with one or more roles by name (the Agent role when you give none); they get those roles on joining. ` +
-			`Someone already in the workspace cannot be invited this way (already_a_member): change their roles with colliedesk_team_member_update. ` +
+		Title: "Invite team members",
+		Description: `Invite up to 50 people by email in one call, with one set of roles by name (the Agent role when you give none). ` +
+			`Colliedesk emails each their own link when it can, else the answer holds the links. ` +
+			`Each address gets its own outcome: invited, already_invited, already_member, deactivated, invalid_email, no_seat or email_limit, with what to do next. ` +
 			`You can only give roles whose every permission you hold. On the hosted cloud a pending invite takes a seat. ` +
-			`The answer holds the one-time sign-in link, shown this once: it is a credential, so give it only to the invited person, privately. Revoke it with colliedesk_invite_revoke.`,
-		REST: []string{"POST /api/v1/auth/invites"},
-		Input: `{"type":"object","additionalProperties":false,"required":["email"],"properties":{"email":{"type":"string","minLength":3,"maxLength":254},` +
-			`"roles":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string","minLength":1,"maxLength":60},"description":"Role names (colliedesk_roles_list), any case. Leave out for Agent."}}}`,
-		Output: `{"type":"object","required":["invite","url","next"],"properties":{"invite":` + inviteSchema + `,"url":{"type":"string"},"next":{"type":"string"}}}`,
-		run:    inviteCreate,
+			`A link is a credential, shown once: give it only to its person, privately.`,
+		REST: []string{"POST /api/v1/auth/invites/bulk", "POST /api/v1/auth/invites"},
+		Input: `{"type":"object","additionalProperties":false,"properties":{` +
+			`"emails":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string","minLength":1,"maxLength":320},"description":"Addresses, each a@b or Name <a@b>."},` +
+			`"email":{"type":"string","minLength":3,"maxLength":254,"description":"One address; use emails for several."},` +
+			`"roles":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string","minLength":1,"maxLength":60},"description":"Role names (colliedesk_roles_list), any case. Leave out for Agent."},` +
+			deliveryProperty + `}}`,
+		Output: `{"type":"object","required":["delivery","people","next"],"properties":{"delivery":{"type":"string","enum":["email","link"]},` +
+			`"people":{"type":"array","items":{"type":"object","required":["input","outcome","next"],"properties":{"input":{"type":"string"},"email":{"type":"string"},` +
+			`"outcome":{"type":"string","enum":["invited","already_invited","already_member","deactivated","invalid_email","no_seat","email_limit"]},` +
+			`"next":{"type":"string"},"url":{"type":"string"},"invite":` + inviteSchema + `}}},` +
+			`"seats_left":{"type":"integer"},"next":{"type":"string"}}}`,
+		run: inviteCreate,
+	}
+}
+
+func inviteResendSpec() Spec {
+	return Spec{
+		Name:  "colliedesk_invite_resend",
+		Title: "Send an invite again",
+		Description: `Email a pending or expired invite again, or make a new link of it, when the person did not get it or their link expired. ` +
+			`The invite stays one and earlier links work until one is used. At most one email a minute per invite.`,
+		REST: []string{"POST /api/v1/auth/invites/{id}/resend", "GET /api/v1/auth/invites"},
+		Input: `{"type":"object","additionalProperties":false,"required":["invite"],"properties":{` +
+			`"invite":{"type":"string","minLength":3,"maxLength":254,"description":"The invited email, or the invite id from colliedesk_invites_list."},` + deliveryProperty + `}}`,
+		Output: `{"type":"object","required":["invite","next"],"properties":{"invite":` + inviteSchema + `,"url":{"type":"string"},"next":{"type":"string"}}}`,
+		run:    inviteResend,
 	}
 }
 
 func inviteRevokeSpec() Spec {
 	return Spec{
-		Name:        "colliedesk_invite_revoke",
-		Title:       "Revoke an invite",
-		Description: `Revoke a pending invite, so its link stops working and its seat is free. It cannot be undone: a new invite is needed. ` + confirmFirst,
-		REST:        []string{"DELETE /api/v1/auth/invites/{id}"},
-		Input:       `{"type":"object","additionalProperties":false,"required":["invite_id"],"properties":{"invite_id":{"type":"string",` + uuid + `,"description":"From colliedesk_invites_list."}}}`,
-		Output:      `{"type":"object","required":["revoked"],"properties":{"revoked":{"type":"boolean"}}}`,
-		run:         inviteRevoke,
+		Name:  "colliedesk_invite_revoke",
+		Title: "Revoke an invite",
+		Description: `Revoke a pending invite, so its links stop working and its seat is free. It cannot be undone: a new invite is needed. ` +
+			`An invite the person joined with is refused (invite_joined): deactivate the member to end their access. ` + confirmFirst,
+		REST:   []string{"DELETE /api/v1/auth/invites/{id}"},
+		Input:  `{"type":"object","additionalProperties":false,"required":["invite_id"],"properties":{"invite_id":{"type":"string",` + uuid + `,"description":"From colliedesk_invites_list."}}}`,
+		Output: `{"type":"object","required":["revoked"],"properties":{"revoked":{"type":"boolean"}}}`,
+		run:    inviteRevoke,
 	}
 }
 

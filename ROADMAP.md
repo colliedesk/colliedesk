@@ -43,6 +43,13 @@ uptime and self-hosted installs.
   tickets, with their sources shown; your own provider key or the server's; optionally a draft for
   every customer message and suggestions that apply themselves (with Undo). AI sends a reply by itself
   only where an admin turned on Auto, and only from articles that earned it.
+- **Customer data in drafts**: reply drafts look up plans, orders or invoices through your own MCP
+  servers, only with the read-only tools you allow; a draft that looked something up is always sent by a
+  person.
+- **Procedures for reply drafts**: write once how your team handles a kind of request, or let AI
+  suggest some from your resolved conversations; try it on past
+  conversations, and drafts follow the one that fits, with only the tools it names; a person sends every
+  reply that follows one.
 - **Auto-answer**: off until an admin turns it on; AI sends a reply by itself only from articles whose
   drafts a person sent as written 10 times and, with imported history, after a check on past
   conversations found none wrong; every reply waits 5 minutes with Stop, is checked by a person at
@@ -58,6 +65,10 @@ uptime and self-hosted installs.
   addresses on Colliedesk Cloud that can still show it.
 - **Time logging**: log minutes on a conversation, billable or not, and see and export the time of a
   period per company.
+- **Conversation fields**: text, number, dropdown and date fields on every conversation, needed to
+  resolve if you say so, filtered in saved views, and brought over from Freshdesk with their values.
+- **Groups**: Billing, Technical and other parts of the team each get their own queue, in the sidebar,
+  filters and rules, and brought over from Freshdesk with their people.
 
 ## Next
 
@@ -72,8 +83,7 @@ uptime and self-hosted installs.
 ## Later
 
 - Slack notifications ([#102](https://github.com/colliedesk/colliedesk/issues/102)).
-- AI drafts that look up customer data through your MCP servers, read-only ([#104](https://github.com/colliedesk/colliedesk/issues/104)).
-- Procedures: tell the AI how to handle each kind of request and which tools it may use; actions wait for a person's approval ([#825](https://github.com/colliedesk/colliedesk/issues/825)).
+- Procedures, further: steps that change data waiting for a person's approval, and replies AI may send by itself under one ([#825](https://github.com/colliedesk/colliedesk/issues/825)).
 - Importer for Zendesk ([#122](https://github.com/colliedesk/colliedesk/issues/122)).
 
 How items get here: ideas start in [Discussions → Ideas](https://github.com/colliedesk/colliedesk/discussions/categories/ideas),

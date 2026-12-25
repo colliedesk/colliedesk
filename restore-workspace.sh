@@ -119,6 +119,11 @@ BEGIN
         UPDATE kb_import_drafts SET status = 'stopped', stop_reason = 'stopped', finished_at = now()
             WHERE workspace_id = '$wid' AND status = 'running';
     END IF;
+    -- Suggestions of procedures that were being written come back stopped: what was written stays.
+    IF to_regclass('ai_procedure_runs') IS NOT NULL THEN
+        UPDATE ai_procedure_runs SET state = 'cancelled', finished_at = now()
+            WHERE workspace_id = '$wid' AND state IN ('queued', 'running');
+    END IF;
     -- Nor does an automatic mode: AI applying suggestions or writing drafts by itself is turned on
     -- again by an admin, not by a restore.
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'ai_slots' AND column_name = 'automatic') THEN
@@ -128,6 +133,15 @@ BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'ai_slots' AND column_name = 'default_level') THEN
         UPDATE ai_slots SET default_level = 'suggest' WHERE workspace_id = '$wid' AND default_level = 'auto';
         UPDATE ai_slots SET default_level = 'off' WHERE workspace_id = '$wid' AND slot = 'draft' AND default_level = 'suggest';
+    END IF;
+    -- A lookup server comes back turned off, also one removed after the backup: an admin turns it on
+    -- again before AI reaches another system with its old credential.
+    IF to_regclass('ai_lookup_servers') IS NOT NULL THEN
+        UPDATE ai_lookup_servers SET enabled = false WHERE workspace_id = '$wid';
+    END IF;
+    -- A procedure comes back not live: an admin turns it on again before AI follows it.
+    IF to_regclass('ai_procedures') IS NOT NULL THEN
+        UPDATE ai_procedures SET live_version = NULL WHERE workspace_id = '$wid';
     END IF;
     IF to_regclass('channel_ai_levels') IS NOT NULL THEN
         UPDATE channel_ai_levels SET level = 'suggest' WHERE workspace_id = '$wid' AND level = 'auto';

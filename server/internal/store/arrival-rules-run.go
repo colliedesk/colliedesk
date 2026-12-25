@@ -34,6 +34,7 @@ type loadedArrivalRule struct {
 	tags            []domain.NamedRef
 	priority        *string
 	status          *string
+	group           *domain.ConversationGroup
 	// wait is set on a rule after a wait, with the run's wait once it is known; its conditions are
 	// the shown ones, without the waited condition.
 	wait        *domain.RuleRunWait
@@ -124,7 +125,9 @@ func loadRules(ctx context.Context, tx pgx.Tx, workspaceID, filter string, args 
 				ARRAY(SELECT t.id::text FROM arrival_rule_tags rt JOIN tags t ON t.workspace_id=rt.workspace_id AND t.id=rt.tag_id
 					WHERE rt.workspace_id=r.workspace_id AND rt.rule_id=r.id ORDER BY lower(t.name),t.id),
 				ARRAY(SELECT t.name FROM arrival_rule_tags rt JOIN tags t ON t.workspace_id=rt.workspace_id AND t.id=rt.tag_id
-					WHERE rt.workspace_id=r.workspace_id AND rt.rule_id=r.id ORDER BY lower(t.name),t.id)
+					WHERE rt.workspace_id=r.workspace_id AND rt.rule_id=r.id ORDER BY lower(t.name),t.id),
+				(SELECT jsonb_build_object('id',g.id,'name',g.name,'archived',g.archived_at IS NOT NULL) FROM agent_groups g
+					WHERE g.workspace_id=r.workspace_id AND g.id=r.group_id)
 			FROM arrival_rules r LEFT JOIN agents a ON a.workspace_id=r.workspace_id AND a.id=r.assignee_id
 			WHERE r.workspace_id=$1 AND r.deleted_at IS NULL AND r.enabled `+filter+` ORDER BY r.position,r.id`, append([]any{workspaceID}, args...)...)
 	}, func(results pgx.BatchResults) error {
@@ -142,7 +145,7 @@ func loadRules(ctx context.Context, tx pgx.Tx, workspaceID, filter string, args 
 			var waitState *string
 			var waitHours *int
 			if err := rows.Scan(&rule.id, &rule.name, &rule.match, &waitState, &waitHours, &rule.activeSince, &fields, &values, &assigneeID, &assigneeName, &active, &rule.priority, &rule.status,
-				&tagIDs, &tagNames); err != nil {
+				&tagIDs, &tagNames, &rule.group); err != nil {
 				return fmt.Errorf("scan arrival rule: %w", err)
 			}
 			if len(fields) != len(values) || len(tagIDs) != len(tagNames) {
@@ -177,15 +180,28 @@ func loadRules(ctx context.Context, tx pgx.Tx, workspaceID, filter string, args 
 
 // ruleTarget is what a conversation has now, so a rule after a wait leaves alone what it already has.
 type ruleTarget struct {
-	assigneeID, priority, status string
-	tagIDs                       map[string]bool
+	assigneeID, priority, status, groupID string
+	tagIDs                                map[string]bool
 }
+
+// ruleRun names the run a rule's steps belong to: a condition on conversation_rule_runs r whose value is
+// $7 of ruleGroupStep, for the step that adds a removed assignee to what the run applied.
+type ruleRun struct{ where, value string }
 
 // ruleSteps are the statements that take a rule's actions, with what they apply and skip and the status
 // they set. Given what the conversation has (a rule after a wait), an action that changes nothing is
 // left out, and a change also moves the conversation's updated_at.
 func ruleSteps(workspaceID, conversationID string, rule loadedArrivalRule, has *ruleTarget) ([]func(*pgx.Batch), []domain.ArrivalRuleApplied, []domain.ArrivalRuleSkipped, string) {
 	applied, skipped := []domain.ArrivalRuleApplied{}, []domain.ArrivalRuleSkipped{}
+	// The group comes first in what was applied: it is where the conversation goes, the rest follows.
+	if rule.group != nil && (has == nil || has.groupID != rule.group.ID) {
+		named := &domain.NamedRef{ID: rule.group.ID, Name: rule.group.Name}
+		if rule.group.Archived {
+			skipped = append(skipped, domain.ArrivalRuleSkipped{Action: domain.RuleActionGroup, Reason: domain.RuleWarningGroupArchived, Group: named})
+		} else {
+			applied = append(applied, domain.ArrivalRuleApplied{Action: domain.RuleActionGroup, Group: named})
+		}
+	}
 	var steps []func(*pgx.Batch)
 	step := func(sql string, args ...any) { steps = append(steps, func(b *pgx.Batch) { b.Queue(sql, args...) }) }
 	if _, failing := failingArrivalRules.Load(rule.id); failing {
@@ -240,6 +256,18 @@ func ruleSteps(workspaceID, conversationID string, rule loadedArrivalRule, has *
 	return steps, applied, skipped, set
 }
 
+// groupStep moves the conversation into the group of the rule, after its other steps and the write of
+// its run: a status the rule sets is in place by then, and a removed assignee goes onto the run. It is
+// nil when the rule moves it nowhere.
+func groupStep(workspaceID, conversationID string, rule loadedArrivalRule, applied []domain.ArrivalRuleApplied, run ruleRun) func(*pgx.Batch) {
+	if len(applied) == 0 || applied[0].Action != domain.RuleActionGroup {
+		return nil
+	}
+	return func(b *pgx.Batch) {
+		b.Queue(ruleGroupStep(run.where), workspaceID, []string{conversationID}, rule.group.ID, rule.assignee != nil && rule.assignee.Active, domain.GroupSourceRule, false, run.value)
+	}
+}
+
 // applyArrivalRule takes a rule's actions and records its run in one savepoint, sent in one round
 // trip. It returns the status it set, if any. On an error everything it did is rolled back.
 func applyArrivalRule(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string, rule loadedArrivalRule) (string, error) {
@@ -249,6 +277,10 @@ func applyArrivalRule(ctx context.Context, tx pgx.Tx, workspaceID, conversationI
 		return "", err
 	}
 	steps = append(steps, func(b *pgx.Batch) { b.Queue(insertArrivalRuleRun, run...) })
+	// An arrival rule runs once on a conversation: its run is the one of this rule without a wait.
+	if step := groupStep(workspaceID, conversationID, rule, applied, ruleRun{"r.conversation_id=($2::uuid[])[1] AND r.wait_started_at IS NULL AND r.rule_id=$7::uuid", rule.id}); step != nil {
+		steps = append(steps, step)
+	}
 	err = inArrivalRuleSavepoint(ctx, tx, func(batch *pgx.Batch) {
 		for _, queue := range steps {
 			queue(batch)

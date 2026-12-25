@@ -121,6 +121,16 @@ var routeAccess = map[string]TokenAccess{
 	"PATCH /api/v1/saved-views/{id}":                                need(auth.PermSavedViewsUpdate),
 	"DELETE /api/v1/saved-views/{id}":                               need(auth.PermSavedViewsDelete),
 	"POST /api/v1/saved-views/{id}/restore":                         need(auth.PermSavedViewsDelete),
+	// Field definitions are a workspace setting; a conversation's values go with the conversation.
+	"GET /api/v1/conversation-fields":         need(auth.PermConversationsRead),
+	"POST /api/v1/conversation-fields":        need(auth.PermWorkspaceUpdate),
+	"PATCH /api/v1/conversation-fields/{id}":  need(auth.PermWorkspaceUpdate),
+	"DELETE /api/v1/conversation-fields/{id}": need(auth.PermWorkspaceUpdate),
+	"GET /api/v1/groups":                      need(auth.PermConversationsRead),
+	"POST /api/v1/groups":                     need(auth.PermWorkspaceUpdate),
+	"PATCH /api/v1/groups/{id}":               need(auth.PermWorkspaceUpdate),
+	"DELETE /api/v1/groups/{id}":              need(auth.PermWorkspaceUpdate),
+	"GET /api/v1/conversations/{id}/fields":   need(auth.PermConversationsRead),
 	// Arrival rules route incoming mail like a channel's defaults, so they take the channel permissions.
 	"GET /api/v1/rules":                                                              need(auth.PermChannelsRead),
 	"GET /api/v1/rules/trash":                                                        need(auth.PermChannelsRead),
@@ -403,6 +413,8 @@ var routeAccess = map[string]TokenAccess{
 	"POST " + oauthAllowRoutePath:            personOnly("an app connected by another app would outlive its disconnection: a person allows each app in a browser"),
 	"POST /api/v1/auth/tokens":               personOnlyNeeding(auth.PermTeamCreateTokens, "a token that makes tokens outlives its own revocation: revoking it would leave the tokens it made behind"),
 	"POST /api/v1/auth/invites":              need(auth.PermTeamInvite),
+	"POST /api/v1/auth/invites/bulk":         need(auth.PermTeamInvite),
+	"POST /api/v1/auth/invites/{id}/resend":  need(auth.PermTeamInvite),
 	"GET /api/v1/export":                     need(auth.PermWorkspaceExport),
 	"POST /api/v1/export/link":               need(auth.PermWorkspaceExport),
 	"POST /api/v1/billing/checkout":          need(auth.PermBillingManage),
@@ -493,6 +505,29 @@ var routeAccess = map[string]TokenAccess{
 	// much automatic work runs; the monthly allowance still bounds the money.
 	"GET /api/v1/ai/usage":      need(auth.PermBillingRead),
 	"GET /api/v1/ai/chat/usage": need(auth.PermBillingRead),
+	// Lookup servers (#104): reading shows no credential; a route that carries one needs
+	// manage_credentials; allowing a tool decides what customer data leaves, like turning a feature on.
+	"GET /api/v1/ai/lookup-servers":                 need(auth.PermAISettingsRead),
+	"POST /api/v1/ai/lookup-servers":                need(auth.PermAISettingsManageCredentials),
+	"PATCH /api/v1/ai/lookup-servers/{id}":          need(auth.PermAISettingsUpdate),
+	"PUT /api/v1/ai/lookup-servers/{id}/credential": need(auth.PermAISettingsManageCredentials),
+	"POST /api/v1/ai/lookup-servers/{id}/check":     need(auth.PermAISettingsUpdate),
+	"DELETE /api/v1/ai/lookup-servers/{id}":         need(auth.PermAISettingsUpdate),
+	"GET /api/v1/ai/lookup-calls":                   need(auth.PermAISettingsRead),
+
+	// Procedures (#825): anyone who reads drafts reads how they are written; changing that is an AI setting.
+	"GET /api/v1/ai/procedures":                                  need(auth.PermAIAssistRead),
+	"POST /api/v1/ai/procedures":                                 need(auth.PermAISettingsUpdate),
+	"GET /api/v1/ai/procedures/{id}":                             need(auth.PermAIAssistRead),
+	"PATCH /api/v1/ai/procedures/{id}":                           need(auth.PermAISettingsUpdate),
+	"DELETE /api/v1/ai/procedures/{id}":                          need(auth.PermAISettingsUpdate),
+	"POST /api/v1/ai/procedures/{id}/restore":                    need(auth.PermAISettingsUpdate),
+	"GET /api/v1/ai/procedures/{id}/versions":                    need(auth.PermAIAssistRead),
+	"POST /api/v1/ai/procedures/{id}/versions/{version}/restore": need(auth.PermAISettingsUpdate),
+	"GET /api/v1/ai/procedures/{id}/drafts":                      need(auth.PermAIAssistRead).and(auth.PermConversationsRead),
+	"GET /api/v1/ai/procedures/suggestions/estimate":             need(auth.PermAISettingsUpdate),
+	"POST /api/v1/ai/procedures/suggestions":                     need(auth.PermAISettingsUpdate),
+	"PATCH /api/v1/ai/procedures/suggestions/{id}":               need(auth.PermAISettingsUpdate),
 	// Shadow auto-answer readiness reads the AI settings' numbers (#281).
 	"GET /api/v1/ai/draft/readiness": need(auth.PermAISettingsRead),
 	// Stopping a reply AI is about to send, and checking one it sent, are part of answering customers.
@@ -606,6 +641,7 @@ var routeAccess = map[string]TokenAccess{
 	"POST " + cloudSignupPath:                       notForPeople,
 	"POST /api/v1/auth/redeem":                      notForPeople,
 	"GET /api/v1/auth/invite-preview":               notForPeople,
+	"PUT /api/v1/auth/invite-opened":                notForPeople,
 	"POST /api/v1/channels/email/inbound":           notForPeople,
 	"POST /api/v1/channels/email/inbound/recipient": notForPeople,
 	"POST " + polarWebhookPath:                      notForPeople,

@@ -15,6 +15,9 @@ import { AutofixDetails } from '../autofix/autofix-slot';
 import { useHolds } from '../../lib/permissions-context';
 import { Part } from '../../ui/lazy-part';
 import { timePart } from './time/time-part';
+import { fieldsPart } from './fields/conversation-fields-part';
+import { needsFields } from './fields/needs-fields';
+import { groupPart } from './groups/group-part';
 
 interface DetailsPanelProps {
   conversation?: Conversation;
@@ -84,9 +87,10 @@ function useEdits(conversation?: Conversation) {
     });
     let result: void | Promise<unknown>;
     try { result = change(); } catch (error) { result = Promise.reject(error); }
-    Promise.resolve(result).then(settle, () => {
+    Promise.resolve(result).then(settle, (error: unknown) => {
       settle();
-      if (latest.current[at] === token) setFailed({ conversationId, field, key, was });
+      // A resolve held back by an empty needed field is said by the Fields block, not under this row.
+      if (latest.current[at] === token && !needsFields(error)) setFailed({ conversationId, field, key, was });
     });
   };
   const failing = conversation && failed && failed.conversationId === conversationId && failed.was === serverValue(conversation, failed.key) ? failed.field : undefined;
@@ -136,6 +140,9 @@ export function DetailsPanel({ conversation, agents, tags, onUpdate, onAddTag, o
   const holds = useHolds();
   const readsTeam = holds('team:read');
   const readsTags = holds('tags:read');
+  // The server says which group a conversation is in, or that it is in none (#442); an older one says nothing.
+  const grouped = conversation?.group !== undefined;
+  const groups = groupPart.use(grouped);
   const [tagName, setTagName] = useState('');
   const edits = useEdits(conversation);
   // A select cannot wrap, so a long value is cut on screen; its title holds the full text.
@@ -151,6 +158,19 @@ export function DetailsPanel({ conversation, agents, tags, onUpdate, onAddTag, o
     onCreateTag?.(conversation.id, tagName.trim());
     setTagName('');
   };
+  // The row as it is without a group; the groups part draws it, or its own menu in its place.
+  const assigneeRow = <>
+      <label className="property-row"><span>{messages.assignee}</span><select value={assignee} title={assigneeName} aria-describedby={edits.describedBy('assignee')} disabled={!conversation}
+          onChange={(event) => update('assignee', 'assignee', event.target.value, { assignee_id: event.target.value || null })}>
+          {/* The signed-in agent is Me, first; teammates follow and Unassigned comes last, as in the Filter menu. */}
+          {currentAgentId && <option value={currentAgentId}>{messages.assignToMe}</option>}
+          {agents.filter((agent) => agent.id !== currentAgentId && (!agent.deactivated_at || agent.id === conversation?.assignee_id)).map((agent) =>
+            <option key={agent.id} value={agent.id}>{agent.display_name || agent.email}{agent.deactivated_at ? ` ${messages.deactivatedSuffix}` : ''}</option>)}
+          {/* Without the team list (team:read) a teammate's name is unknown here; the choice still shows who holds it. */}
+          {!readsTeam && conversation?.assignee_id && conversation.assignee_id !== currentAgentId && <option value={conversation.assignee_id}>{messages.anotherTeammate}</option>}
+          <option value="">{messages.unassigned}</option>
+        </select></label>
+      {edits.error('assignee')}</>;
   return (
     <aside id="conversation-details" className="details-panel panel" aria-label={messages.conversationDetails}
       onKeyDown={(event) => { if (event.key === 'Escape' && onClose && !(event.target instanceof HTMLSelectElement)) onClose(); }}>
@@ -168,17 +188,7 @@ export function DetailsPanel({ conversation, agents, tags, onUpdate, onAddTag, o
           {Object.entries(messages.priorities).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>
         {edits.error('priority')}
-        <label className="property-row"><span>{messages.assignee}</span><select value={assignee} title={assigneeName} aria-describedby={edits.describedBy('assignee')} disabled={!conversation}
-          onChange={(event) => update('assignee', 'assignee', event.target.value, { assignee_id: event.target.value || null })}>
-          {/* The signed-in agent is Me, first; teammates follow and Unassigned comes last, as in the Filter menu. */}
-          {currentAgentId && <option value={currentAgentId}>{messages.assignToMe}</option>}
-          {agents.filter((agent) => agent.id !== currentAgentId && (!agent.deactivated_at || agent.id === conversation?.assignee_id)).map((agent) =>
-            <option key={agent.id} value={agent.id}>{agent.display_name || agent.email}{agent.deactivated_at ? ` ${messages.deactivatedSuffix}` : ''}</option>)}
-          {/* Without the team list (team:read) a teammate's name is unknown here; the choice still shows who holds it. */}
-          {!readsTeam && conversation?.assignee_id && conversation.assignee_id !== currentAgentId && <option value={conversation.assignee_id}>{messages.anotherTeammate}</option>}
-          <option value="">{messages.unassigned}</option>
-        </select></label>
-        {edits.error('assignee')}
+        {groups.status === 'ready' && grouped ? <groups.module.GroupFields {...{ onUpdate, assigneeRow }} conversation={conversation!} /> : assigneeRow}
         <div className="property-row tags-row"><span>{messages.tags}</span>
           {/* Without the tag list (tags:read) the conversation's own tags are named, and nothing else is offered. */}
           {!readsTags ? <span className="tag-names">{tagNames(conversation)}</span> : <PropertyMenu className="tags-pick" label={messages.tags} describedBy={edits.describedBy('tags')} disabled={!conversation} summary={<span title={tagNames(conversation)}>{tagNames(conversation)}</span>}>
@@ -199,6 +209,7 @@ export function DetailsPanel({ conversation, agents, tags, onUpdate, onAddTag, o
         {conversation && slaOf(conversation) && <DueRow sla={slaOf(conversation)!} timezone={timezone} canManage={canManage} />}
         <Part part={timePart} render={({ TimeLog }) => <TimeLog key={conversation?.id} conversationId={conversation?.id} timezone={timezone} />} />
       </section>
+      {conversation && <Part part={fieldsPart} render={({ ConversationFields }) => <ConversationFields conversation={conversation} onUpdate={onUpdate} />} />}
       {conversation && (
         <section className="details-section conversation-source" aria-labelledby="details-customer">
           <h2 id="details-customer">{messages.customer}</h2>
@@ -212,7 +223,7 @@ export function DetailsPanel({ conversation, agents, tags, onUpdate, onAddTag, o
             <UserIcon /><span>{messages.showContactConversations(conversation.contact_name)}</span><ChevronRightIcon /></button>}
         </section>
       )}
-      {conversation?.origin && <ConversationOriginBlock origin={conversation.origin} timezone={timezone} />}
+      {conversation?.origin && <ConversationOriginBlock id={conversation.id} origin={conversation.origin} timezone={timezone} />}
     </aside>
   );
 }
@@ -251,13 +262,14 @@ function DueRow({ sla, timezone, canManage }: { sla: NonNullable<ReturnType<type
     </PropertyMenu></div>;
 }
 
-function ConversationOriginBlock({ origin, timezone }: { origin: ConversationOrigin; timezone: string }) {
+function ConversationOriginBlock({ id, origin, timezone }: { id: string; origin: ConversationOrigin; timezone: string }) {
   const system = messages.systemNames[origin.system] ?? origin.system;
   return (
     <section className="details-section conversation-origin">
       <span>{messages.importedTicket(system, origin.external_id)}</span>
       {origin.type && <span>{messages.ticketType(origin.type)}</span>}
       {origin.due_at && <span>{messages.dueAt} <time dateTime={origin.due_at}>{formatDate(origin.due_at, timezone)}</time></span>}
+      <Part part={fieldsPart} render={({ OriginValues }) => <OriginValues id={id} values={origin.custom_fields} />} />
     </section>
   );
 }

@@ -89,11 +89,11 @@ export const billingLinkSchema = z.object({ url: z.string().url() }) satisfies z
 export const roleRefSchema = z.object({ id: z.string().uuid(), name: z.string(), system: z.enum(['admin', 'agent']).nullable() }) satisfies z.ZodType<Generated<'RoleRef'>>;
 export type RoleRef = z.infer<typeof roleRefSchema>;
 export const agentSchema = z.object({
-  id: z.string().uuid(), email: z.string().email(), display_name: z.string(),
+  id: z.string().uuid(), email: z.string(), display_name: z.string(),
   roles: z.array(roleRefSchema), timezone_override: z.string().nullable(), public_name: z.string().nullable(),
 }) satisfies z.ZodType<Generated<'Agent'>>;
 export const teamMemberSchema = z.object({
-  id: z.string().uuid(), email: z.string().email(), display_name: z.string(),
+  id: z.string().uuid(), email: z.string(), display_name: z.string(),
   roles: z.array(roleRefSchema), manageable: z.boolean(), timezone_override: z.string().nullable(),
   deactivated_at: z.string().datetime().nullable(), last_active_at: z.string().datetime().nullable(), open_conversations: z.number().int(), public_name: z.string().nullable(),
 }) satisfies z.ZodType<Generated<'TeamMember'>>;
@@ -129,6 +129,10 @@ const stringList = z.array(z.string());
 export const conversationOriginSchema = z.object({
   system: z.string(), external_id: z.string(), type: z.string().nullable(), source: z.string().nullable(),
   due_at: nullableDate, first_response_due_at: nullableDate, cc: stringList, forwarded_to: stringList, mailboxes: stringList.optional(),
+  // Values of the source's ticket fields that fit no field here (#443).
+  custom_fields: z.any(),
+  // The group the ticket was in at the source (#442).
+  group: z.any(),
 }) satisfies z.ZodType<Generated<'ConversationOrigin'>>;
 export const messageOriginSchema = z.object({
   system: z.string(), external_id: z.string(),
@@ -162,7 +166,9 @@ export const conversationSchema = z.object({
   // An older server sends none.
   contact_organization: z.string().nullable().optional(), subject: z.string(),
   status: statusSchema, priority: prioritySchema, assignee_id: z.string().uuid().nullable(),
-  tags: z.array(tagSchema), channel: channelSchema, origin: conversationOriginSchema.nullable(), created_at: z.string().datetime(), updated_at: z.string().datetime(),
+  tags: z.array(tagSchema),
+  // The group it is in (#442), read as the contract types it: the parts that draw it load on their own.
+  group: z.any() as z.ZodType<Generated<'ConversationGroup'> | null | undefined>, channel: channelSchema, origin: conversationOriginSchema.nullable(), created_at: z.string().datetime(), updated_at: z.string().datetime(),
   latest_reply_number: z.number().int().nonnegative(),
   number: z.number().int().positive().optional(), number_series: z.string().optional(), display_ref: z.string().optional(),
   // An older server sends none.
@@ -315,7 +321,7 @@ export const consentLinkSchema = z.object({ url: z.string().url() }) satisfies z
 // How many live channels each type has: the inbox says which mailbox a reply leaves from once there are two.
 // The whole list and its schemas load with Settings, not with the inbox.
 // The sidebar lists the channels from the same answer, by name, so it reads only what it shows of each.
-export const channelCountsSchema = z.object({ types: z.array(z.object({ type: z.string(), count: z.number() })),
+export const channelCountsSchema = z.object({ types: z.array(z.object({ type: z.string(), count: z.number(), default_channel_id: z.string().nullish() })),
   // last_inbound_at and the reason tell a channel that has a problem from one still being set up (features/settings/channel-problem.ts).
   items: z.array(z.object({ id: z.string(), type: z.string(), name: z.string(), status: z.object({ state: z.string(), reason_code: z.string().nullish() }), last_inbound_at: z.string().nullish() })).catch([]) });
 // A row of mail to the knowledge base address dropped over an hourly cap: one sender, reason and hour.
@@ -362,7 +368,7 @@ export const connectedAppSchema = z.object({
   client_id: z.string(), user_agent: z.string(), connected_at: z.string().datetime(), needs_reconnecting: z.boolean(),
 }) satisfies z.ZodType<Generated<'ConnectedApp'>>;
 export const sessionSchema = z.object({
-  id: z.string().uuid(), agent_id: z.string().uuid(), agent_email: z.string().email(), agent_name: z.string(), label: z.string(),
+  id: z.string().uuid(), agent_id: z.string().uuid(), agent_email: z.string(), agent_name: z.string(), label: z.string(),
   token: tokenGrantSchema.nullable(), role: roleRefSchema.nullable(), permissions: z.array(z.string()), current: z.boolean(),
   created_at: z.string().datetime(), last_seen_at: z.string().datetime(), expires_at: z.string().datetime(), revoked_at: nullableDate,
   // An older server sends no app: every row of it is a person's session or an API token.
@@ -374,14 +380,10 @@ export const oauthClientSchema = z.object({
 }) satisfies z.ZodType<Generated<'OAuthClient'>>;
 export type OAuthClient = z.infer<typeof oauthClientSchema>;
 export const oauthAllowedSchema = z.object({ redirect_to: z.string() }) satisfies z.ZodType<JsonResponse<'allowOAuthClient', 200>>;
-export const inviteSchema = z.object({
-  id: z.string().uuid(), email: z.string().email(), roles: z.array(roleRefSchema), created_by_email: z.string().email(),
-  created_at: z.string().datetime(), expires_at: z.string().datetime(), used_at: nullableDate, revoked_at: nullableDate,
-}) satisfies z.ZodType<Generated<'Invite'>>;
 export const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) }) satisfies z.ZodType<Generated<'Error'>>;
 // What an invite link is, read without using it (GET /api/v1/auth/invite-preview).
 export const invitePreviewSchema = z.object({
-  state: z.enum(['pending', 'expired', 'revoked', 'used']), workspace_name: z.string(), invited_by: z.string(), email: z.string().email(),
+  state: z.enum(['pending', 'expired', 'revoked', 'used']), workspace_name: z.string(), invited_by: z.string().nullable(), email: z.string(),
   roles: z.array(z.string()), expires_at: z.string().datetime(),
 }) satisfies z.ZodType<Generated<'InvitePreview'>>;
 export type InvitePreview = z.infer<typeof invitePreviewSchema>;
@@ -453,9 +455,6 @@ export const sessionListSchema = z.object({ items: z.array(sessionSchema) }) sat
 // The raw token is in this answer only; the client keeps it in no cache. A repeat of the same press (200)
 // answers the session without it.
 export const agentTokenSchema = z.object({ token: z.string().startsWith('cdk_agent_').optional(), session: sessionSchema }) satisfies z.ZodType<JsonResponse<'createAgentToken', 201> | JsonResponse<'createAgentToken', 200>>;
-export const inviteListSchema = z.object({ items: z.array(inviteSchema) }) satisfies z.ZodType<JsonResponse<'listInvites', 200>>;
-// A repeat of the same press (200) answers the invite without its one-time link.
-export const inviteCreatedSchema = z.object({ invite: inviteSchema, url: z.string().url().optional() }) satisfies z.ZodType<JsonResponse<'createInvite', 201> | JsonResponse<'createInvite', 200>>;
 export const conversationPageSchema = z.object({ items: z.array(conversationSchema), page: z.number(), page_size: z.number(),
   // The order the rows are in: due comes back as waiting_longest while the workspace's reply targets are off.
   sort: conversationSortSchema.optional(),
@@ -482,7 +481,7 @@ export const agentListSchema = z.object({ items: z.array(teamMemberSchema) }) sa
 export const savedReplyListSchema = z.object({ items: z.array(savedReplySchema) }) satisfies z.ZodType<JsonResponse<'listSavedReplies', 200>>;
 export const trashedSavedReplyListSchema = z.object({ items: z.array(trashedSavedReplySchema), next_cursor: z.string().nullable() }) satisfies z.ZodType<JsonResponse<'listTrashedSavedReplies', 200>>;
 export const savedReplyVersionListSchema = z.object({ items: z.array(savedReplyVersionSchema), next_before_version: z.number().int().nullable() }) satisfies z.ZodType<JsonResponse<'listSavedReplyVersions', 200>>;
-export const bulkUpdateResultSchema = z.object({ updated: z.number().int(), told: z.number().int().optional() }) satisfies z.ZodType<JsonResponse<'bulkUpdateConversations', 200>>;
+export const bulkUpdateResultSchema = z.object({ updated: z.number().int(), told: z.number().int().optional(), unassigned: z.number().int().optional() }) satisfies z.ZodType<JsonResponse<'bulkUpdateConversations', 200>>;
 export const tagListSchema = z.object({ items: z.array(tagSchema) }) satisfies z.ZodType<JsonResponse<'listTags', 200>>;
 // 204: no body; parsed like a body, so a refusal keeps its reason (requestNoContent drops it).
 export const noContentSchema = z.undefined();

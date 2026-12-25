@@ -94,6 +94,8 @@ func (r *Report) Markdown() string {
 		}
 		fmt.Fprintf(&b, "- **%s: %s.** %s %s\n", row.name, verdict, row.v.Method, row.v.Detail)
 	}
+	writeTicketFields(&b, r.TicketFields, r.DryRun)
+	writeTicketGroups(&b, r.TicketGroups, r.DryRun)
 	writeLinks(&b, r.Links)
 	writeSearchConsole(&b, r.SearchConsole)
 	writePortalHome(&b, r.PortalHome)

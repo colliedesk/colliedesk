@@ -106,6 +106,10 @@ func TestAgentJourneys(t *testing.T) {
 		"freshdesk_workflow": freshdeskWorkflowJourney,
 		"log_time":           logTimeJourney,
 		"sandbox_reply":      sandboxReplyJourney,
+
+		"resolve_with_fields": resolveWithFieldsJourney,
+		"invite_team":         inviteTeamJourney,
+		"group_queue":         groupQueueJourney,
 	}
 	if names, listed := slices.Sorted(maps.Keys(journeys)), slices.Sorted(maps.Keys(budgets)); !slices.Equal(names, listed) {
 		t.Fatalf("%s lists the journeys %v, the test runs %v: every journey has one budget", agentJourneyBudgets, listed, names)
@@ -552,6 +556,96 @@ func sandboxReplyJourney(t *testing.T, e *env) *agentJourney {
 		"seen_reply_number": read["latest_reply_number"]})
 	if message := sent["message"].(map[string]any); message["simulated"] != true {
 		t.Errorf("the reply does not say it was simulated: %v", message)
+	}
+	return j
+}
+
+// --- resolve_with_fields: resolve a conversation, told by the refusal which required fields are empty,
+// and fill them in with the resolve.
+
+func resolveWithFieldsJourney(t *testing.T, e *env) *agentJourney {
+	a := e.newWorkspace("Required Desk", "admin@required-a.example.com")
+	b := e.newWorkspace("Other Required Desk", "admin@required-b.example.com")
+	field := func(w workspace, name string) {
+		e.created("/api/v1/conversation-fields", map[string]any{"name": name, "type": "dropdown", "required_on_close": true, "options": []string{"Desk", "Chair"}}, w.admin)
+	}
+	field(a, "Product")
+	field(b, "Their product")
+	contact := e.created("/api/v1/contacts", map[string]any{"name": "Kim", "email": "kim@required.example.com"}, a.admin)
+	id := e.created("/api/v1/conversations", map[string]any{"contact_id": contact, "subject": "My chair wobbles"}, a.admin)
+
+	j := e.startJourney(a.draft, "", a.id)
+	refusal := e.fails(j.session, "colliedesk_conversation_update", map[string]any{"conversation_id": id, "status": "resolved", "notify": false})
+	j.calls = append(j.calls, "colliedesk_conversation_update")
+	// The refusal alone says what to send.
+	for _, word := range []string{"Product (dropdown: Desk, Chair)", "fields"} {
+		if !strings.Contains(refusal, word) {
+			t.Fatalf("refusal = %q, want %q", refusal, word)
+		}
+	}
+	if strings.Contains(refusal, "Their product") {
+		t.Errorf("refusal names another workspace's field: %q", refusal)
+	}
+	j.call("colliedesk_conversation_update", map[string]any{"conversation_id": id, "status": "resolved", "notify": false, "fields": map[string]any{"Product": "Chair"}})
+	if got := restConversation(t, e, a, id); got["status"] != "resolved" {
+		t.Errorf("conversation = %v", got)
+	}
+	return j
+}
+
+// --- invite_team: invite the five people who start on Monday.
+
+func inviteTeamJourney(t *testing.T, e *env) *agentJourney {
+	w := e.newWorkspace("Monday Team Desk", "admin@monday-team.example.com")
+	emails := []any{"ana@monday.example.com", "ben@monday.example.com", "cai@monday.example.com", "dee@monday.example.com", "eli@monday.example.com"}
+
+	j := e.startJourney(w.adminTier, "", w.id)
+	invited := j.call("colliedesk_invite_create", map[string]any{"emails": emails})
+
+	for index := range emails {
+		if at(t, invited, "people", index, "outcome") != "invited" {
+			t.Errorf("person %d = %v", index, at(t, invited, "people", index))
+		}
+	}
+	if _, body := e.rest(http.MethodGet, "/api/v1/auth/invites", nil, w.admin); len(at(t, body, "items").([]any)) != len(emails) {
+		t.Errorf("invites = %v", body)
+	}
+	return j
+}
+
+// --- group_queue: take the oldest work nobody owns of one group (#442).
+
+func groupQueueJourney(t *testing.T, e *env) *agentJourney {
+	a := e.newWorkspace("Queue Desk", "admin@queue-a.example.com")
+	b := e.newWorkspace("Other Queue Desk", "admin@queue-b.example.com")
+	seed := func(w workspace) (billing, technical string) {
+		contact := e.created("/api/v1/contacts", map[string]any{"name": "Kim", "email": "kim@" + w.id[:8] + ".example.com"}, w.admin)
+		opened := func(subject, group string) string {
+			id := e.created("/api/v1/conversations", map[string]any{"contact_id": contact, "subject": subject}, w.admin)
+			if status, body := e.rest(http.MethodPatch, "/api/v1/conversations/"+id, map[string]any{"group_id": group}, w.admin); status != http.StatusOK {
+				t.Fatalf("put in group = %d %v", status, body)
+			}
+			return id
+		}
+		billingGroup := e.created("/api/v1/groups", map[string]any{"name": "Billing", "agent_ids": []string{agentID(t, e, w)}}, w.admin)
+		technicalGroup := e.created("/api/v1/groups", map[string]any{"name": "Technical"}, w.admin)
+		return opened("Refund please", billingGroup), opened("App crashes", technicalGroup)
+	}
+	billing, technical := seed(a)
+	theirs, _ := seed(b)
+
+	j := e.startJourney(a.draft, "", a.id)
+	found := j.call("colliedesk_inbox_search", map[string]any{"group": "Billing", "status": "open", "assignee": "unassigned", "sort": "created_asc"})
+	id := at(t, found, "conversations", 0, "id").(string)
+	j.call("colliedesk_conversation_update", map[string]any{"conversation_id": id, "assignee": "me"})
+
+	if id != billing || restConversation(t, e, a, billing)["assignee_id"] != agentID(t, e, a) {
+		t.Errorf("took %s, want the Billing conversation %s", id, billing)
+	}
+	for w, other := range map[*workspace]string{&a: technical, &b: theirs} {
+		if got := restConversation(t, e, *w, other); got["assignee_id"] != nil {
+			t.Errorf("another conversation was assigned: %v", got)
+		}
 	}
 	return j
 }

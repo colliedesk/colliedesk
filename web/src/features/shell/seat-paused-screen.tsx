@@ -1,15 +1,14 @@
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { api } from '../../api/client';
-import { leaveTo } from '../../lib/leave-to';
 import { messages } from '../../messages';
 import './locked.css';
 
 // SeatPausedScreen replaces the view of an agent paused because the workspace moved to a plan with
 // fewer agents than it has. A paused admin may be the one who holds the billing account, so an admin
 // can still open the billing portal to change the plan.
-export function SeatPausedScreen({ plan, isAdmin, onSignOut }: { plan: string; isAdmin: boolean; onSignOut: () => void }) {
-  // The billing portal is another site. leaveTo also keeps lib/leave-to in the first bundle, beside this screen, so the
+export function SeatPausedScreen({ plan, isAdmin, leaveTo, onSignOut }: { plan: string; isAdmin: boolean; leaveTo: (url: string) => void; onSignOut: () => void }) {
+  // The billing portal is another site. The app passes leaveTo in, so lib/leave-to stays in the first bundle and the
   // sign-in and email setup chunks that use it do not split it into a chunk of its own.
   const portal = useMutation({ mutationFn: () => api.openBillingPortal(), onSuccess: (link) => leaveTo(link.url) });
   // A 402 can swap the inbox for this page; focus would stay on a removed node, so the heading takes it.

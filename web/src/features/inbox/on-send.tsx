@@ -17,6 +17,8 @@ import { XIcon } from '../../ui/icons';
 import { ToastFrame, UndoButton } from './resolve-toast-view';
 import { chatNoticesOf } from './status-tell';
 import './on-send.css';
+import { ComposerStop, holdForFields, raiseForApply } from './fields/composer-stop';
+import { needsFields } from './fields/needs-fields';
 
 // The actions of a saved reply in the reply box (#117, spec §4): picked with the reply, shown as a chip "On send: …",
 // applied once the reply is sent (or alone with Apply actions), said in a toast with Undo. This module loads with the
@@ -29,7 +31,7 @@ export interface PickedMacro { id: string; title: string; actions: SavedReplyAct
 // What the composer asks of this code: pick (a saved reply was inserted) and run (apply the macro, after the reply
 // was sent when sent names it). run resolves once applied or refused, never rejects.
 // stop is asked before a send: true when the macro cannot run there (a status on a conversation in Spam), and nothing goes.
-export interface OnSendHandle { pick?: (reply: SavedReply) => void; run?: (sent?: unknown) => Promise<void>; stop?: () => boolean }
+export interface OnSendHandle { pick?: (reply: SavedReply) => void; run?: (sent?: unknown) => Promise<void>; stop?: (resolve?: boolean, again?: { current?: (resolve: boolean, checked: boolean) => void }) => boolean }
 
 type Application = Generated<'SavedReplyApplication'>;
 type Note = Generated<'SavedReplyPartNote'>;
@@ -192,6 +194,8 @@ function OnSendChip({ handle, macro, setMacro, kind, conversation, agentId, time
       setAlerted('');
       setSaid(`${w.applied(app.saved_reply.title)}. ${shown.more}`);
     } catch (error) {
+      // A needed field still empty: nothing was applied, and the card says which.
+      if (needsFields(error)) { raiseForApply(conversation, error, picked.title, sent, () => apply(picked, sent)); return; }
       // A conversation in Spam keeps its status: the web says it in its own words (the server's ends in "Nothing was
       // changed", wrong after a reply that went) and trying again cannot apply. Any other conflict (a request under
       // the same key still running) may be tried again.
@@ -231,12 +235,21 @@ function OnSendChip({ handle, macro, setMacro, kind, conversation, agentId, time
   };
   // Pressed Send with a macro that sets a status on a conversation in Spam: nothing goes, and the toast says why, as the
   // apply route refuses it before sending a reply.
-  handle.current.stop = () => {
-    const picked = latest.current;
-    if (!picked || picked.denied || !picked.actions.status || cached()?.status !== 'spam') return false;
-    setToast({ kind: 'failed', macro: picked, reason: w.spam.replace(/\.$/, ''), retry: false });
-    setAlerted(`${w.notApplied}. ${w.spam}`);
-    return true;
+  // A needed field still empty (#443) also holds back a reply that resolves, with or without a saved reply.
+  handle.current.stop = (resolve = false, again) => {
+    const picked = latest.current && !latest.current.denied ? latest.current : undefined;
+    const sets = picked?.actions.status;
+    if (picked && sets && cached()?.status === 'spam') {
+      setToast({ kind: 'failed', macro: picked, reason: w.spam.replace(/\.$/, ''), retry: false });
+      setAlerted(`${w.notApplied}. ${w.spam}`);
+      return true;
+    }
+    if (!client || !again) return false;
+    const closes = picked && (sets === 'resolved' || sets === 'closed');
+    return holdForFields({
+      conversationId: conversation, client, resolve, applyOnly: !box.current?.value.trim(), proceed: (andResolve) => again.current?.(andResolve, true), alive: () => Boolean(box.current?.isConnected),
+      macro: closes ? { title: picked.title, drop: () => { setMacro(undefined); setSaid(w.removed(picked.title)); box.current?.focus(); } } : undefined,
+    });
   };
   handle.current.run = async (sent) => {
     const picked = latest.current;
@@ -279,6 +292,7 @@ function OnSendChip({ handle, macro, setMacro, kind, conversation, agentId, time
       <button type="button" className="icon-button" aria-label={w.remove(macro.title)}
         onClick={() => { setMacro(undefined); setSaid(w.removed(macro.title)); box.current?.focus(); }}><XIcon /></button></span>}
     {toastView && (slot ? createPortal(toastView, slot) : toastView)}
+    {client && <ComposerStop conversationId={conversation} box={box} />}
     {createPortal(<><p aria-live="polite" className="sr-only">{said}</p><p aria-live="assertive" className="sr-only">{alerted}</p></>, document.body)}
   </>;
 }

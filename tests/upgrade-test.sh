@@ -275,6 +275,11 @@ restore_one_workspace() {
   conversations=$(awk -F "$tab" -v id="$acme" '$1 == "owner" && $2 == "conversations" && $3 == id { print $4 }' "$TMP/acme.expected-count")
   echo "DELETE FROM conversations WHERE workspace_id = '$acme' AND subject LIKE 'Imported ticket #10_%';" | psql_as postgres colliedesk
   server_run "rm -f /data/attachments/$acme/*/*" 2>/dev/null
+  # A group the workspace loses comes back with its members and its conversations.
+  if echo "SELECT to_regclass('agent_groups') IS NOT NULL;" | psql_as postgres colliedesk -At | grep -qx t; then
+    echo "UPDATE conversations SET group_id = NULL WHERE workspace_id = '$acme'; UPDATE arrival_rules SET group_id = NULL WHERE workspace_id = '$acme';
+      DELETE FROM agent_groups WHERE workspace_id = '$acme';" | psql_as postgres colliedesk
+  fi
   (cd "$TMP" && sh "$ROOT/restore-workspace.sh" --workspace acme --database colliedesk.dump --attachments attachments.tar >"$TMP/restore.out" 2>&1) &&
     fail 'restore-workspace.sh replaced an existing workspace without --replace'
   grep -q -- 'add --replace' "$TMP/restore.out" || { cat "$TMP/restore.out" >&2; fail 'restore-workspace.sh did not say why it refused'; }
@@ -295,6 +300,14 @@ restore_one_workspace() {
   done
   echo "SELECT count(*) FROM sessions WHERE workspace_id = '$acme' AND revoked_at IS NULL;" | psql_as postgres colliedesk -At | grep -qx 0 ||
     fail 'a restored session of acme is still valid'
+  if echo "SELECT to_regclass('ai_lookup_servers') IS NOT NULL;" | psql_as postgres colliedesk -At | grep -qx t; then
+    echo "SELECT count(*) FROM ai_lookup_servers WHERE workspace_id = '$acme' AND enabled;" | psql_as postgres colliedesk -At | grep -qx 0 ||
+      fail 'a restored lookup server of acme is turned on'
+  fi
+  if echo "SELECT to_regclass('ai_procedures') IS NOT NULL;" | psql_as postgres colliedesk -At | grep -qx t; then
+    echo "SELECT count(*) FROM ai_procedures WHERE workspace_id = '$acme' AND live_version IS NOT NULL;" | psql_as postgres colliedesk -At | grep -qx 0 ||
+      fail 'a restored procedure of acme is live'
+  fi
   echo "DROP DATABASE colliedesk_restore;" | psql_as postgres postgres
   step 'acme restored twice the same; beta and cobalt untouched'
 }

@@ -17,7 +17,16 @@ import { kbPart } from './features/kb/kb-part';
 // Only PostHog's own wrapper calls are observed; the rest of the module is the real one.
 // Clerk draws its own sign-in form from the network; the page around it is what is under test here.
 // Clerk is the identity provider, the external boundary: its session state and sign-out are faked here.
-const clerk = vi.hoisted(() => ({ signedIn: false, signOut: vi.fn() }));
+// A signed-in Clerk session has written its __client_uat cookie (0 once signed out): the sign-in page reads it to
+// load Clerk at once, so the stand-in's session state writes it too.
+const clerk = vi.hoisted(() => {
+  let signedIn = false;
+  return {
+    signOut: vi.fn(),
+    get signedIn() { return signedIn; },
+    set signedIn(value: boolean) { signedIn = value; document.cookie = `__client_uat=${value ? 1766600000 : 0}`; },
+  };
+});
 vi.mock('@clerk/clerk-react', () => ({
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
   SignIn: () => <div>Clerk widget</div>,
@@ -507,7 +516,7 @@ const settingsServer = () => serve({
   '/api/v1/inbox/activity': () => json(200, { now: '2026-10-15T10:00:00Z', new_conversations: [], assigned_to_me: [], updated: [] }),
   '/api/v1/auth/sessions': () => json(200, { items: [] }),
   '/api/v1/agents': () => json(200, { items: [] }),
-  '/api/v1/auth/invites': () => json(200, { items: [] }),
+  '/api/v1/auth/invites': () => json(200, { items: [], can_email: true, seats_left: null }),
   '/api/v1/roles': () => json(200, { items: [] }),
   '/api/v1/channels': () => json(200, { types: [], items: [] }),
 });
@@ -616,11 +625,15 @@ test('a role with only ai_settings:read has no External AI agents tab, and its l
   expect(screen.queryByRole('tab', { name: 'External AI agents' })).not.toBeInTheDocument();
 });
 
-test('Conversation fields is a reserved page with its own address', async () => {
-  settingsServer();
+test('Conversation fields is its own page: with no field yet it says what they are for', async () => {
+  serve({
+    '/api/v1/auth/me': () => json(200, meBody('admin', trialPlan)),
+    '/api/v1/config': () => json(200, selfHostedConfig),
+    '/api/v1/conversation-fields': () => json(200, { items: [], limit: 100 }),
+  });
   open('/settings/fields');
   expect(await screen.findByRole('heading', { level: 1, name: 'Conversation fields' })).toBeInTheDocument();
-  expect(await screen.findByText(/^Coming — imported from Freshdesk ticket fields/)).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 2, name: 'Keep the order number, product or date beside every conversation' })).toBeInTheDocument();
 });
 
 test('an old anchor followed while a settings page is open opens its page too, and Back returns', async () => {
@@ -1031,6 +1044,25 @@ test('on every page the sidebar counts the open conversations and lists the save
   expect(within(rail).getByRole('link', { name: 'Inbox, 23 open' })).not.toHaveAttribute('aria-current');
   await act(async () => { await router.navigate({ to: '/', search: {} }); });
   expect(within(rail).getByRole('link', { name: 'Inbox, 23 open' })).toHaveAttribute('aria-current', 'page');
+});
+
+test('one group on screen is the place; My groups or No group leaves Inbox marked', async () => {
+  const group = '66666666-6666-4666-8666-666666666666';
+  serve({
+    '/api/v1/auth/me': () => json(200, meBody('admin', null)),
+    '/api/v1/config': () => json(200, config),
+    '/api/v1/conversations': () => json(200, { items: [], page: 1, page_size: 50, status_counts: { open: 23, pending: 4, resolved: 9, closed: 0, spam: 0 } }),
+    '/api/v1/saved-views': () => json(200, { items: [] }),
+    '/api/v1/channels': () => json(200, { items: [], types: [] }),
+  });
+  const router = open('/?status=all&group=mine');
+  const rail = await screen.findByRole('navigation', { name: 'Main' });
+  const inbox = await within(rail).findByRole('link', { name: 'Inbox, 23 open' });
+  expect(inbox).toHaveAttribute('aria-current', 'page');
+  await act(async () => { await router.navigate({ to: '/', search: { status: 'all', group } }); });
+  expect(inbox).not.toHaveAttribute('aria-current');
+  await act(async () => { await router.navigate({ to: '/', search: { status: 'all', group: 'none' } }); });
+  expect(inbox).toHaveAttribute('aria-current', 'page');
 });
 
 test('on the bare inbox address Inbox is the place, even with a saved view that holds only the Open status', async () => {

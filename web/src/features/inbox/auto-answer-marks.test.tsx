@@ -20,9 +20,9 @@ const gate = { source: 'none' as const, has_import: false, needed: 300, replay: 
 
 function draft(change: Partial<AIDraft>): AIDraft {
   return { id: crypto.randomUUID(), conversation_id: conversation, status: 'ready', source: 'ai', cc: null, written_by: null, files: [], error_code: null, prompt: '', text: 'Hi',
-    missing_info: null, sources: [], warnings: [], model: 'claude-sonnet-5-5', outcome: null, similarity: null, sent_message_id: null, requested_by_agent_id: null,
+    missing_info: null, sources: [], lookups: [], warnings: [], model: 'claude-sonnet-5-5', outcome: null, similarity: null, sent_message_id: null, requested_by_agent_id: null,
     automatic: true, answers_message_id: asked.id, reply_needed: true, created_at: '2026-11-20T10:01:00Z', ready_at: '2026-11-20T10:01:00Z', decided_at: null,
-    decided_by_name: null, restored_at: null, auto_send_candidate: true, would_auto_send: true, auto_send_excluded: null, gate_snapshot: null, auto_send_at: null, auto_send_stopped_at: null, auto_send_stopped_reason: null, auto_send_stopped_by_name: null, ...change };
+    decided_by_name: null, restored_at: null, auto_send_candidate: true, would_auto_send: true, auto_send_excluded: null, gate_snapshot: null, auto_send_at: null, auto_send_stopped_at: null, auto_send_stopped_reason: null, auto_send_stopped_by_name: null, procedure: null, procedure_pick: null, procedure_chosen_by: null, ...change };
 }
 
 const sentDraft = (change: Partial<AIDraft> = {}) => draft({ id: sent.ai_draft_id!, outcome: 'sent_edited', similarity: 0.6, sent_message_id: sent.id,
@@ -82,4 +82,10 @@ test('the marks load from their own chunk, never from the first bundle', () => {
   const timeline = readFileSync('src/features/inbox/timeline-panel.tsx', 'utf8');
   expect(timeline).not.toMatch(/from '\.\/auto-answer-marks'/);
   expect(timeline).toMatch(/autoAnswerPart/);
+});
+
+test.each([['procedure', 'it follows a procedure, so a person sends it'], ['procedure_pick_failed', 'it could not choose a procedure']] as const)('%s is said in words', async (reason, words) => {
+  render(<TimelinePanel items={[asked, sent]} timezone="UTC"
+    shadowDrafts={decidedAutomatic([sentDraft({ would_auto_send: false, auto_send_candidate: false, auto_send_excluded: reason })])} />);
+  expect(await screen.findByText(`AI would not have sent this: ${words}`)).toBeVisible();
 });

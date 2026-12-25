@@ -8,7 +8,8 @@ they are **Active** or **Deactivated**, and when they were last active. Seeing t
 row). Enter or Space opens the menu, the arrow keys, Home and End move through it, and Esc closes it and puts
 the focus back on the button; Esc does not leave Settings while the menu is open. To add someone, see
 [Invite your team](invites.md). What each role holds is in
-[Roles and permissions](roles-and-permissions.md).
+[Roles and permissions](roles-and-permissions.md). The **Groups** tab next to **People** holds your
+[groups](groups.md). Deactivating a person keeps their place in their groups.
 
 ## Set a display name
 
@@ -81,6 +82,8 @@ What happens, in one step:
   their assignee.
 - On the hosted cloud, the seat is free again right away, so you can invite someone else.
 - They no longer appear in assignee lists, and nobody can assign a conversation to them.
+- Invites they made and nobody used yet are revoked. [Invite your team](invites.md) again if those people
+  still need to join. Their invite page names nobody and asks them to get a new invite from an admin.
 
 If you deactivate yourself, you are signed out. You can only do that while another active person holds the Admin role.
 

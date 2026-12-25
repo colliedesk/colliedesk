@@ -15,12 +15,12 @@ async function newDesk(page: Page, label: string): Promise<void> {
 
 const at = (page: Page) => { const url = new URL(page.url()); return `${url.pathname}${url.search}${url.hash}`; };
 
-test('the menu lists the eleven items and the reserved Conversation fields, with no sub-items, and the reserved page says what is coming', async ({ page }) => {
+test('the menu lists the twelve items, with no sub-items, and Conversation fields opens its page', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await newDesk(page, 'E2E settings menu');
   await page.goto(`${baseURL}/settings/channels`);
   const menu = page.getByRole('navigation', { name: 'Settings sections' });
-  await expect(menu.getByRole('link')).toHaveText(['Account', 'General', 'Members', 'Channels', 'Help chat', 'Response targets', 'AI & agents', 'Saved replies', 'Tags', 'Rules', 'Conversation fields Coming', 'Data']);
+  await expect(menu.getByRole('link')).toHaveText(['Account', 'General', 'Members', 'Channels', 'Help chat', 'Response targets', 'AI & agents', 'Saved replies', 'Tags', 'Rules', 'Conversation fields', 'Data']);
   await expect(menu.getByRole('link', { name: 'Channels' })).toHaveAttribute('aria-current', 'page');
   await expect(menu.locator('ul ul')).toHaveCount(0);
   // A channel type is not an item, but Help chat is a page of its own (#405): it is not current on Channels.
@@ -30,7 +30,7 @@ test('the menu lists the eleven items and the reserved Conversation fields, with
   await menu.getByRole('link', { name: /^Conversation fields/ }).click();
   await expect(page).toHaveURL(`${baseURL}/settings/fields`);
   await expect(page.getByRole('heading', { level: 1, name: 'Conversation fields' })).toBeVisible();
-  await expect(page.getByText(/^Coming — imported from Freshdesk ticket fields/)).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Keep the order number, product or date beside every conversation' })).toBeVisible();
   await expect(menu.getByRole('link', { name: /^Conversation fields/ })).toHaveAttribute('aria-current', 'page');
 });
 
@@ -130,7 +130,7 @@ test('Members has the tabs People, Invites, Groups and Advanced in the address, 
   await newDesk(page, 'E2E settings members tabs');
   await page.goto(`${baseURL}/settings/members`);
   const tabs = page.getByRole('tablist', { name: 'Members' });
-  await expect(tabs.getByRole('tab')).toHaveText([/^People/, /^Invites/, /^Groups Coming/, 'Advanced']);
+  await expect(tabs.getByRole('tab')).toHaveText([/^People/, /^Invites/, /^Groups/, 'Advanced']);
   await expect(tabs.getByRole('tab', { name: /^People/ })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('region', { name: 'Team' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Roles' })).toHaveCount(0);
@@ -144,10 +144,10 @@ test('Members has the tabs People, Invites, Groups and Advanced in the address, 
 
   await tabs.getByRole('tab', { name: /^Invites/ }).click();
   await expect(page).toHaveURL(`${baseURL}/settings/members?tab=invites`);
-  await expect(page.getByRole('region', { name: 'Invites' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Invites', exact: true })).toBeVisible();
 
   await tabs.getByRole('tab', { name: /^Groups/ }).click();
-  await expect(page.getByRole('tabpanel').getByText(/^Coming — groups/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Groups' })).toBeVisible();
   // A reload keeps the tab: it is in the address.
   await page.reload();
   await expect(page.getByRole('tab', { name: /^Groups/ })).toHaveAttribute('aria-selected', 'true');
@@ -158,16 +158,16 @@ test('a typed invite email and the picked roles stay when another tab of Members
   await page.setViewportSize({ width: 1440, height: 900 });
   await newDesk(page, 'E2E settings invite draft');
   await page.goto(`${baseURL}/settings/members?tab=invites`);
-  await page.getByLabel('Invite email').fill('half-typed@example.com');
-  await page.getByRole('button', { name: /^Roles: / }).click();
+  await page.getByRole('textbox', { name: 'Email addresses' }).fill('half-typed@example.com');
+  await page.getByRole('button', { name: /^Roles / }).click();
   await page.locator('#invite-roles').getByRole('checkbox', { name: /Admin/ }).check();
-  await expect(page.getByRole('button', { name: /^Roles: Admin/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Roles Admin/ })).toBeVisible();
   await page.getByRole('tab', { name: /^People/ }).click();
   await expect(page.getByRole('region', { name: 'Team' })).toBeVisible();
-  await expect(page.getByLabel('Invite email')).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Email addresses' })).toHaveCount(0);
   await page.getByRole('tab', { name: /^Invites/ }).click();
-  await expect(page.getByLabel('Invite email')).toHaveValue('half-typed@example.com');
-  await expect(page.getByRole('button', { name: /^Roles: Admin/ })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Email addresses' })).toHaveValue('half-typed@example.com');
+  await expect(page.getByRole('button', { name: /^Roles Admin/ })).toBeVisible();
   // A click on a tab is a step: Back returns to the tab before.
   await page.goBack();
   await expect(page).toHaveURL(`${baseURL}/settings/members?tab=people`);
@@ -205,7 +205,7 @@ test('on a phone the list of settings shows the new menu, and a page goes back t
   await newDesk(page, 'E2E settings phone menu');
   await page.goto(`${baseURL}/settings`);
   const list = page.getByRole('navigation', { name: 'Settings sections' });
-  await expect(list.getByRole('link')).toHaveText(['Account', 'General', 'Members', 'Channels', 'Help chat', 'Response targets', 'AI & agents', 'Saved replies', 'Tags', 'Rules', 'Conversation fields Coming', 'Data']);
+  await expect(list.getByRole('link')).toHaveText(['Account', 'General', 'Members', 'Channels', 'Help chat', 'Response targets', 'AI & agents', 'Saved replies', 'Tags', 'Rules', 'Conversation fields', 'Data']);
   await list.getByRole('link', { name: 'Members', exact: true }).click();
   await expect(page).toHaveURL(`${baseURL}/settings/members`);
   await expect(page.getByRole('tab', { name: /^People/ })).toBeVisible();

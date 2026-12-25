@@ -1,7 +1,7 @@
 // The media query under which every control is sized for a finger, as the app's own CSS does.
-export const narrowViewport = '@media (max-width: 30rem)';
+export const narrowViewport = '@media (pointer: coarse), (max-width: 30rem)';
 
-// Clerk's controls on a narrow window: 44 px tall, like the rest of the app.
+// Clerk's controls on a narrow window or a touch screen: 44 px tall, like the rest of the app.
 const tapSized = { [narrowViewport]: { minHeight: '44px' } };
 
 // Clerk draws its own form; it reads the brand tokens of the active theme so it matches the app.
@@ -23,7 +23,8 @@ export function clerkAppearance() {
       cardBox: { width: '100%', maxWidth: '100%' },
       formButtonPrimary: tapSized,
       socialButtonsBlockButton: tapSized,
-      formFieldInput: tapSized,
+      // iOS zooms the page into a field whose text is under 16 px.
+      formFieldInput: { [narrowViewport]: { ...tapSized[narrowViewport], fontSize: '16px' } },
       otpCodeFieldInput: tapSized,
     },
   };

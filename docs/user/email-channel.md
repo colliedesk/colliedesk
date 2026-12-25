@@ -58,7 +58,10 @@ address (its address is `/settings/channels/<id>/setup`).
 
 ### 2. Forward its mail to Colliedesk
 
-On Colliedesk Cloud the step starts with the **Forward to this address** field, your forwarding
+The step first offers **Send yourself a test message**: it needs no forwarding, so you can answer a first
+conversation right away and forward your mail later. The offer goes once any mail has arrived.
+
+On Colliedesk Cloud the step then shows the **Forward to this address** field, your forwarding
 address `support@<workspace>.colliedesk.com`; select **Copy**. Then pick your mail provider:
 
 - **Gmail** and **Google Workspace:** Settings → See all settings → Forwarding and POP/IMAP → **Add a
@@ -92,7 +95,8 @@ your own server the sender check needs `EMAIL_TRUSTED_AUTHSERV_ID` ([configuring
 The step then reads **Waiting for first email**. Send a message to your support address from another
 address. When it arrives the step reads **First email received** with its time, without reloading the
 page (the inbox checks for new mail every 20 seconds). **Continue** unlocks only then. **Skip for now**
-is always there: the address stays **Waiting for first email** in the table until mail arrives.
+is always there: the address stays **Waiting for first email** in the table until mail arrives. When you come
+back after answering a test message, this step is open again, because forwarding is what is left; if you skipped it, it stays folded. This goes for a test message sent from this setup, in this browser.
 Mail from the support address itself is never turned into a conversation, so test from a different
 address.
 
@@ -144,12 +148,13 @@ Colliedesk Cloud).
 
 Select **Send yourself a test message** (see [below](#send-yourself-a-test-message)). The test
 conversation opens; answer it. The step is done when your reply is delivered: back in the setup it
-reads **Reply delivered**, and the page says **Email is set up**.
+reads **Reply delivered**. The page says **Email is set up** once every step is done and customer mail has
+arrived through your support mailbox.
 
 ## Send yourself a test message
 
 The quickest way to see the whole loop needs no forwarder and no terminal. Select **Send yourself a
-test message**: on the empty inbox, in step 4 of the setup, or under **Send a test message** on
+test message**: at the top of the [setup plan](setup-guide.md#your-setup-plan), on the empty inbox, in step 2 (until any mail has arrived) or step 4 of the setup, or under **Send a test message** on
 **Settings → Channels → Email**. Colliedesk delivers one email from your own address to the channel, the way a
 customer's email arrives. It opens a conversation, **Test message from Colliedesk**, and opens it, from
 any of those places. The test works before forwarding is set up, so it shows that your inbox and

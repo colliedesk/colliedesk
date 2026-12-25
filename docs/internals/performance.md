@@ -4,7 +4,16 @@ Colliedesk targets a usable screen within 200 ms from a user action. The target 
 
 ## Inbox server budget
 
-`TestInboxListLatencyBudget` runs against real PostgreSQL. It creates two isolated workspaces with 5,000 conversations each. Every conversation has messages and tags. The test calls the authenticated inbox endpoint 50 times with a status filter and 50 times with a search query, using the maximum page size. Each path must stay at or below 100 ms p95. Three conversations in ten are in a chat (5 to 20 items each, one to one or in one of 50 groups, on a live Zalo channel or a removed one), so every row also reads its chat's channel (`may_tell_customer`). The same test then runs the newer filters and sorts on the same data under the same budget: who replies next with the waiting-longest sort, three tags with `tag_match=all`, a search on the contact name, a search that matches nothing, the priority sort, several statuses and priorities, a waiting draft, a failed delivery, channel with source and assignee, and a date range with an organization (`docs/internals/inbox-filters.md`).
+`TestInboxListLatencyBudget` runs against real PostgreSQL. It creates two isolated workspaces with 5,000 conversations each. Every conversation has messages and tags. The test calls the authenticated inbox endpoint 50 times with a status filter and 50 times with a search query, using the maximum page size. Each path must stay at or below 100 ms p95. Three conversations in ten are in a chat (5 to 20 items each, one to one or in one of 50 groups, on a live Zalo channel or a removed one), so every row also reads its chat's channel (`may_tell_customer`). The same test then runs the newer filters and sorts on the same data under the same budget: who replies next with the waiting-longest sort, three tags with `tag_match=all`, a search on the contact name, a search that matches nothing, the priority sort, several statuses and priorities, a waiting draft, a failed delivery, channel with source and assignee, and a date range with an organization (`docs/internals/inbox-filters.md`). Each workspace also has 20 custom fields and five values on every conversation, and the same budget holds for a filter by a dropdown choice, by a range of dates, by "no value" (of a field every conversation holds, so it reads every row, and of one none holds) and by the three together. Each workspace also has 100 groups with the conversations spread over them and over none, the
+admin in 20, and the same budget holds for a filter by `mine`, by `none`, by both and by one group, with the status counts. Measured on the dev host: 12 to 22 ms. `GET /api/v1/conversations` does not return fields.
+
+## Conversation fields budget
+
+`TestConversationFieldsLatencyBudget` creates two workspaces with 20 fields and 100,000 values between them, five on every one of 10,000 conversations each. Without parallel query and on one connection, the field list with how many conversations hold each field (`GET /api/v1/conversation-fields?counts=true`) stays within 100 ms p95 and one conversation's fields (`GET /api/v1/conversations/{id}/fields`) within 20 ms. Measured on the dev host: 12 ms and 6 ms. Do not widen the limits.
+
+## Groups list budget
+
+`TestGroupsListLatencyBudget` creates two workspaces with 100 groups of 25 people and 100,000 conversations in them each. Without parallel query and on one connection, `GET /api/v1/groups?counts=true` (the Settings page: members and each group's conversations) stays within 100 ms p95. Measured on the dev host: 62 ms. Do not widen the limit. Its fixture inserts the conversations in batches of 5,000: numbering a conversation updates one row per workspace, which turns quadratic in one large transaction.
 
 ## Contact page budget
 
@@ -112,6 +121,17 @@ has 300 conversations. The candidates start from the group's items (`channel_thr
 from the workspace's conversations. Five warm-up calls, then 40
 timed. A card and its items are found by uuid: comparing `id::text` to a parameter skips the index and
 took 17 ms on the dev host; the uuid compare takes 2 ms. Do not widen either budget.
+
+## Procedures list budget
+
+`TestProceduresListLatencyBudget` holds `GET /api/v1/ai/procedures` to 50 ms p95: 50 procedures, 20
+of them live, 10,000 drafts of the last 30 days written under them, each with a billed call, and a
+finished trial of 100 conversations for each procedure. The numbers of all procedures are read in one
+query, and their last trials in another, never one per procedure, without parallel query and on one
+connection; 17–22 ms p95 on a dev host that other work was loading. The count looks a conversation up
+for a sent draft alone: joining every draft to its conversation cost a few milliseconds of it. Trial rows are counted before the join: with fifty
+trials of 1,000 conversations each, joining first sorted on disk and took the list past the budget.
+Do not widen the 50 ms.
 
 ## Setup progress budget
 
@@ -604,6 +624,29 @@ On 2026-11-21 the knowledge base's visual editor (#675) added 65 bytes to the fi
 On 2026-11-29 the sign-in page (`/sign-in`: a pairing or invite link, the sign-in form, a hand-off from APP_ORIGIN) became a lazy part, `sign-in-part` (4.9 KB gzip plus 0.4 KB of CSS), as the AI app consent and the trial offer already were, to make room for the empty inbox's next step (#267) and AI sending by itself (#281). Its words moved with it (`features/auth/sign-in-messages.ts`): 203,290 → 199,446 bytes measured locally, CSS 30,074 → 29,192. The route's loader starts the server config and the link's preview with the chunk, not after it, so a first visit pays the chunk's round trip once. `src/sign-in-chunk.test.ts` pins the chunk and `src/sign-in-loader.test.tsx` runs the loader: a link asks for both, a hand-off for no preview.
 
 On 2026-11-29 auto-answer in shadow (#281, PR 1) kept in the first bundle only the new fields of an AI draft and the schema of the gate they carry (`api/auto-answer-gate.ts`; the readiness call is in the Settings chunk), the helper that picks the decided automatic drafts, and the timeline's slots for the marks: each slot holds the line's height (`calc(var(--fs-label) * 1.34 + 8px)`, inline, no CSS rule) while its chunk loads, so nothing moves when it arrives. The marks, their words, their tip and their CSS are a lazy part of their own, `auto-answer-marks` (`features/inbox/auto-answer-part.ts`), loaded only by a conversation that has a decided automatic draft. The readiness list is in the Settings → AI chunk and the Reports block in `results-route`. First bundle 203,290 → 203,990 bytes (+700) on `main`, CSS unchanged at 30,074. PR 2 (AI sends by itself) added the draft's hold fields and Stop call, the reply's `auto_answer` and its byline ("Sent by AI · cites …", words and one link, no icon), the slot of its check line (`var(--control)` tall while the part loads), the `ai_to_check` filter key and the touch-tablet rule of the chip × (O1): 203,990 → 204,637 (+647), CSS 30,074 → 30,089. The hold card is in `ai-draft-part`, the check line in `auto-answer-marks`, the filter row and its touch rule (`filter-panel.css`) in `filterPart`, Auto and its dialog in the Settings → AI chunk. PR 3 (the customer's answer) added its fields to the reply's `auto_answer` and the helper that places the timeline lines of a reply AI sent at their times (Pending, the customer's answer, the quiet resolve; the lines themselves are in `auto-answer-marks`): 204,637 → 204,868 (+231) measured on `main` alone, which is over the gate there; #281 merges only after #267 PR 0 (−3.5 KB), on which it passes. PR 4 (the gap loop and Day N of 7) added the two gap kinds to the list's schema (+7); Day N is in `results-route`, the gap lines in the KB chunk. After the owner's gate decision of 29/11 (the gate's new fields and the server's lock reason), PR 1–4 measure 204,959 on `main` alone, and 200,747 (CSS 29,295) on `main` with #267 PR 0–2, the base #281 merges on.
+
+On 2026-12-25 the sign-in page of Colliedesk Cloud got a form of its own that downloads Clerk only once a person touches it (#268, `features/auth/cloud-sign-in-start.tsx`; the traps are in `auth.md`). The first bundle did not grow (204,231 → 204,222 bytes measured locally, CSS 29,753 → 29,750). `sign-in-part` went from 6,363 to 8,394 bytes gzip, `cloud-sign-in` from 2,370 to 2,829 and the sign-in CSS from 2,197 to 2,584. The form's styles stay in `auth.css`: a CSS file of its own for a lazy part adds a line to the first bundle's preload list.
+
+What held the page back was Clerk (about 370 KB, and its bot check probes the network until about the ninth second) and analytics (116 KB), not the app. Lighthouse 12, mobile defaults, from Vietnam, the same day:
+
+| `/sign-in?intent=trial` | time to interactive, median | JS |
+|---|---|---|
+| Production before | 7,325 ms (5 runs; 8,984 ms in 5 later runs on a busy machine) | 734 KB |
+| … Clerk and analytics blocked | 3,359 ms (3 runs) | 253 KB |
+| … also the chunk that wraps Clerk blocked (the choice) | 2,812 ms (3 runs) | 227 KB |
+| A page of its own with React and the form only (tried, not built: a second build to keep) | 1,691 ms (3 runs) | 69 KB |
+| Local server before (production's Clerk key refuses `localhost`, so this flatters it) | 5,401 ms (5 runs) | 375 KB |
+| Local server with the form | 2,548 ms (5 runs, 2,386–2,608) | 216 KB |
+
+The time to interactive falls because Clerk is not loaded when Lighthouse looks, not because Clerk got lighter, so the work that moved was measured too: the real Clerk on its real origin (the branch's build served in place of production's), 390 px touch, Slow 4G and 4× CPU, medians of 5.
+
+| | Before | With the form |
+|---|---|---|
+| (a) opening the page → the email can be typed | 10.1 s | 3.5 s |
+| (b) touching the email field → Clerk is ready | 0.2 s (it was the form) | 6.4 s |
+| (c) opening the page → Clerk has answered, the email typed in 4 s | 21.5 s | 16.7 s |
+
+(b) is what got worse: a person who presses Continue now waits on "Continuing…" about 9 s where Clerk took about 6.6 s to answer before. They still get there 4.8 s sooner, and someone who fills the field and presses at once is no later than before (3.5 + 6.4 s against 10.1 s). In these runs Clerk asked the automated browser to pass its human check, as it does on the page before the change, so (c) ends where that check appears; from there to the code field it is Clerk's own form and was not measured.
 
 If the gate fails, inspect the generated assets and remove or lazy-load the dependency that caused the increase. Do not compare raw file size with the gzip threshold, and do not loosen the limits to pass CI.
 

@@ -275,6 +275,8 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   // read, gets no names, so the title says "A channel" instead of staying blank.
   const channelNames = channelList?.items ?? ((me.data && !reads('channels:read')) || channelQuery.isError ? [] : undefined);
   const savedViews = useQuery({ queryKey: ['saved-views'], queryFn: savedViewsApi.list, enabled: false }).data?.items;
+  // A group is a view of its own (#442), named from the list the sidebar read; asked for here, never.
+  const groups = useQuery<{ items: Array<{ id: string; name: string }> }>({ queryKey: ['groups'], enabled: false }).data?.items;
   // An empty list is where the next setup step is offered; Quick start asks for the same steps, so this is one request.
   const listEmpty = conversations.data?.items.length === 0 && !filtered;
   // A sandbox has no setup and no mail to connect: its samples are the start, and its replies reach nobody (#116).
@@ -444,7 +446,7 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     threadOpen={threadOpen} onBack={backToList}
     onAdvance={mentionsMode ? undefined : advance} rowsNow={rowsNow} onPrefetch={prefetch}
     query={filters}
-    channels={channelNames} savedViews={savedViews}
+    channels={channelNames} savedViews={groups ? [...savedViews ?? [], ...groups.map(({ id, name }) => ({ id, name, filters: { group: [id] } }))] : savedViews}
     viewsMenu={(!me.data || reads('saved_views:read')) && <SavedViewsPart query={filters} timezone={me.data?.timezone ?? 'UTC'} onApply={applyQuery} />}
     onQuery={applyQuery}
     onUpdate={(conversationId, changes) => update.mutateAsync({ conversationId, changes })}

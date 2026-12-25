@@ -31,6 +31,7 @@ func TestBacktestReportLatencyBudget(t *testing.T) {
 	tokenB := createSession(t, api, service, "Backtest Budget B", "admin-b@backtest-budget.example.com")
 	workspaceA := workspaceID(t, api, tokenA)
 	runA := seedBacktestReport(t, pool, workspaceA, 1000, 30)
+	followProcedures(t, pool, workspaceA, 20)
 	seedBacktestReport(t, pool, workspaceID(t, api, tokenB), 1000, 30)
 	ctx := context.Background()
 	for _, table := range []string{"conversations", "messages", "ai_backtest_runs", "ai_backtest_rows", "ai_backtest_sources", "ai_backtest_sorted", "conversation_tags"} {
@@ -56,7 +57,7 @@ func TestBacktestReportLatencyBudget(t *testing.T) {
 		elapsed := time.Since(started)
 		if run.Counts.Scored != 1000 || len(run.ByTag) != 30 || len(run.ByCause) == 0 || page.Total != 1000 || len(page.Items) != 25 || run.Sorting == nil ||
 			run.Sorting.Sorted != 1000 || run.Sorting.Types == nil || len(run.Sorting.Types.ByType) != 30 || len(sorted.Items) != 50 || len(run.ByType) != 30 ||
-			len(run.Group) != 3 || len(run.Group[2].ByTag) != 30 {
+			len(run.Group) != 3 || len(run.Group[2].ByTag) != 30 || len(run.ByProcedure) != 20 || run.ByProcedure[0].Chosen != 50 {
 			t.Fatalf("the fixture must hold the whole run: scored=%d tags=%d rows=%d/%d", run.Counts.Scored, len(run.ByTag), len(page.Items), page.Total)
 		}
 		return elapsed
@@ -75,6 +76,21 @@ func TestBacktestReportLatencyBudget(t *testing.T) {
 	t.Logf("backtest report + first rows page p95=%s", p95)
 	if p95 > backtestReportBudget {
 		t.Fatalf("backtest report p95 exceeds %s: %s", backtestReportBudget, p95)
+	}
+}
+
+// followProcedures makes the workspace's runs ones that used count procedures, their rows spread
+// evenly over them.
+func followProcedures(t *testing.T, pool *pgxpool.Pool, workspace string, count int) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `UPDATE ai_backtest_runs SET procedures=(SELECT jsonb_agg(jsonb_build_object('id',md5('budget-'||n)::uuid::text,'version',1,
+		'name','Procedure '||n) ORDER BY n) FROM generate_series(1,$2::int) n) WHERE workspace_id=$1`, workspace, count); err != nil {
+		t.Fatalf("seed the runs' procedures: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE ai_backtest_rows SET procedure_id=md5('budget-'||(1+position%$2::int))::uuid,procedure_version=1,handed_off=position%7=0
+		WHERE workspace_id=$1`, workspace, count); err != nil {
+		t.Fatalf("seed the rows' procedures: %v", err)
 	}
 }
 

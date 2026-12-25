@@ -79,16 +79,17 @@ type restContact struct {
 }
 
 type restConversation struct {
-	ID         string    `json:"id"`
-	ContactID  string    `json:"contact_id"`
-	Subject    string    `json:"subject"`
-	Status     string    `json:"status"`
-	Priority   string    `json:"priority"`
-	AssigneeID *string   `json:"assignee_id"`
-	Tags       []restTag `json:"tags"`
-	Channel    string    `json:"channel"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID         string                    `json:"id"`
+	ContactID  string                    `json:"contact_id"`
+	Subject    string                    `json:"subject"`
+	Status     string                    `json:"status"`
+	Priority   string                    `json:"priority"`
+	AssigneeID *string                   `json:"assignee_id"`
+	Tags       []restTag                 `json:"tags"`
+	Group      *domain.ConversationGroup `json:"group"`
+	Channel    string                    `json:"channel"`
+	CreatedAt  time.Time                 `json:"created_at"`
+	UpdatedAt  time.Time                 `json:"updated_at"`
 	// LatestReplyNumber is the number of the newest reply, for seen_reply_number.
 	LatestReplyNumber int `json:"latest_reply_number"`
 	// DisplayRef is the code customers see and type back.
@@ -107,6 +108,10 @@ type restConversation struct {
 	ArrivalRules json.RawMessage `json:"arrival_rules"`
 	// TimeRules are the rules after a wait that ran on it (GET one conversation only).
 	TimeRules json.RawMessage `json:"time_rules"`
+	// Origin holds what an import kept as text (GET one conversation only).
+	Origin *struct {
+		CustomFields []domain.OriginCustomField `json:"custom_fields"`
+	} `json:"origin"`
 }
 
 type restDelivery struct {

@@ -19,6 +19,8 @@ Running Colliedesk on your own server? Install, email delivery, configuration an
 - [Mentions: ask a teammate in a private note](mentions.md)
 - [Saved replies](saved-replies.md)
 - [Tags](tags.md)
+- [Conversation fields: order number, product, dates](conversation-fields.md)
+- [Groups: a queue for each part of the team](groups.md)
 - [Customers (contacts)](contacts.md)
 - [Response targets](response-targets.md)
 - [Rules: route new conversations, and act on ones that waited](rules.md)
@@ -37,6 +39,7 @@ Running Colliedesk on your own server? Install, email delivery, configuration an
 ## AI
 
 - [AI providers and features](ai.md)
+- [Procedures: tell AI how your team handles a request](ai-procedures.md)
 - [AI backtest: how drafts would have answered your past tickets](ai-backtest.md)
 - [AI chat on the help center](ai-chat.md)
 - [Autofix: send a conversation to a coding agent](autofix.md)
@@ -68,6 +71,7 @@ Running Colliedesk on your own server? Install, email delivery, configuration an
 - [Sessions and devices](sessions.md)
 - [Plan and billing](billing.md) (hosted cloud only)
 - [Report a problem](problem-reports.md)
+- [Let a coding agent investigate your server](triage.md) (your own server only)
 - [Usage report (telemetry)](telemetry.md)
 
 ## Move to Colliedesk

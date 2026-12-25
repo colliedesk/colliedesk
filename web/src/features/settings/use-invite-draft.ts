@@ -1,17 +1,18 @@
 import { useState } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 
-// The invite being typed: the email and the roles picked for it (null until a person picks some, which means the
-// Agent role). It lives where the page does, not in the tab that shows the form, so opening People and coming back
+// The invites being typed: the addresses and the roles picked for them (null until a person picks some, which means
+// the Agent role). It lives where the page does, not in the tab that shows the form, so opening People and coming back
 // finds it as it was left.
 export interface InviteDraft {
-  email: string;
-  setEmail: (email: string) => void;
+  text: string;
+  setText: Dispatch<SetStateAction<string>>;
   picked: string[] | null;
-  setPicked: (roleIds: string[] | null) => void;
+  setPicked: Dispatch<SetStateAction<string[] | null>>;
 }
 
 export function useInviteDraft(): InviteDraft {
-  const [email, setEmail] = useState('');
+  const [text, setText] = useState('');
   const [picked, setPicked] = useState<string[] | null>(null);
-  return { email, setEmail, picked, setPicked };
+  return { text, setText, picked, setPicked };
 }

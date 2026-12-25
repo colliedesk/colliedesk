@@ -74,7 +74,8 @@ run the import again and see [Import from Freshdesk](import-freshdesk.md).
 
 Freshdesk's automations do not move. Recreate the ones that assign, tag or prioritize new tickets, and
 the supervisor rules that escalate tickets that waited, in **Settings → Rules** before customers write
-to Colliedesk ([Rules](rules.md)).
+to Colliedesk ([Rules](rules.md)). Your groups come over with their people; give each rule that fed one a
+**Put in group** action, so new mail lands there too ([Groups](groups.md)).
 
 ## Let the agent run the import too
 

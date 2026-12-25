@@ -39,7 +39,10 @@ const agentToken = { id: '66666666-6666-4666-8666-666666666666', agent_id: '1111
   label: 'Nightly tagging', token: { kind: 'custom', role: null, role_held: true, permissions: ['conversations:read'], legacy_tier: null }, role: null, permissions: ['conversations:read'],
   current: false, created_at: '2026-11-01T00:00:00Z', last_seen_at: '2026-11-01T00:00:00Z', expires_at: '2099-12-01T00:00:00Z', revoked_at: null, app: null };
 const invite = { id: '33333333-3333-4333-8333-333333333333', email: 'kim@example.com', roles: rolesOf('agent'), created_by_email: 'sam@example.com',
-  created_at: '2026-10-30T04:00:00Z', expires_at: '2026-11-06T04:00:00Z', used_at: null, revoked_at: null };
+  created_at: '2026-10-30T04:00:00Z', expires_at: '2026-11-06T04:00:00Z', used_at: null, revoked_at: null, state: 'sent', sent_at: '2026-10-30T04:00:00Z', opened_at: null, send_error: null };
+// What the server answers to an invite made as a link, on a server that sends no mail.
+const madeLink = { delivery: 'link', seats_left: null, items: [{ input: 'kim@example.com', email: 'kim@example.com', outcome: 'invited', message: '',
+  invite: { ...invite, state: 'link_made', sent_at: null }, url: 'https://desk.example.com/sign-in?token=one-time-invite', member: null }] };
 
 // world is what the server holds; creating an invite moves the invite step on, as the server does.
 // permissions replaces what the role holds, for a custom role.
@@ -47,7 +50,7 @@ const invite = { id: '33333333-3333-4333-8333-333333333333', email: 'kim@example
 // Colliedesk Cloud sends (cloud sign-in with billing); configDown answers the public config with an error.
 // sessions are the person's sessions and tokens; creating a token connects the AI agent step, as the server does.
 function serve(world: { role?: 'admin' | 'agent'; permissions?: string[]; setup: Progress; signedOut?: boolean; setupDown?: boolean; invites?: unknown[]; appOrigin?: string;
-  cloud?: boolean; configDown?: boolean; sessions?: unknown[]; token?: unknown }) {
+  cloud?: boolean; configDown?: boolean; sessions?: unknown[]; token?: unknown; mailbox?: { channel: { id: string }; settings: unknown } }) {
   fetchMock.mockImplementation((url: string, init?: RequestInit) => {
     const path = url.split('?')[0];
     const method = init?.method ?? 'GET';
@@ -64,13 +67,15 @@ function serve(world: { role?: 'admin' | 'agent'; permissions?: string[]; setup:
     }
     if (path === '/api/v1/auth/sessions') return json(200, { items: world.sessions ?? [] });
     if (path === '/api/v1/workspace/setup') return world.setupDown ? json(503, { error: { code: 'unavailable', message: 'down' } }) : json(200, world.setup);
+    if (world.mailbox && path === '/api/v1/channels') return json(200, { items: [world.mailbox.channel], types: [{ type: 'email', available: true, count: 1, default_channel_id: world.mailbox.channel.id }] });
+    if (world.mailbox && path === `/api/v1/channels/${world.mailbox.channel.id}/email`) return json(200, world.mailbox.settings);
     if (path === '/api/v1/channels') return json(200, { items: [], types: [{ type: 'email', available: true, count: 0, default_channel_id: null }] });
     if (path === '/api/v1/imports') return json(200, { items: [] });
-    if (path === '/api/v1/auth/invites' && method === 'POST') {
+    if (path === '/api/v1/auth/invites/bulk' && method === 'POST') {
       world.setup = { ...world.setup, steps: world.setup.steps.map((step) => (step.key === 'invite' ? { ...step, state: 'invited' } : step)) };
-      return json(201, { invite, url: 'https://desk.example.com/sign-in?token=one-time-invite' });
+      return json(201, madeLink);
     }
-    if (path === '/api/v1/auth/invites') return json(200, { items: world.invites ?? [] });
+    if (path === '/api/v1/auth/invites') return json(200, { items: world.invites ?? [], can_email: false, seats_left: null });
     if (path === '/api/v1/roles') return json(200, { items: builtInRoles });
     return json(404, { error: { code: 'not_found', message: 'no' } });
   });
@@ -113,13 +118,14 @@ test('Continue waits for the person\'s own part of the step, says what is missin
   const router = open('/setup/invite');
   await title('Invite your team');
   expect(continueButton()).toBeDisabled();
-  expect(screen.getByText('Create an invite above to continue.')).toBeInTheDocument();
-  fireEvent.change(await screen.findByLabelText('Invite email'), { target: { value: 'kim@example.com' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Create invite' }));
+  expect(screen.getByText('Send an invite above to continue.')).toBeInTheDocument();
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Email addresses' }), { target: { value: 'kim@example.com' } });
+  await screen.findByRole('button', { name: 'Roles Agent' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Make 1 link' }));
   // The server reports the invite as sent; the link stays on screen while the person is on this step.
   await waitFor(() => expect(continueButton()).toBeEnabled());
-  expect(screen.getByRole('textbox', { name: 'One-time invite link' })).toHaveValue('https://desk.example.com/sign-in?token=one-time-invite');
-  expect(screen.queryByText('Create an invite above to continue.')).not.toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Invite link for kim@example.com' })).toHaveValue('https://desk.example.com/sign-in?token=one-time-invite');
+  expect(screen.queryByText('Send an invite above to continue.')).not.toBeInTheDocument();
   expect(continueButton()).toHaveAccessibleName('Next: Answer your first email');
   fireEvent.click(continueButton());
   await waitFor(() => expect(router.state.location.pathname).toBe('/setup/first_reply'));
@@ -198,7 +204,7 @@ test('a person who may invite but not manage channels gets the invite step, with
   expect(await title('Invite your team')).toBeInTheDocument();
   expect(router.state.location.pathname).toBe('/setup/invite');
   expect(screen.getByRole('progressbar', { name: 'Setup progress' })).toHaveTextContent('Step 1 of 2');
-  expect(await screen.findByRole('button', { name: 'Create invite' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Make links' })).toBeInTheDocument();
 });
 
 test('a person who manages channels but may not invite never gets the invite step, and the invites are not asked for', async () => {
@@ -282,9 +288,10 @@ test('a check of the setup that fails while a step is on screen leaves the step,
     serve(world);
     open('/setup/invite');
     await title('Invite your team');
-    fireEvent.change(await screen.findByLabelText('Invite email'), { target: { value: 'kim@example.com' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create invite' }));
-    const link = await screen.findByRole('textbox', { name: 'One-time invite link' });
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Email addresses' }), { target: { value: 'kim@example.com' } });
+    await screen.findByRole('button', { name: 'Roles Agent' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Make 1 link' }));
+    const link = await screen.findByRole('textbox', { name: 'Invite link for kim@example.com' });
     world.setupDown = true;
     // The flow checks every 5 seconds and retries once.
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
@@ -305,12 +312,53 @@ test('the last step leads to the inbox, where imported conversations wait to be 
   expect(await screen.findByRole('link', { name: 'Open the inbox' })).toHaveAttribute('href', '/');
 });
 
-test('with no mailbox the last step says in one line how conversations arrive and where to set up email', async () => {
+test('with no mailbox the last step leads to the email setup, where a test message gives a first conversation', async () => {
   serve({ setup: progress({ import: 'done' }) });
   open('/setup/first_reply');
   await title('Answer your first email');
-  expect(await screen.findByText('Conversations arrive by email or import.')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Set up email first' })).toHaveAttribute('href', '/setup/email');
+  expect(await screen.findByText('Save your address, then send yourself a test message.')).toBeInTheDocument();
+  // The way to a first conversation is the main button; the inbox, empty until then, is a plain one.
+  const email = screen.getByRole('link', { name: 'Set up email first' });
+  expect(email).toHaveAttribute('href', '/setup/email');
+  expect(email).toHaveClass('primary-action');
+  expect(screen.getByRole('link', { name: 'Open the inbox' })).not.toHaveClass('primary-action');
+});
+
+// A mailbox on a server of its own (no hosted forwarding address) whose address is saved and whose forwarding is not set up.
+const mailbox = (reason: string) => ({
+  channel: { id: '44444444-4444-4444-8444-444444444444', type: 'email', name: 'support@acme.com', enabled: true, is_default: true, status: { state: 'needs_attention', reason_code: reason, message: null },
+    summary: 'support@acme.com', capabilities: ['threads'], held_count: 0, unsent_count: 0, last_inbound_at: null, created_at: '2026-10-14T08:00:00Z', updated_at: '2026-10-14T09:00:00Z' },
+  settings: {
+    channel: { support_address: 'support@acme.com', sender_name: 'Acme', secret_set: false, secret_rotated_at: null, domain: 'acme.com', domain_verified_at: null, dns_record_name: '_colliedesk.acme.com',
+      dns_record_value: 'colliedesk-verification=abc', dns_records: [], dns_records_expired_at: null, created_at: '2026-10-14T08:00:00Z', updated_at: '2026-10-14T09:00:00Z' },
+    inbound_url: 'https://desk.example.com/api/v1/channels/email/inbound', smtp: { configured: true, host: 'smtp.example.net', port: 587, starttls: true, authenticated: true },
+    from_policy: 'any', sending_from: 'support@acme.com', hosted_address: null, domain_verification: 'txt', sending_pause: null, mail_through_mailbox: false,
+    gmail: { available: false, missing_settings: [], redirect_uri: 'https://desk.example.com/gmail', connection: null },
+    microsoft: { available: false, missing_settings: [], redirect_uri: 'https://desk.example.com/microsoft', admin_consent_redirect_uri: 'https://desk.example.com/consent', admin_consent_url: null, large_attachment_bytes: 3145728, server_credentials_refused: false, connection: null },
+  },
+});
+
+test('skipping the forwarding opens the way to the next step: nothing says to finish what was skipped', async () => {
+  localStorage.clear();
+  serve({ setup: progress({ email: 'needs_attention' }), mailbox: mailbox('no_inbound_secret') });
+  const router = open('/setup/email');
+  const skip = await screen.findByRole('button', { name: 'Skip for now' });
+  expect(continueButton()).toBeDisabled();
+  expect(screen.getByText(/Your email needs attention/)).toBeInTheDocument();
+  fireEvent.click(skip);
+  await waitFor(() => expect(continueButton()).toBeEnabled());
+  expect(screen.queryByText(/Your email needs attention/)).not.toBeInTheDocument();
+  fireEvent.click(continueButton());
+  await waitFor(() => expect(router.state.location.pathname).toBe('/setup/import'));
+});
+
+test('a mailbox that broke still holds the step after the forwarding was skipped', async () => {
+  localStorage.setItem('colliedesk.email-setup.44444444-4444-4444-8444-444444444444', JSON.stringify({ skipped: ['forward'] }));
+  serve({ setup: progress({ email: 'needs_attention' }), mailbox: mailbox('gmail_broken') });
+  open('/setup/email');
+  expect(await screen.findByText('Skipped')).toBeInTheDocument();
+  expect(continueButton()).toBeDisabled();
+  expect(screen.getByText(/Your email needs attention/)).toBeInTheDocument();
 });
 
 test('an address under /setup that names no screen is the not-found page of every page, with the rail and the workspace', async () => {

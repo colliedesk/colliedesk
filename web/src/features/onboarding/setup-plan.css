@@ -42,6 +42,11 @@
 .plan-complete { display: flex; align-items: center; gap: var(--space-2); color: var(--text-1); font-weight: 500; }
 .plan-complete .icon { color: var(--ok); }
 
+/* The test message, first on the plan: a line and its button. */
+.plan-try { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); }
+.plan-try h2 { margin: 0; font-size: var(--fs-ui); font-weight: 600; line-height: 20px; }
+.plan-try .error-copy { flex-basis: 100%; }
+
 /* Move my data for me: a card on a ring (as .move-steps), with its form inside. */
 .move-data-card { display: grid; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); }
 .move-data-card h2 { margin: 0; font-size: var(--fs-ui); font-weight: 600; line-height: 20px; }

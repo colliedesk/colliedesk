@@ -12,6 +12,7 @@ Customers leaving Freshdesk judge Colliedesk in their first hour. Tag `@onboardi
 
 - `self-host first run: fresh database, create-workspace, pairing link, empty inbox that explains the next step` (`web/e2e/onboarding-self-host.spec.ts`)
 - `invite teammate: admin invites, teammate joins with the Agent role, admin revokes, revoked session refused` (`web/e2e/onboarding-invite.spec.ts`)
+- `invite five teammates by email: each gets a working link, one joins, one is sent again` (`web/e2e/onboarding-invite.spec.ts`)
 - `email channel: forwarded mail opens a conversation, the reply is delivered by SMTP with threading headers, the customer reply threads back` (`web/e2e/onboarding-email.spec.ts`)
 - `freshdesk import: reconcile OK with exact counts, tickets searchable with original timestamps, undo removes exactly the import` (`web/e2e/onboarding-freshdesk-import.spec.ts`)
 - `freshdesk import: an account without canned responses still migrates its tickets and says so` (`web/e2e/onboarding-freshdesk-import.spec.ts`)
@@ -49,6 +50,7 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `on a phone, Send and resolve opens the next conversation, the toast sits above the reply box, and Back returns to the list` (`web/e2e/send-and-next.spec.ts`)
 - `an unsent reply survives a reload and the browser Back, and is gone once sent` (`web/e2e/reply-draft-persists.spec.ts`)
 - `selects conversations with the keyboard and resolves them in one action` (`web/e2e/bulk-actions.spec.ts`)
+- `ticket fields: an admin adds a field needed to resolve, an agent is stopped at Resolve and at Send and resolve, fills it and resolves, and finds the conversation by its value` (`web/e2e/conversation-fields.spec.ts`)
 - `bulk select at 1280, 1024, 768 and 390 px, with a mouse and a fingertip: nothing in the top bar overlaps, the workspace stays readable and the bulk bar never scrolls sideways` (`web/e2e/bulk-actions.spec.ts`)
 - `two people on one conversation: who is writing, a warning before a second reply, and leaving` (`web/e2e/collision.spec.ts`)
 - `time on a ticket: a customer gets a company, time is logged, edited, deleted and undone, and Reports totals it by company with its CSV` (`web/e2e/time-entries.spec.ts`; at 1280, then 390)
@@ -78,6 +80,7 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `ratings on a help chat: an agent answers a visitor live and resolves while they are still on the page, the rating request still goes by email with its links, and the visitor rates Good` (`web/e2e/satisfaction.spec.ts`)
 - `team report: a team lead reads the last 7 days per agent, opens one agent’s resolved conversations, comes back to the same days, reads the tags and downloads the CSV` (`web/e2e/team-report.spec.ts`; at 1280, then the same rows as cards at 390)
 - `auto-answer check: imported history locks Auto until a check on past conversations; with none wrong Auto opens, and a newer check with one wrong keeps AI from sending and links the wrong answer` (`web/e2e/ai-auto-answer-replay.spec.ts`)
+- `procedures: an admin writes one with a tool, tries it on past conversations, makes it live, and the next draft follows it and shows what it looked up` (`web/e2e/ai-procedures.spec.ts`)
 - `live chat: a visitor asks for a person, an agent answers live in the inbox, the visitor leaves and the next reply arrives by email` (`web/e2e/live-chat.spec.ts`)
 - `live chat on a trial: the reply in the chat is delivered, and the email after the visitor leaves is refused with the trial reason` (`web/e2e/live-chat.spec.ts`)
 - `help chat goes live in one step: the admin opens Help chat, tests an answer with its source, turns it on, a customer is answered, Undo puts it all back, and the switch pauses it` (`web/e2e/help-chat-live.spec.ts`)
@@ -86,6 +89,8 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `help center requests on a phone: the same at 390 px, and no page scrolls sideways` (`web/e2e/help-center-request.spec.ts`)
 - `requests avoided: a customer writing a request sees an article first, says it answered them, and Results and the article count one request avoided` (`web/e2e/requests-avoided.spec.ts`)
 - `in your history: a trial reads its Freshdesk history in hours, opens what a number counts, keeps the workspace and starts the switch` (`web/e2e/results-history.spec.ts`; at 1280, then 390)
+- `lookups: an admin connects an MCP server and allows one tool, a draft shows what was looked up, and when the server is down the draft says the lookup failed` (`web/e2e/ai-lookups.spec.ts`)
+- `a group of three: the admin moves a conversation into Billing, and a person of Billing finds it and assigns it among the three` (`web/e2e/groups.spec.ts`)
 
 ## Agent journeys
 
@@ -103,6 +108,9 @@ seeds a second workspace with rows that would fit better, and asserts they are n
 - `sandbox_reply` (4 calls, a token made in the sandbox): learn that it is a sandbox, find the urgent open conversation, read it, reply and see the reply was only simulated.
 - `freshdesk_workflow` (7 calls, send token; given a tag): take the open ticket with the tag, read it, read the refund policy, leave a note, tag it, make it urgent and mine, answer and keep it pending. It is the example on `docs/user/freshdesk-mcp-map.md`, and fails when the page shows other calls (#375).
 - `log_time` (3 calls, draft token; given a code and the minutes): find the conversation, log the time, give this period's time per company (#119).
+- `resolve_with_fields` (2 calls, draft token; given a conversation): resolve it, be told which required field is empty and what it takes, send the value with the resolve (#443).
+- `invite_team` (1 call, an admin token; given five addresses): invite them all, each with their own outcome (#444).
+- `group_queue` (2 calls, draft token; given a group's name): find the oldest open conversation of the group that nobody owns, take it (#442).
 
 The budgets are in `server/internal/mcpserver/testdata/agent-journeys.json`. A journey must make exactly
 its budget, counted by the test and by the server's `mcp tool call` log lines. When a tool or field saves a

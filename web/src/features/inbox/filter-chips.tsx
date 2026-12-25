@@ -9,6 +9,9 @@ import { formatMonthDay } from '../../lib/format-date';
 import { listOf, withoutValue } from '../../lib/inbox-query-edit';
 import type { InboxQueryKey } from '../../lib/inbox-query';
 import { channelLabel, filterMessages as text } from './filter-messages';
+import { fieldChips } from './fields/field-chips';
+import { useFieldList } from './fields/field-filter';
+import { filterWords, groupLabel, useGroupList } from './groups/group-filter';
 import { changeOf, dateFilters, useChannelList } from './filter-part';
 import type { FilterPartProps } from './filter-part';
 
@@ -66,6 +69,8 @@ interface Chip {
   // field names the filter ("Priority"); a chip that is a whole sentence ("Waiting on us") has none.
   field?: string;
   text: string;
+  // The conditions a chip of a team's field takes off.
+  raws?: string[];
 }
 
 // Back to the view a number was opened on. "In your history" also shows 30-day numbers, so their id alone does not say.
@@ -102,11 +107,15 @@ export function FilterChips(props: FilterPartProps) {
   };
   const assigneeLabel = (value: string) => (value === 'me' ? messages.assignToMe : value === 'unassigned' ? messages.unassigned : value === 'anyone' ? text.anyoneAssigned : agentName(value));
   const tagName = (id: string) => tags.find((tag) => tag.id === id)?.name ?? text.unknownTag;
+  const fieldList = useFieldList(Boolean(query.field));
+  const groupList = useGroupList(Boolean(query.group));
   // In the order of the Filter menu.
   const chips: Chip[] = [
     ...listOf(query, 'priority').map((value) => ({ key: 'priority' as const, value, field: text.priority, text: messages.priorities[value as keyof typeof messages.priorities] ?? value })),
     ...listOf(query, 'assignee').map((value) => ({ key: 'assignee' as const, value, field: text.assignee, text: assigneeLabel(value) })),
+    ...listOf(query, 'group').map((value) => ({ key: 'group' as const, value, field: filterWords.group, text: groupLabel(value, groupList) })),
     ...listOf(query, 'tag').map((value) => ({ key: 'tag' as const, value, field: text.tag, text: tagName(value) })),
+    ...fieldChips(listOf(query, 'field'), fieldList).map((chip) => ({ key: 'field' as const, value: chip.raws[0], field: chip.name, text: chip.text, raws: chip.raws })),
     ...(query.contact ? [{ key: 'contact' as const, field: text.contact, text: conversations?.find((item) => item.contact_id === query.contact)?.contact_name ?? text.selectedContact }] : []),
     ...(query.awaiting === 'team' || query.awaiting === 'customer' ? [{ key: 'awaiting' as const, text: text.awaitingOptions[query.awaiting] }] : []),
     ...(query.has_pending_draft !== undefined ? [{ key: 'has_pending_draft' as const, text: query.has_pending_draft ? text.hasPendingDraft : text.noPendingDraft }] : []),
@@ -130,6 +139,7 @@ export function FilterChips(props: FilterPartProps) {
   if (chips.length === 0) return null;
   const removeChip = (chip: Chip) => {
     let next = withoutValue(query, chip.key, chip.value);
+    for (const raw of chip.raws ?? []) next = withoutValue(next, chip.key, raw);
     // A date chip stands for both ends of its range.
     for (const [, after, before] of dateFilters) if (chip.key === after) next = withoutValue(next, before);
     onChange?.(next);
@@ -140,7 +150,8 @@ export function FilterChips(props: FilterPartProps) {
         {chips.map((chip) => {
           const label = chip.field ? `${chip.field}: ${chip.text}` : chip.text;
           // The field reads quieter than its value; a screen reader hears "Priority: Urgent".
-          return <li key={`${chip.key}:${chip.value ?? ''}`}>
+          // A long field name gives way in its chip; the title keeps both in full.
+          return <li key={`${chip.key}:${chip.value ?? ''}`} title={chip.raws ? label : undefined}>
             {chip.field && <span className="chip-field">{chip.field}<span className="sr-only">: </span></span>}<span className="chip-value">{chip.text}</span>
             <button type="button" className="chip-remove" aria-label={text.remove(label)} onClick={() => removeChip(chip)}><XIcon /></button></li>;
         })}

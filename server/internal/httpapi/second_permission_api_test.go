@@ -15,6 +15,7 @@ import (
 var secondPermissionRoutes = []struct {
 	method, pattern, primary, also string
 }{
+	{http.MethodGet, "/api/v1/ai/procedures/{id}/drafts", auth.PermAIAssistRead, auth.PermConversationsRead},
 	{http.MethodGet, "/api/v1/time-entries/report", auth.PermResultsRead, auth.PermConversationsRead},
 	{http.MethodGet, "/api/v1/time-entries/export.csv", auth.PermResultsRead, auth.PermConversationsRead},
 	{http.MethodPost, "/api/v1/conversations/{id}/article-request", auth.PermConversationsRead, auth.PermKBArticlesRead},

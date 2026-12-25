@@ -37,6 +37,50 @@ const pendingSeatEmails = `SELECT count(DISTINCT p.email) FROM pairing_links p
 	WHERE p.workspace_id=$1 AND p.kind='invite' AND p.used_at IS NULL AND p.revoked_at IS NULL AND p.expires_at > $2
 	AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.workspace_id=p.workspace_id AND a.email=p.email AND a.deactivated_at IS NULL)`
 
+// LockAgentSeats holds the workspace's team lock (lockRoles) until tx ends, so two calls that add people
+// run one after the other.
+func LockAgentSeats(ctx context.Context, tx pgx.Tx, workspaceID string) error {
+	return lockRoles(ctx, tx, workspaceID)
+}
+
+// countAgentSeats counts the seats taken: the active agents and the invites not used yet, one per address,
+// leaving out the invite ignoreInvite and the address email.
+func countAgentSeats(ctx context.Context, tx pgx.Tx, workspaceID string, now time.Time, ignoreInvite, email string) (int, error) {
+	var seats int
+	if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM agents WHERE workspace_id=$1 AND deactivated_at IS NULL) +
+		(SELECT count(DISTINCT p.email) FROM pairing_links p
+			WHERE p.workspace_id=$1 AND p.kind='invite' AND p.used_at IS NULL AND p.revoked_at IS NULL AND p.expires_at > $2
+			AND p.id::text<>$3 AND p.email<>lower($4)
+			AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.workspace_id=p.workspace_id AND a.email=p.email))`,
+		workspaceID, now, ignoreInvite, email).Scan(&seats); err != nil {
+		return 0, fmt.Errorf("count agent seats: %w", err)
+	}
+	return seats, nil
+}
+
+// AgentSeatsLeft is how many agent seats the plan still has free (0 when none). With lock it holds the
+// seats until tx ends, as CheckAgentSeat does, and refuses a locked workspace (*domain.LockedError).
+// The caller runs it only where plan limits apply.
+func AgentSeatsLeft(ctx context.Context, tx pgx.Tx, workspaceID string, now time.Time, lock bool) (int, error) {
+	if lock {
+		if err := lockRoles(ctx, tx, workspaceID); err != nil {
+			return 0, err
+		}
+	}
+	access, err := workspaceAccess(ctx, tx, workspaceID, now)
+	if err != nil {
+		return 0, err
+	}
+	if lock && access.Locked {
+		return 0, &domain.LockedError{}
+	}
+	seats, err := countAgentSeats(ctx, tx, workspaceID, now, "", "")
+	if err != nil {
+		return 0, err
+	}
+	return max(domain.LimitsFor(access.Plan).Agents-seats, 0), nil
+}
+
 // CheckAgentSeat returns a *domain.PlanLimitError when giving email an agent seat would exceed the
 // cap of the workspace's plan. A seat is an agent or a person with a pending invite, so a burst of
 // invites cannot pass the cap. Someone who is already an active agent, or who already holds a seat
@@ -47,8 +91,8 @@ const pendingSeatEmails = `SELECT count(DISTINCT p.email) FROM pairing_links p
 // ignoreInvite names an invite that is being redeemed, which is about to become the agent it
 // already reserved.
 func CheckAgentSeat(ctx context.Context, tx pgx.Tx, workspaceID string, now time.Time, email, ignoreInvite string, plansOnSale []string) error {
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "agent-seats:"+workspaceID); err != nil {
-		return fmt.Errorf("lock agent seats: %w", err)
+	if err := lockRoles(ctx, tx, workspaceID); err != nil {
+		return err
 	}
 	// A locked workspace changes nothing, not even the role of someone who already has a seat.
 	access, err := workspaceAccess(ctx, tx, workspaceID, now)
@@ -67,14 +111,9 @@ func CheckAgentSeat(ctx context.Context, tx pgx.Tx, workspaceID string, now time
 	}
 	plan := access.Plan
 	limit := domain.LimitsFor(plan).Agents
-	var seats int
-	if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM agents WHERE workspace_id=$1 AND deactivated_at IS NULL) +
-		(SELECT count(DISTINCT p.email) FROM pairing_links p
-			WHERE p.workspace_id=$1 AND p.kind='invite' AND p.used_at IS NULL AND p.revoked_at IS NULL AND p.expires_at > $2
-			AND p.id::text<>$3 AND p.email<>lower($4)
-			AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.workspace_id=p.workspace_id AND a.email=p.email))`,
-		workspaceID, now, ignoreInvite, email).Scan(&seats); err != nil {
-		return fmt.Errorf("count agent seats: %w", err)
+	seats, err := countAgentSeats(ctx, tx, workspaceID, now, ignoreInvite, email)
+	if err != nil {
+		return err
 	}
 	if seats+1 > limit {
 		return &domain.PlanLimitError{Plan: plan, Agents: limit, Upgrade: domain.UpgradeFor(plan, plansOnSale)}

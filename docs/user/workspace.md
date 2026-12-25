@@ -26,8 +26,8 @@ you can use:
 - **AI & agents** (`/settings/ai`): two tabs, **Built-in AI** and **External AI agents**
   (`?tab=built-in`, `external`). Agent tokens are on **External AI agents**, a tab offered to people who
   make, revoke or hold agent tokens.
-- **Conversation fields** (`/settings/fields`): reserved, marked **Coming**. The page says what is
-  coming.
+- **Conversation fields** (`/settings/fields`): the [fields your team keeps](conversation-fields.md) on
+  every conversation.
 - **Data** (`/settings/data`): import from Freshdesk and export all data.
 - **Plan and billing**, on Colliedesk Cloud. A dot after its name means the last payment failed.
 

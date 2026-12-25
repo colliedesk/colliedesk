@@ -86,7 +86,7 @@ func aiDraftAutoSendStop(c *call, arguments map[string]any) (any, error) {
 	if err := c.send(http.MethodPost, aiDraftsPath(args.ConversationID, "/"+url.PathEscape(args.DraftID)+"/auto-send/stop"), body, &draft); err != nil {
 		return nil, err
 	}
-	return map[string]any{"draft": draft}, nil
+	return draftAnswer(draft)
 }
 
 func autoAnswerCheckSet(c *call, arguments map[string]any) (any, error) {

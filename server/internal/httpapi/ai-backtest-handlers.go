@@ -53,6 +53,7 @@ func backtestInputFromQuery(request *http.Request) (ai.BacktestInput, bool) {
 		input.Drafts = append(input.Drafts, ai.BacktestModelInput{Source: parts[0], ProviderID: parts[1], Model: parts[2]})
 	}
 	input.SampleOf, input.Purpose = query.Get("sample_of"), query.Get("purpose")
+	input.Procedures = query["procedures"]
 	return input, true
 }
 
@@ -100,6 +101,9 @@ func (a *API) startAIBacktest(response http.ResponseWriter, request *http.Reques
 	fingerprint = append(fingerprint, "sample_of", input.SampleOf)
 	if input.Purpose != "" {
 		fingerprint = append(fingerprint, "purpose", input.Purpose)
+	}
+	for _, procedure := range input.Procedures {
+		fingerprint = append(fingerprint, "procedure", procedure)
 	}
 	if estimate != nil {
 		fingerprint = append(fingerprint, strconv.FormatInt(*estimate, 10))
@@ -149,7 +153,15 @@ func (a *API) deleteAIBacktest(response http.ResponseWriter, request *http.Reque
 
 func backtestRowFilter(request *http.Request) (ai.BacktestRowFilter, error) {
 	query := request.URL.Query()
-	filter := ai.BacktestRowFilter{Score: query.Get("score"), Cause: query.Get("cause"), TagID: query.Get("tag"), AutoAnswer: query.Get("auto_answer")}
+	filter := ai.BacktestRowFilter{Score: query.Get("score"), Cause: query.Get("cause"), TagID: query.Get("tag"), AutoAnswer: query.Get("auto_answer"),
+		Procedure: query.Get("procedure")}
+	switch query.Get("handed_off") {
+	case "", "false":
+	case "true":
+		filter.HandedOff = true
+	default:
+		return filter, &ai.InvalidError{Message: "handed_off is true or false."}
+	}
 	var err error
 	if filter.Before, err = ai.BacktestPositionCursor(query.Get("before")); err != nil {
 		return filter, err
@@ -232,6 +244,8 @@ func writeBacktestError(response http.ResponseWriter, err error) {
 			"). Wait for it, or stop it with PATCH /api/v1/ai/backtests/"+running.RunID+" and state cancelled, then start again.")
 	case errors.Is(err, ai.ErrBacktestEnded):
 		writeError(response, http.StatusConflict, "backtest_ended", "This backtest already ended. Start another with POST /api/v1/ai/backtests.")
+	case errors.Is(err, ai.ErrProcedureNotFound):
+		writeError(response, http.StatusNotFound, "not_found", "No procedure with that id outside the trash in this workspace (GET /api/v1/ai/procedures).")
 	case errors.Is(err, ai.ErrBacktestNotFound):
 		// The same answer for a run that never existed and for another workspace's.
 		writeError(response, http.StatusNotFound, "not_found", "No backtest, or no row of it, with that id in this workspace.")

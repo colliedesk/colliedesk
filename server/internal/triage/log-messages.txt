@@ -1,0 +1,815 @@
+error	DATABASE_REQUEST_URL must name its own user, not the DATABASE_URL owner
+error	DATABASE_REQUEST_URL password
+error	DATABASE_URL is required
+error	PostgreSQL
+error	TEST_DATABASE_URL must be a postgres:// URL
+error	a product needs its Polar id
+error	a trial change runs: confirm or revert it first (collie config trial confirm|revert)
+error	add product
+error	advisory lock is held by another session
+error	apply migration
+error	begin help center transaction
+error	begin privileged transaction
+error	begin workspace transaction
+error	check database role
+error	check migration
+error	check request login
+error	check the request login
+error	check view
+error	clone the migrated template
+error	commit
+error	confirm the trial
+error	connect
+error	connect to TEST_DATABASE_URL
+error	connect to the test template
+error	count the mail queues
+error	count the mailbox connections
+error	count the server AI provider's refusals for credit
+error	count the workspaces billing would lock
+error	count the workspaces using the server's AI provider
+error	create healthcheck request
+error	create migration ledger
+error	create request login
+error	create the test template
+error	database role
+error	derive SCRAM key
+error	drop the unfinished test template
+error	end the trial
+error	expected subcommand: serve, migrate, config, operator, create-workspace, pair, token, sandbox, import, trial, plan, billing, email, retention, lifecycle, intake-eval, healthcheck, triage, mcp, or version
+error	find an open help center
+error	find the migration ledger
+error	find workspace
+error	generate SCRAM salt
+error	healthcheck accepts no positional arguments
+error	help center row-level security is not set up in this schema; run `collie migrate` first
+error	help-center-scoped query needs a help center id
+error	import settings from the environment
+error	listen
+error	lock the test template
+error	look up the test template
+error	look up the workspace
+error	make the sign-up hash key
+error	mark privileged transaction
+error	mark the test template
+error	migrate accepts no arguments
+error	migrate the test template
+error	no trial of that version runs
+error	nothing changes
+error	open DATABASE_REQUEST_URL
+error	open database
+error	open healthcheck database
+error	parse DATABASE_REQUEST_URL
+error	password is empty
+error	password must be printable ASCII without spaces
+error	ping healthcheck database
+error	point at the new configuration
+error	prepare request login
+error	privileged transaction needs a reason
+error	product
+error	read configuration
+error	read configuration state
+error	read migration
+error	read migrations
+error	read products
+error	read saved settings
+error	read the PostgreSQL version
+error	read the app role
+error	read the migration ledger
+error	read the owner role
+error	read the reader role
+error	read the server's configuration (run `collie migrate` first?)
+error	read the trial
+error	read who set the configuration
+error	record migration
+error	record this process
+error	refresh table statistics
+error	row-level security is not set up in this schema; run `collie migrate` first
+error	save configuration
+error	scope transaction to help center
+error	scope transaction to workspace
+error	secrets can be stored only with MAILBOX_TOKEN_KEYS set (a key ring)
+error	serve HTTP
+error	server is not healthy
+error	server is not healthy: HTTP
+error	store the sign-up hash key
+error	take advisory lock
+error	the configuration changed since you read it
+error	the request login
+error	unknown setting
+error	unknown subcommand
+error	version
+error	workspace-scoped query needs a workspace id
+error	write the audit log
+key	action
+key	added
+key	agents
+key	agents_active_30d
+key	article
+key	articles
+key	attachment_bytes
+key	attachments
+key	attempts
+key	by
+key	bytes
+key	channel
+key	channel_id
+key	check
+key	checked
+key	client_closed
+key	client_ip
+key	collections
+key	contact
+key	conversation
+key	conversations
+key	count
+key	dataset
+key	days
+key	delete_on
+key	deleted
+key	deleted_last_24h
+key	delivered
+key	delivery
+key	detail
+key	dns
+key	domain
+key	draft
+key	dropped
+key	duration_ms
+key	email_channel
+key	email_id
+key	error
+key	error_type
+key	event
+key	events
+key	failed
+key	failures
+key	feature
+key	fields
+key	file
+key	files
+key	fix
+key	for
+key	freshdesk_import
+key	from
+key	from_domain
+key	gmail_message
+key	graph_version
+key	group
+key	held
+key	help_center
+key	hostname
+key	how
+key	images
+key	install_id
+key	installation
+key	job
+key	key
+key	keys
+key	kind
+key	locked_since
+key	max_per_day
+key	max_readers
+key	message
+key	messages
+key	method
+key	missing
+key	model
+key	name
+key	noticed
+key	outcome
+key	path
+key	product_id
+key	provider
+key	provider_domain
+key	realm
+key	reason
+key	released
+key	replies_30d
+key	request_id
+key	reset
+key	retry
+key	revoked_session_id
+key	rule
+key	run
+key	running
+key	sent
+key	settings
+key	slots
+key	slug
+key	status
+key	subscription_id
+key	taken
+key	task
+key	test_events
+key	to
+key	token
+key	token_session_id
+key	tool
+key	translations
+key	type
+key	variable
+key	version
+key	views
+key	waiting_for
+key	web_form
+key	webhook_id
+key	workspace
+key	workspace_id
+key	workspaces
+log	AI could not resolve the conversations its replies answered
+log	AI could not send a reply by itself
+log	AI task failed
+log	AI worker could not admit a task
+log	AI worker could not give back a task
+log	AI worker could not queue a task again
+log	AI worker could not read a task
+log	AI worker could not record a task
+log	AI worker could not resolve a feature
+log	AI worker could not send backtest emails
+log	AI worker tick failed
+log	Autofix could not reach Cursor
+log	Autofix could not stop the Cursor run of a fix cancelled while it was sent
+log	Autofix could not stop the Cursor run of a fix whose repository was disconnected
+log	Autofix worker could not check a fix
+log	Autofix worker tick failed
+log	MAILBOX_TOKEN_KEYS is not set: secrets are still read from the environment until a key ring is added (docs/self-host/operator-console.md)
+log	PROBLEM_REPORT_WORKSPACE names no workspace on this server
+log	SIGNUP_HASH_KEY is shorter than 32 characters and was not imported; cloud sign-up stays off until the key is fixed and the server restarts
+log	TRUSTED_PROXIES is empty: the web form's rate limit sees the TCP peer, so behind a reverse proxy all visitors share one limit; set it to the proxy's address or range
+log	a gmail message has more than 100 attachments and was not brought in
+log	a gmail message has no usable sender and was not brought in
+log	a gmail message is larger than 25 MiB and was not brought in
+log	a gmail message was not brought in: its sender is over the inbound rate limit
+log	a new configuration does not make a valid setting; still running the previous one
+log	a new configuration has waited more than 6 hours for an import to end
+log	a setting in the environment differs from the database and is ignored; the database wins
+log	a setting is still in the environment and equals the database; remove it from .env and compose.yaml
+log	a trial change was not confirmed in time and was reverted
+log	a variable no release reads is set; it can go
+log	agent token revoked a session
+log	ai chat: related articles
+log	ai.server.monthly_allowance holds only while the OpenAI-compatible server reports token usage; calls without usage cost nothing against it
+log	an AI model without a price in ai.server.prices answered; charged at the highest declared price
+log	api request
+log	applied a new configuration
+log	apply the configuration
+log	arrival rules: a rule failed and was skipped
+log	arrival rules: cannot read them; the conversation opens without
+log	authenticate MCP request
+log	authenticate operator
+log	authenticate operator MCP request
+log	auto-close round failed
+log	autofix: GitHub authorization state
+log	autofix: GitHub call failed
+log	autofix: GitHub code exchange failed
+log	autofix: apply a GitHub webhook
+log	autofix: assigning Copilot failed
+log	autofix: cancel the Cursor run of a cancelled fix
+log	autofix: check the person's GitHub installation
+log	autofix: close the issue of a cancelled fix
+log	autofix: end a fix
+log	autofix: end a fix whose authorization was denied
+log	autofix: end fixes left sending
+log	autofix: look for the issue of an interrupted fix
+log	autofix: note a Cursor run left going
+log	autofix: note an issue left open
+log	autofix: read a connected installation
+log	autofix: read a repository added back to the App
+log	autofix: reconcile a GitHub installation
+log	autofix: reconcile a fix
+log	autofix: reconcile fixes
+log	autofix: reconcile with GitHub
+log	autofix: revoke a GitHub user token
+log	autofix: save the GitHub installation
+log	autofix: send a fix to GitHub
+log	autofix: the @claude comment failed
+log	autofix: the GitHub App settings do not work
+log	backfill knowledge base images
+log	backtest email
+log	billing is configured but turned off: this build has no locked screen yet, so workspaces would lock with no explanation in the web app
+log	billing provider request failed
+log	build AI retrieval
+log	channel journal
+log	check mailbox account
+log	check sent replies against the knowledge base
+log	claim the operator notice
+log	clear old sign-up addresses
+log	cloud sign-up
+log	cloud sign-up client
+log	cloud sign-up is turned off: set TRUSTED_PROXIES to the address of the reverse proxy as the server sees it (for example the Docker gateway, 172.18.0.1/32); without it every sign-up shares one client address
+log	compute results
+log	count the history
+log	count the server AI provider's refusals for credit
+log	delete old help center searches
+log	delete reported an error but the workspace is gone; files stay in the trash for purge
+log	delete unused email provider domain
+log	deleted help center requests not confirmed within 7 days, with their files
+log	deleted help center searches older than the retention
+log	discard a draft file left out of the reply
+log	discard attachment after failed upload
+log	email provider refused the request
+log	email provider request failed
+log	email sender name set by the operator
+log	email sending paused after spam complaints
+log	end the handed-off session
+log	erased the reasons of AI intake decisions older than 90 days
+log	estimate the drafts after an import
+log	evicted cached email images
+log	file operator request
+log	files of a workspace that still exists were found in the trash and restored
+log	find the workspace of a callback
+log	founding closed: product archived
+log	founding slot count at start failed
+log	founding slot refresh failed
+log	funnel event not sent
+log	group knowledge gaps
+log	hand off to the workspace host
+log	help center address did not open
+log	help center analytics: a target cannot be read
+log	help center analytics: loading targets failed; the next reload tries again
+log	help center analytics: pausing a workspace whose service keeps failing
+log	help center analytics: recording send results failed; the next flush tries again
+log	help center analytics: reloading targets failed
+log	help center analytics: reloading the saved target failed; the next reload applies it
+log	help center analytics: the GA4 API secret cannot be opened
+log	help center analytics: the queue was full and dropped page views
+log	help center article views not counted: too many readers to remember
+log	help center domain not proven
+log	help center domains whose DNS no longer proves their workspace
+log	help center request email cannot be composed
+log	help center request email not sent, will retry
+log	help center request email not settled
+log	help center request email rejected for good
+log	help center request emails
+log	help chat
+log	help chat pre-warm
+log	help chat turn
+log	history email
+log	history email cannot be composed
+log	history email claim not settled
+log	history email not sent, will retry
+log	history email rejected for good
+log	history emails
+log	import job
+log	import job heartbeat
+log	import job progress
+log	import jobs
+log	import link
+log	import links
+log	import notice
+log	imported secrets kept in the environment until the key ring existed
+log	imported settings from the environment into the database
+log	intake sweep
+log	invite email not sent, will retry
+log	invite email not settled
+log	invite email rejected for good
+log	invite emails
+log	join imported groups
+log	keep a mailbox grant alive
+log	keep rotated mailbox grant
+log	knowledge base email dropped
+log	knowledge base email files left out
+log	knowledge base email: discard unrecorded bytes
+log	knowledge base export: read a page
+log	knowledge base export: write a page
+log	lifecycle.from is not an address with a name, like Chinh <chinh@colliedesk.com>; no trial email is sent
+log	lifecycle.since is not an RFC3339 time; the trial emails start from the upgrade that added them
+log	link imported Freshdesk agent
+log	listening for configuration changes failed; polling only
+log	live chat listener lost its connection
+log	load email delivery
+log	mailbox code exchange failed
+log	mailbox code exchange refused
+log	mailbox connection failed
+log	mailbox consent state
+log	mailbox delivery failed
+log	mailbox grant could not be opened to revoke it
+log	mailbox grant does not open with this server's keys
+log	mailbox grant not revoked: could not check other channels
+log	mailbox grant not revoked: could not check other workspaces
+log	mailbox grant revoke failed
+log	mailbox keep-alive
+log	make the feedback link of a reply AI sent
+log	mark mailbox connection failed
+log	mcp tool call
+log	mention email cannot be composed
+log	mention email not sent, will retry
+log	mention email not settled
+log	mention email rejected for good
+log	mention emails
+log	meta StartTrial not queued
+log	meta Subscribe not queued
+log	meta conversion cannot be read
+log	meta conversion cannot be settled
+log	meta conversion not sent; retried later
+log	meta conversions
+log	meta conversions api on
+log	meta conversions given up: older than Meta accepts
+log	new subscription not told: no operator alert is configured (set billing.alert_email, smtp.host and mail_from.domain with collie config or the operator console)
+log	no earlier configuration runs either; running with every default
+log	no operator alert is configured for the email pause (set billing.alert_email, smtp.host and mail_from.domain with collie config or the operator console)
+log	operator change
+log	operator cloud sign-in refused
+log	operator reauthentication
+log	operator sign-in
+log	outbox
+log	paid subscription has no workspace and no operator alert is configured (set billing.alert_email, smtp.host and mail_from.domain with collie config or the operator console)
+log	polar customer email already in use; retrying with a workspace-tagged address
+log	polar refused the billing customer
+log	polar subscription event ignored
+log	polar subscription has an unknown status; stored as not paid
+log	prune old agent requests
+log	prune old intake reasons
+log	pruned old agent requests
+log	purge knowledge base trash
+log	purge saved reply trash
+log	purged knowledge base articles and collections deleted more than 30 days ago, and unused images
+log	purged saved replies deleted more than 30 days ago
+log	queue email provider domain that was not stored
+log	quiet mailbox
+log	quiet mailbox email cannot be composed
+log	quiet mailbox email not sent, will retry
+log	quiet mailbox email not settled
+log	quiet mailbox email rejected for good
+log	quiet mailboxes
+log	rating request round failed
+log	re-check help center domains
+log	read a gmail inbox
+log	read a mailbox grant to keep it alive
+log	read gmail inboxes
+log	read the configuration
+log	read the email channel of a mailbox consent
+log	read the size and made the thumbnail of older knowledge base images
+log	readiness check failed
+log	record an operator request's outcome
+log	record results error
+log	record the request opened from an article
+log	record this process
+log	refresh team report
+log	removed the files of reply drafts that were sent, stopped or ended more than 90 days ago
+log	reply delivery failed
+log	request failed
+log	resend event ignored
+log	response alert cannot be composed
+log	response alert not sent, will retry
+log	response alert not settled
+log	response alert rejected for good
+log	response alerts
+log	response clocks
+log	retention
+log	retention deletion cap reached; workspace kept
+log	retention notice reached no admin; the workspace will not be deleted
+log	retention notice rejected for good
+log	retention notice sent
+log	retention settings are invalid; workspace deletion stays off
+log	retention would delete this workspace; deletion is switched off (RETENTION_DELETE)
+log	return the operator notice
+log	revert an expired trial change
+log	review email cannot be composed
+log	review email not sent, will retry
+log	review email not settled
+log	review email rejected for good
+log	review emails
+log	revoke the sandbox sessions of a deactivated person
+log	rules after a wait: a conversation was skipped this round
+log	rules after a wait: a rule failed and was skipped
+log	rules after a wait: round failed
+log	sample conversations not added
+log	sandbox file not removed
+log	sandbox files left in the trash
+log	sandbox fill claim not released
+log	sandbox not seeded
+log	save mailbox connection
+log	save the configuration
+log	seal mailbox grant
+log	seal mailbox grant with the current key
+log	secrets are sealed with a key MAILBOX_TOKEN_KEYS no longer has: they read as unset; set them again
+log	send migration request
+log	send operator alert
+log	serve a channel file
+log	server settings missing
+log	set a product on sale
+log	settings in the environment were not imported: they do not make a valid setting; set them with `collie config set` or the operator console
+log	setup step events
+log	start on browser timezone
+log	start the AI backtest after an import
+log	status notice round failed
+log	store a renewed mailbox grant
+log	store message attachment
+log	subscription_activated without sign-up attribution
+log	sweep help center requests
+log	sweep reply draft files
+log	sweep the email image cache
+log	team report export: write the file
+log	tell the operator of missed subscriptions
+log	tell the operator of the subscription
+log	the backtest after an import did not start
+log	the configuration does not make a valid setting; running the last one that did
+log	the email channel does not accept new mail; a gmail message was not brought in
+log	the mailbox provider refused this server's credentials
+log	the operator console stays at APP_ORIGIN/operator/
+log	the previous configuration's workers did not stop within 30 seconds; starting the new ones
+log	time export: write the file
+log	trash entry of an existing workspace could not be restored; kept
+log	trial email
+log	trial email claim not settled
+log	trial email condition
+log	trial email draft
+log	trial email not sent, will retry
+log	trial email rejected for good
+log	trial emails
+log	trial emails: reading replies
+log	trial reminder
+log	trial reminder cannot be composed
+log	trial reminder claim not settled
+log	trial reminder not sent, will retry
+log	trial reminder rejected for good
+log	trial reminders
+log	usage report is off
+log	usage report is on: once a day this install sends counts and its public host name, and the web app reports which screens and buttons agents use (no names, emails or ticket content), to PostHog; set DISABLE_TELEMETRY=true to turn it off
+log	usage report not sent
+log	usage report sent
+log	verified email domain released
+log	web form: take back a request avoided
+log	weekly results email
+log	workspace deleted after 12 months locked
+log	workspace retention
+log	workspace retention is not running
+log	workspace snapshots sent
+log	write help center article views
+log	write help center article views at shutdown
+log	zalo access token refreshed but not stored
+log	zalo group members
+log	zalo name lookup
+log	zalo name lookup: keep the names
+log	zalo token refresh failed
+printf	attachment 
+printf	cloud sign-up is turned off: set SIGNUP_HASH_KEY to at least 
+printf	freshdesk import: results baseline not marked for workspace 
+printf	freshdesk import: rewrite links of 
+printf	freshdesk import: trial extension failed for workspace 
+printf	help center image 
+printf	help center: 
+printf	help center: article 
+printf	help center: keep a search of workspace 
+printf	help center: record a contact click from a search of workspace 
+printf	help center: record an article opened from a search of workspace 
+printf	help center: render 
+printf	help center: render an article of workspace 
+printf	help center: take back a request avoided of workspace 
+printf	help chat: render an article in the frame: 
+printf	help chat: render the chat page: 
+printf	helpscout import: results baseline not marked for workspace 
+printf	helpscout import: trial extension failed for workspace 
+printf	knowledge base article 
+printf	knowledge base image 
+printf	knowledge base image: discard unrecorded bytes: 
+printf	knowledge base image: store thumbnail: 
+printf	knowledge base image: thumbnail: 
+printf	knowledge base poster: discard bytes: 
+printf	knowledge base thumbnail 
+printf	knowledge base upload 
+printf	mail image: cache: 
+printf	mail image: note use: 
+printf	mail image: stream: 
+printf	stored file 
+sentence	%s is sealed with key %q, which the ring no longer has: set it again
+sentence	%s must be true or false, got %q
+sentence	%w; wait for it to finish, then run again
+sentence	DATABASE_REQUEST_URL must name its own user, not the DATABASE_URL owner %q
+sentence	DATABASE_REQUEST_URL password
+sentence	DATABASE_URL is required
+sentence	Freshdesk API key is empty
+sentence	Freshdesk base URL must use https
+sentence	Freshdesk refused this API key: it must belong to an admin, on a plan that includes the API
+sentence	OPERATOR_ORIGIN must be a scheme and a host, such as https://ops.example.com
+sentence	OPERATOR_ORIGIN must be another host than APP_ORIGIN; leave it empty to serve the console at APP_ORIGIN/operator/
+sentence	OPERATOR_ORIGIN must use https (http only for localhost or an IP address)
+sentence	PostgreSQL %d or newer is required; this database is PostgreSQL %s. sh upgrade-postgres.sh moves a bundled database on PostgreSQL 16, 17 or 18 to 19; upgrade any other server the way its provider says. See https://github.com/colliedesk/colliedesk/blob/main/docs/self-host/upgrade.md#postgresql-versions
+sentence	TEST_DATABASE_URL must be a postgres:// URL
+sentence	a channel file link may redirect to https only
+sentence	a host name has at most 253 characters
+sentence	a product needs its Polar id
+sentence	a recent-tickets or sync run needs a since date and is never a dry run
+sentence	a slug cannot start with xn--
+sentence	a trial change runs: confirm or revert it first (collie config trial confirm|revert)
+sentence	advisory lock is held by another session
+sentence	an IP address cannot be a custom domain; enter a host name such as help.example.com
+sentence	an import or undo is already running in this workspace
+sentence	apply migration %s
+sentence	attachment storage is required
+sentence	attachments directory is required
+sentence	begin discard
+sentence	begin help center transaction
+sentence	begin privileged transaction (%s)
+sentence	begin workspace transaction
+sentence	bump knowledge base version
+sentence	channel adapter without a type
+sentence	channel type %s registered twice
+sentence	channel type %s replies via %s, which is not registered or sends nothing
+sentence	channel type %s sends nothing and names no type that sends its replies
+sentence	channel type %s: WhenOff must be %q or %q
+sentence	channel type %s: intake scope %q must be one of its scopes and collect its messages (a Gather in Defaults)
+sentence	channel type %s: scope %q must be 1 to 40 lower-case letters and underscores (conversations and AI levels store it)
+sentence	channel type %s: shared scope %q must be one of its scopes
+sentence	check attachment key
+sentence	check conversation field use
+sentence	check database role %s
+sentence	check group use
+sentence	check migration %s
+sentence	check request login %s
+sentence	check stored file
+sentence	check the request login
+sentence	clean import ledger
+sentence	clone the migrated template %s
+sentence	confirm the trial
+sentence	connect to TEST_DATABASE_URL
+sentence	connect to the test template %s
+sentence	count kept knowledge base files
+sentence	count kept knowledge base images
+sentence	count the mail queues
+sentence	count the mailbox connections
+sentence	count the server AI provider's refusals for credit
+sentence	count the workspaces billing would lock
+sentence	count the workspaces using the server's AI provider
+sentence	create attachments directory
+sentence	create healthcheck request
+sentence	create migration ledger
+sentence	create request login %s (the DATABASE_URL role needs CREATEROLE)
+sentence	create the test template %s
+sentence	database role %s cannot SET ROLE %s; run `GRANT %s TO %s WITH INHERIT FALSE, SET TRUE` as a superuser
+sentence	database role %s cannot SET ROLE %s; run `GRANT %s TO %s` as a superuser
+sentence	database role %s is missing; run `collie migrate` first
+sentence	database role %s must not be SUPERUSER or BYPASSRLS; help center isolation would be skipped
+sentence	database role %s must not be SUPERUSER or BYPASSRLS; row-level security would be skipped
+sentence	database role %s must not inherit %s; run `GRANT %s TO %s WITH INHERIT FALSE, SET TRUE`
+sentence	derive SCRAM key
+sentence	drop the unfinished test template %s
+sentence	end the trial
+sentence	enter a host name such as help.example.com
+sentence	enter the host name only, such as help.example.com, without https:// or a path
+sentence	expected subcommand: serve, migrate, config, operator, create-workspace, pair, token, sandbox, import, trial, plan, billing, email, retention, lifecycle, intake-eval, healthcheck, triage, mcp, or version
+sentence	find an open help center
+sentence	find collections taken off the primary help center
+sentence	find conversations to keep
+sentence	find imported fields
+sentence	find imported groups
+sentence	find imported help centers
+sentence	find knowledge base articles to keep
+sentence	find knowledge base translations to keep
+sentence	find saved replies to keep
+sentence	find suggestions to keep
+sentence	find the migration ledger
+sentence	find workspace %q
+sentence	forbidden by Freshdesk
+sentence	forget the drafts of the import
+sentence	forget the history of the undone import
+sentence	forget the results baseline
+sentence	generate SCRAM salt
+sentence	github app settings missing: %s
+sentence	give back the primary language
+sentence	healthcheck accepts no positional arguments
+sentence	help center row-level security is not set up in this schema; run `collie migrate` first
+sentence	help-center-scoped query needs a help center id
+sentence	id and %s are the same argument and differ here. Give only %s
+sentence	import settings from the environment
+sentence	invalid Freshdesk base URL
+sentence	invalid credential
+sentence	key %d must be written id:base64 with an id of letters, digits, - or _
+sentence	key %q must be %d random bytes in standard base64 (openssl rand -base64 32)
+sentence	key id %q is listed twice
+sentence	let %s switch to %s (as a superuser run: %s)
+sentence	list companies
+sentence	list imports
+sentence	list stored draft files
+sentence	list stored files
+sentence	list tickets
+sentence	load subscriptions
+sentence	load trial end
+sentence	lock attachment object
+sentence	lock conversation fields
+sentence	lock imported groups
+sentence	lock the test template
+sentence	look up the test template
+sentence	look up the workspace
+sentence	make the sign-up hash key
+sentence	mark privileged transaction (%s)
+sentence	mark the test template %s
+sentence	migrate accepts no arguments
+sentence	migrate the test template %s
+sentence	migrations not applied (run collie migrate): %s
+sentence	more than %d redirects
+sentence	names below %s already belong to this server; choose a host name of your own domain
+sentence	no Freshdesk or Help Scout import found in this workspace
+sentence	no trial of that version runs
+sentence	nothing changes
+sentence	open DATABASE_REQUEST_URL
+sentence	open database
+sentence	open healthcheck database
+sentence	parse DATABASE_REQUEST_URL
+sentence	password is empty
+sentence	password must be printable ASCII without spaces
+sentence	ping healthcheck database
+sentence	point at the new configuration
+sentence	prepare request login %s
+sentence	privileged transaction needs a reason
+sentence	product %s is already listed; products are never changed, only taken off sale
+sentence	product %s is not listed
+sentence	put collection %s back on the primary help center
+sentence	read attachments directory
+sentence	read configuration
+sentence	read configuration state
+sentence	read migration %s
+sentence	read migrations
+sentence	read products
+sentence	read saved settings
+sentence	read the PostgreSQL version
+sentence	read the app role
+sentence	read the help center languages
+sentence	read the help center's address
+sentence	read the knowledge base export
+sentence	read the migration ledger
+sentence	read the owner role
+sentence	read the primary help center
+sentence	read the primary language the import set
+sentence	read the reader role
+sentence	read the server's configuration (run `collie migrate` first?)
+sentence	read the team report export
+sentence	read the time export
+sentence	read the trial
+sentence	read who set the configuration
+sentence	record migration %s
+sentence	record this process
+sentence	redirect to %s is not allowed
+sentence	refresh table statistics
+sentence	refusing redirect to %s
+sentence	refusing to connect to a port other than 80 or 443
+sentence	refusing to connect to a private, loopback or link-local address
+sentence	remove imported field
+sentence	remove imported group
+sentence	remove imported group members
+sentence	remove waiting group members
+sentence	row-level security is not set up in this schema; run `collie migrate` first
+sentence	save configuration
+sentence	scope transaction to help center
+sentence	scope transaction to workspace
+sentence	secrets can be stored only with MAILBOX_TOKEN_KEYS set (a key ring)
+sentence	server is not healthy
+sentence	server is not healthy: HTTP %d
+sentence	shutdown HTTP server
+sentence	stop the suggestions
+sentence	store the sign-up hash key
+sentence	take advisory lock
+sentence	take import lock
+sentence	the arguments must be a JSON object
+sentence	the configuration changed since you read it
+sentence	the old help center address must be a host name, for example support.acme.com
+sentence	the request login %s must not be a superuser, BYPASSRLS or a member of the owner %s
+sentence	the request login %s must not inherit %s
+sentence	the workspace holds several imports (%s); choose one with --source
+sentence	this is not a valid host name; it must end in a domain such as .com
+sentence	this is not a valid host name; use letters, digits and hyphens, such as help.example.com
+sentence	this is the address of the app; choose another host name for the help center
+sentence	this name is reserved
+sentence	too many redirects
+sentence	tool %s: input schema
+sentence	tool %s: no handler or a bad output schema
+sentence	tool %s: resolve input schema
+sentence	trash the suggestions of the import
+sentence	undo committed, but a stored file could not be removed
+sentence	undo help center %s
+sentence	undo help center languages
+sentence	undo knowledge base articles
+sentence	undo knowledge base collection names
+sentence	undo knowledge base collections
+sentence	undo knowledge base files
+sentence	undo knowledge base images
+sentence	undo knowledge base translations
+sentence	unknown setting
+sentence	unknown subcommand %q
+sentence	use 1 to 63 lowercase letters, digits or hyphens, starting and ending with a letter or digit
+sentence	version %d does not exist
+sentence	version %d is what runs already
+sentence	view %s is missing; run `collie migrate` first
+sentence	view %s is owned by %s and must be owned by %s; run `ALTER VIEW %s OWNER TO %s`
+sentence	workspace-scoped query needs a workspace id
+sentence	write the audit log
+sentence	write the knowledge base export
+sentence	write the time export
+value	error_type	conflict
+value	error_type	forbidden
+value	error_type	internal
+value	error_type	invalid_arguments
+value	error_type	no_bearer
+value	error_type	not_found
+value	error_type	panic
+value	error_type	permission_missing
+value	error_type	person_only
+value	error_type	plan_refused
+value	error_type	rate_limited
+value	error_type	refused
+value	error_type	rejected
+value	error_type	token_invalid
+value	error_type	too_large
+value	error_type	unavailable
+value	error_type	workspace_locked

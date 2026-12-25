@@ -22,6 +22,7 @@ import { lazyPart, Part, PartUnavailable } from '../../ui/lazy-part';
 import { matchingTeammates, mentionAt, mentionedIn, optionIdOf } from './mention-match';
 import type { Teammate } from './mention-match';
 import { mentionMessages } from './mention-messages';
+import { needsFields } from './fields/needs-fields';
 
 interface ReplyComposerProps {
   disabled?: boolean;
@@ -380,12 +381,14 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
   const resolveHint = afterResolve === 'next' ? messages.opensNext : afterResolve === 'last' ? messages.lastInList : undefined;
   // Whether the last reply asked to resolve too, so Send anyway after a conflict keeps that choice.
   const resolveAfter = useRef(false);
+  // A send held back by a needed field goes on from here, with what is in the box then.
+  const resubmit = useRef<(resolve?: boolean, checked?: boolean) => void>(undefined);
   const blocked = kind === 'outgoing' && noReplies;
   const cannotSend = sending || !(body.trim() || runs) || Boolean(fileProblem) || ccHolds || blocked;
-  const submit = (resolve = false) => {
+  const submit = (resolve = false, checked = false) => {
     if (!(body.trim() || runs) || inFlight.current || fileProblem || ccHolds || blocked) return;
-    // A macro that cannot run here stops the send; no text but a macro: Apply actions sends nothing and runs them.
-    if (runs && onSend.current.stop?.()) return;
+    // A macro that cannot run here, or a needed field still empty, stops the send; no text but a macro: Apply actions sends nothing and runs them.
+    if (!checked && (runs || resolve) && onSend.current.stop?.(resolve && canResolve, resubmit)) return;
     if (!body.trim()) { void onSend.current.run?.(); return; }
     const resolving = resolve && canResolve;
     resolveAfter.current = resolving;
@@ -394,7 +397,7 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
     // goes once the conversation is resolved, so focus that went with it comes back to the box.
     const resolveNow = () => (resolving ? onResolve!().then(() => {
       if (!document.activeElement || document.activeElement === document.body) field.current?.focus();
-    }, () => setProblem(messages.resolvedAfterReplyFailed)) : undefined);
+    }, (error: unknown) => (needsFields(error) ? undefined : setProblem(messages.resolvedAfterReplyFailed))) : undefined);
     // A variable no saved reply filled in would reach the customer as written.
     const unfilled = kind === 'outgoing' ? [...new Set(body.match(/\{\{[^{}]*\}\}/g) ?? [])] : [];
     if (unfilled.length > 0 && !window.confirm(messages.unfilledVariables(unfilled))) return;
@@ -446,6 +449,7 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
       else setProblem(replyRefusalText(error));
     }).finally(() => { inFlight.current = false; setSending(false); });
   };
+  resubmit.current = submit;
   // R starts a reply and N a private note from anywhere on the page, as the keycaps on the tabs say.
   useEffect(() => {
     if (disabled) return;

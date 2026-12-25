@@ -21,6 +21,7 @@ func TestExcludedNamesTheFirstRuleADraftFails(t *testing.T) {
 	}{
 		{ExcludedNoReplyNeeded, func(f *Facts) { f.ReplyNeeded = false; f.Email = false }},
 		{ExcludedNotEmail, func(f *Facts) { f.Email = false; f.MissingInfo = true }},
+		{ExcludedLookedUp, func(f *Facts) { f.LookedUp = true; f.MissingInfo = true }},
 		{ExcludedMissingInfo, func(f *Facts) { f.MissingInfo = true; f.Warnings = 1 }},
 		{ExcludedWarnings, func(f *Facts) { f.Warnings = 2; f.Articles = 0 }},
 		{ExcludedNoArticle, func(f *Facts) { f.Articles = 0; f.Public = false }},

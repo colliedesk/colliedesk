@@ -18,6 +18,7 @@ var (
 		`"assignee":{"type":"array","maxItems":50,"items":{"type":"string","description":"me, unassigned, anyone or a team member id"}},` +
 		`"tag":{"type":"array","maxItems":50,"items":{"type":"string",` + uuid + `}},"tag_match":{"type":"string","enum":["any","all"]},` +
 		`"contact":{"type":"string",` + uuid + `},"organization":{"type":"string","minLength":1,"maxLength":200},` +
+		`"group":{"type":"array","maxItems":50,"items":{"type":"string","description":"mine, none or a group id (colliedesk_groups_list)"}},` +
 		`"awaiting":{"type":"string","enum":["team","customer"]},"has_pending_draft":{"type":"boolean"},"delivery_failed":{"type":"boolean"},"ai_to_check":{"type":"boolean"},` +
 		`"source":{"type":"string","enum":["imported","native"]},` +
 		`"channel":{"type":"array","maxItems":` + strconv.Itoa(conversationChannelCount) + `,"items":{"type":"string","enum":` + conversationChannelEnum + `}},` +
@@ -26,7 +27,8 @@ var (
 		`"sort":{"type":"string","enum":["updated_desc","updated_asc","created_desc","created_asc","priority","waiting_longest","due"]},` +
 		`"search":{"type":"string","minLength":1,"maxLength":200},` +
 		`"sla":{"type":"array","maxItems":2,"items":{"type":"string","enum":["overdue","due_soon"]}},` +
-		`"satisfaction":{"type":"array"},"rated_after":{"type":"string"},"rated_before":{"type":"string"}}}`
+		`"satisfaction":{"type":"array"},"rated_after":{"type":"string"},"rated_before":{"type":"string"},` +
+		`"field":{"type":"array","maxItems":20,"items":{"type":"string","maxLength":300},"description":"Conversation field conditions by id, as GET /conversations takes field: <field id>.<option id>, .none, .any, .is.<text>, .min.<value> or .max.<value>."}}}`
 
 	// kbViewFiltersSchema is the KBArticleFilters object of the REST contract: the query of GET
 	// /api/v1/kb/articles with tag and author as lists.

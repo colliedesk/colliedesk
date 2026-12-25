@@ -94,7 +94,7 @@ export function BacktestRowView({ row, loading, gone, failed, locked, onRetry, t
         <div className="bt-draft">
           {cleared ? <p className="bt-gone">{m.textGone}</p>
             : row.state === 'failed' ? <p className="error-copy">{m.draftFailed(row.error_code ?? 'failed')}</p>
-              : row.draft_text === null ? <p className="bt-gone">{m.notWritten}</p> : <p className="bt-text">{row.draft_text}</p>}
+              : row.draft_text === null ? <p className="bt-gone">{row.state === 'no_procedure' ? m.procedures.noneDraft : m.notWritten}</p> : <p className="bt-text">{row.draft_text}</p>}
           {!cleared && row.missing_info && <p className="bt-draft-signal"><strong>{m.askedFor}</strong> {row.missing_info}</p>}
           {!cleared && row.warnings.length > 0 && <p className="bt-draft-signal"><strong>{m.warnings}</strong> {row.warnings.map((warning) => warning.value).join(', ')}</p>}
         </div>
@@ -105,7 +105,7 @@ export function BacktestRowView({ row, loading, gone, failed, locked, onRetry, t
       </section>
       <aside className="bt-aside" aria-label={m.aside.score}>
         <section><h3>{m.aside.score}</h3>{row.score ? <ScoreMark score={row.score} large />
-          : <p>{row.state === 'failed' ? m.notScored(row.error_code ?? 'failed') : m.notReplayedStopped}</p>}</section>
+          : <p>{row.state === 'failed' ? m.notScored(row.error_code ?? 'failed') : row.state === 'no_procedure' ? m.procedures.none : m.notReplayedStopped}</p>}</section>
         {row.cause && <section><h3>{m.aside.why}</h3><p>{m.cause[row.cause]}</p></section>}
         {row.reason && <section><div className="heading-with-tip"><h3>{m.aside.reason}</h3><HelpTip label={m.aside.reason} text={m.reasonTip} /></div>
           <p className="bt-reason">{row.reason}</p></section>}

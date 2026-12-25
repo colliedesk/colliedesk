@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/colliedesk/colliedesk/server/internal/aiprovider"
+	"github.com/colliedesk/colliedesk/server/internal/evalprice"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -33,7 +35,31 @@ type evalRun struct {
 	CacheRead  int64      `json:"cache_read_tokens"`
 	CacheWrite int64      `json:"cache_write_tokens"`
 	Output     int64      `json:"output_tokens"`
-	Error      string     `json:"error,omitempty"`
+	// Cost is the list price of the run's calls, priced one by one; null when a call has none.
+	Cost *float64 `json:"cost_usd"`
+	// Unreported says a call reported no usage, so the token counts above are not the whole run's.
+	Unreported bool   `json:"usage_unreported,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+// usage records what the run's calls used and cost.
+func (r *evalRun) usage(used aiprovider.UsageReport) {
+	r.Input, r.CacheRead, r.CacheWrite, r.Output = used.Usage.InputTokens, used.Usage.CacheReadTokens, used.Usage.CacheWriteTokens, used.Usage.OutputTokens
+	r.Unreported, r.Cost = !used.Usage.Reported, used.CostUSD
+}
+
+// evalParams is one call of a task's conversation: the tools and the system prompt are a cached
+// prefix, and the last message is cached too (automatic caching), so the next turn reads the
+// earlier ones back.
+func evalParams(model, system string, tools []anthropic.ToolUnionParam, messages []anthropic.MessageParam) anthropic.MessageNewParams {
+	return anthropic.MessageNewParams{
+		Model:        anthropic.Model(model),
+		MaxTokens:    8000,
+		System:       []anthropic.TextBlockParam{{Text: system, CacheControl: anthropic.NewCacheControlEphemeralParam()}},
+		CacheControl: anthropic.NewCacheControlEphemeralParam(),
+		Tools:        tools,
+		Messages:     messages,
+	}
 }
 
 // claudeTools turns the tools/list a client loads into Claude tools. With deferred, every tool is
@@ -72,29 +98,25 @@ func claudeTools(t *testing.T, tools []*mcp.Tool, deferred bool) []anthropic.Too
 
 // runModel gives the model the task's prompt, the server's instructions as the system prompt and its
 // tools, and runs every tool call it makes through MCP until it answers or runs out of turns.
-func runModel(client anthropic.Client, model string, session *mcp.ClientSession, system string, tools []anthropic.ToolUnionParam, task evalTask) (evalRun, []evalCall) {
-	run := evalRun{Task: task.ID, Model: model}
-	var calls []evalCall
+func runModel(client anthropic.Client, model string, session *mcp.ClientSession, system string, tools []anthropic.ToolUnionParam, task evalTask) (run evalRun, calls []evalCall) {
+	run = evalRun{Task: task.ID, Model: model}
+	var used aiprovider.UsageReport
+	defer func() { run.usage(used) }()
 	messages := []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(task.Prompt))}
 	for run.Turns < evalTurns {
 		run.Turns++
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		resp, err := client.Messages.New(ctx, anthropic.MessageNewParams{
-			Model:     anthropic.Model(model),
-			MaxTokens: 8000,
-			System:    []anthropic.TextBlockParam{{Text: system, CacheControl: anthropic.NewCacheControlEphemeralParam()}},
-			Tools:     tools,
-			Messages:  messages,
-		})
+		resp, err := client.Messages.New(ctx, evalParams(model, system, tools, messages))
 		cancel()
 		if err != nil {
+			used.Add(aiprovider.Usage{}, 0, false)
 			run.Error = err.Error()
 			return run, calls
 		}
-		run.Input += resp.Usage.InputTokens
-		run.CacheRead += resp.Usage.CacheReadInputTokens
-		run.CacheWrite += resp.Usage.CacheCreationInputTokens
-		run.Output += resp.Usage.OutputTokens
+		u := aiprovider.Usage{Reported: true, InputTokens: resp.Usage.InputTokens, OutputTokens: resp.Usage.OutputTokens,
+			CacheReadTokens: resp.Usage.CacheReadInputTokens, CacheWriteTokens: resp.Usage.CacheCreationInputTokens}
+		cost, known := evalprice.Cost(model, u)
+		used.Add(u, cost, known)
 		messages = append(messages, resp.ToParam())
 		var results []anthropic.ContentBlockParamUnion
 		var answer []string
@@ -126,15 +148,4 @@ func runModel(client anthropic.Client, model string, session *mcp.ClientSession,
 	}
 	run.Error = fmt.Sprintf("no answer after %d turns", evalTurns)
 	return run, calls
-}
-
-// evalPrice is the list price in dollars per million tokens: input, cache read, cache write, output.
-var evalPrice = map[string][4]float64{
-	"claude-sonnet-5-5": {2, 0.2, 2.5, 10},
-	"claude-haiku-5-5":  {0.1, 0.01, 0.125, 0.5},
-}
-
-func (r evalRun) cost() float64 {
-	p := evalPrice[r.Model]
-	return (float64(r.Input)*p[0] + float64(r.CacheRead)*p[1] + float64(r.CacheWrite)*p[2] + float64(r.Output)*p[3]) / 1e6
 }

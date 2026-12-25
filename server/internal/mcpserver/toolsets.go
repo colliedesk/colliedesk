@@ -36,8 +36,9 @@ var toolsets = []Toolset{
 		"colliedesk_mentions_list", "colliedesk_mentions_mark_read", "colliedesk_reply_send", "colliedesk_reply_retry", "colliedesk_reply_draft",
 		"colliedesk_reply_draft_restore", "colliedesk_conversation_create", "colliedesk_conversation_start",
 		"colliedesk_messages_move", "colliedesk_message_moves_list", "colliedesk_message_move_undo",
-		"colliedesk_contacts_find", "colliedesk_contact_get", "colliedesk_contact_create", "colliedesk_contact_update", "colliedesk_contact_merge", "colliedesk_tags_list", "colliedesk_tag_rename", "colliedesk_tag_delete", "colliedesk_agents_list",
+		"colliedesk_contacts_find", "colliedesk_contact_get", "colliedesk_contact_create", "colliedesk_contact_update", "colliedesk_contact_merge", "colliedesk_tags_list", "colliedesk_tag_rename", "colliedesk_tag_delete", "colliedesk_agents_list", "colliedesk_groups_list",
 		"colliedesk_saved_replies_list", "colliedesk_saved_reply_get", "colliedesk_saved_reply_create", "colliedesk_saved_reply_apply", "colliedesk_saved_views_list",
+		"colliedesk_conversation_fields_list",
 		"colliedesk_kb_collections_list", "colliedesk_kb_articles_search", "colliedesk_kb_article_get", "colliedesk_kb_article_ask", "colliedesk_docs_search", "colliedesk_problem_report",
 		"colliedesk_setup_progress_get", "colliedesk_setup_step_dismiss", "colliedesk_onboarding_answers_set", "colliedesk_setup_guide_set",
 		"colliedesk_email_channel_get", "colliedesk_email_channel_update", "colliedesk_email_domain_verify", "colliedesk_email_test_message_send",
@@ -75,7 +76,9 @@ var toolsets = []Toolset{
 	{Name: "ai", Doc: "Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage", Tools: []string{
 		"colliedesk_ai_settings_get", "colliedesk_ai_models_list", "colliedesk_ai_provider_add", "colliedesk_ai_provider_update",
 		"colliedesk_ai_provider_key_set", "colliedesk_ai_provider_check", "colliedesk_ai_provider_remove", "colliedesk_ai_slot_set",
-		"colliedesk_ai_usage_get", "colliedesk_ai_automatic_limits_set", "colliedesk_ai_backtest_start", "colliedesk_ai_backtest_get",
+		"colliedesk_ai_usage_get", "colliedesk_ai_automatic_limits_set",
+		"colliedesk_ai_lookup_servers_get", "colliedesk_ai_lookup_server_add", "colliedesk_ai_lookup_server_update",
+		"colliedesk_ai_lookup_server_credential_set", "colliedesk_ai_lookup_server_check", "colliedesk_ai_lookup_server_remove", "colliedesk_ai_backtest_start", "colliedesk_ai_backtest_get",
 		"colliedesk_ai_backtest_rows_list", "colliedesk_ai_backtest_cancel", "colliedesk_ai_backtest_delete", "colliedesk_ai_chat_usage_get",
 		"colliedesk_ai_chat_sessions_list", "colliedesk_ai_chat_session_get", "colliedesk_ai_chat_session_delete", "colliedesk_ai_chat_preview",
 		"colliedesk_channel_ai_get", "colliedesk_channel_ai_set", "colliedesk_ai_source_consent_set",
@@ -83,7 +86,8 @@ var toolsets = []Toolset{
 		"colliedesk_ai_auto_answer_readiness_get", "colliedesk_ai_auto_answer_replay_get", "colliedesk_ai_draft_auto_send_stop",
 		"colliedesk_ai_auto_answer_check_set", "colliedesk_ai_auto_answer_feedback_list", "colliedesk_ai_draft_create", "colliedesk_ai_draft_get",
 		"colliedesk_ai_drafts_list", "colliedesk_ai_draft_discard", "colliedesk_ai_triage_get", "colliedesk_ai_triage_create",
-		"colliedesk_ai_triage_decide",
+		"colliedesk_ai_triage_decide", "colliedesk_ai_procedures_list", "colliedesk_ai_procedure_get", "colliedesk_ai_procedure_save",
+		"colliedesk_ai_procedure_trash", "colliedesk_ai_procedure_version_restore", "colliedesk_ai_procedures_suggest",
 	}},
 	{Name: "channels", Doc: "channels and routing: chat and messaging channels and their intake queue, the web form, the help chat, rules, and disconnecting a mailbox", Tools: []string{
 		"colliedesk_channels_list", "colliedesk_channels_get", "colliedesk_channels_events", "colliedesk_channels_save",
@@ -95,9 +99,9 @@ var toolsets = []Toolset{
 		"colliedesk_help_chat_live_set", "colliedesk_rules_list", "colliedesk_rule_save", "colliedesk_rule_trash",
 		"colliedesk_email_channel_disconnect", "colliedesk_email_secret_rotate", "colliedesk_gmail_disconnect", "colliedesk_microsoft_disconnect",
 	}},
-	{Name: "library", Doc: "keeping saved replies and saved views: write, change, delete, restore and their history", Tools: []string{
+	{Name: "library", Doc: "keeping saved replies, saved views and conversation fields: write, change, delete, restore and their history", Tools: []string{
 		"colliedesk_saved_reply_update", "colliedesk_saved_reply_trash", "colliedesk_saved_reply_history", "colliedesk_saved_reply_version_restore", "colliedesk_saved_view_create", "colliedesk_saved_view_update",
-		"colliedesk_saved_view_trash",
+		"colliedesk_saved_view_trash", "colliedesk_conversation_field_save",
 	}},
 	{Name: "imports", Doc: "moving data in from another helpdesk: preview, run, report and undo an import", Tools: []string{
 		"colliedesk_imports_list", "colliedesk_import_get", "colliedesk_import_preview", "colliedesk_import_start", "colliedesk_import_cancel",
@@ -112,9 +116,9 @@ var toolsets = []Toolset{
 		"colliedesk_cursor_key_set", "colliedesk_cursor_key_remove",
 	}},
 	{Name: "team", Doc: "the team: invites, roles and members, sign-in sessions and tokens", Tools: []string{
-		"colliedesk_invites_list", "colliedesk_invite_revoke", "colliedesk_sessions_list", "colliedesk_session_revoke", "colliedesk_token_revoke",
+		"colliedesk_invites_list", "colliedesk_invite_resend", "colliedesk_invite_revoke", "colliedesk_sessions_list", "colliedesk_session_revoke", "colliedesk_token_revoke",
 		"colliedesk_roles_list", "colliedesk_role_save", "colliedesk_role_delete", "colliedesk_role_reset",
-		"colliedesk_role_restore", "colliedesk_team_member_update",
+		"colliedesk_role_restore", "colliedesk_team_member_update", "colliedesk_group_save",
 	}},
 	{Name: "workspace", Doc: "the workspace and your account: settings, name and address, reply targets, numbering, results, history and team reports, billing, export and your own preferences", Tools: []string{
 		"colliedesk_workspace_settings_get", "colliedesk_workspace_settings_update", "colliedesk_workspace_slug_change",

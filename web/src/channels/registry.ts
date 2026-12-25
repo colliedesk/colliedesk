@@ -43,6 +43,8 @@ export interface SetupProps extends HomeProps {
   returnTo?: string;
   // step: the step the address names (?step=), opened first even when it is done; an unknown one is ignored.
   step?: string;
+  // onSetAside says whether the person went on without a part of the setup, so the page around it lets them on too.
+  onSetAside?: (aside: boolean) => void;
 }
 
 export interface ChannelPanels {

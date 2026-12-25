@@ -86,6 +86,9 @@ type Worker struct {
 	undo      func(context.Context, *pgxpool.Pool, attachments.Storage, freshdesk.UndoOptions) (freshdesk.UndoResult, error)
 }
 
+// maxReportedKeptGroups is how many kept groups an undo's JSON report names.
+const maxReportedKeptGroups = 20
+
 // NewWorker fills the defaults of options.
 func NewWorker(options WorkerOptions) *Worker {
 	if options.Workers <= 0 {
@@ -524,6 +527,10 @@ func (r *jobRun) undo(ctx context.Context) error {
 	if err != nil {
 		return r.fail(ctx, err)
 	}
+	// The Markdown names every kept group; the JSON report, which the app shows, the first ones.
+	markdown := result.Markdown()
+	result.KeptGroupsTotal = len(result.KeptGroups)
+	result.KeptGroups = result.KeptGroups[:min(len(result.KeptGroups), maxReportedKeptGroups)]
 	encoded, err := json.Marshal(result)
 	if err != nil {
 		return err
@@ -532,7 +539,7 @@ func (r *jobRun) undo(ctx context.Context) error {
 	return r.endAnd(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		return forgetPeople(ctx, tx, r.item.workspaceID, *r.job.AccountSource)
 	},
-		StateFinished, "", "", "", encoded, ptr(result.Markdown()))
+		StateFinished, "", "", "", encoded, &markdown)
 }
 
 // fail turns a run error into the job's next state: retry what may pass later, end the rest.

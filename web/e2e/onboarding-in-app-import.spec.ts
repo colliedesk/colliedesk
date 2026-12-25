@@ -42,17 +42,27 @@ test('in-app freshdesk import: an admin reads the account, imports it in the bac
     // The Freshdesk agents come along: the admin is linked by email, the former agent can be invited.
     const agents = page.getByRole('region', { name: 'Freshdesk agents' });
     await expect(agents.getByRole('listitem').filter({ hasText: 'Alice Agent' })).toContainText('Linked to');
-    await expect(agents.getByRole('listitem').filter({ hasText: 'Bob Former' }).getByRole('button', { name: 'Invite' })).toBeVisible();
+    await expect(agents.getByRole('listitem').filter({ hasText: 'Bob Former' }).getByRole('button', { name: 'Make a link for Bob Former' })).toBeVisible();
     // Nothing is written by the preview.
     const before = await (await page.request.get(`${baseURL}/api/v1/conversations`)).json() as { items: unknown[] };
     expect(before.items).toHaveLength(0);
+
+    await expect(page.getByRole('heading', { name: '2 ticket fields come across, with their values' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '2 groups come across, with their people' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Start import' }).click();
     await expect(page.getByRole('heading', { name: 'Import complete' })).toBeVisible({ timeout: 180_000 });
     const tickets = page.getByRole('row', { name: /^Tickets/ });
     await expect(tickets.getByRole('cell')).toHaveText(['300', '300', '—']);
     await expect(page.getByRole('row', { name: /^Messages/ }).getByRole('cell')).toHaveText(['960', '960', '—']);
+    await expect(page.getByRole('row', { name: /^Order number/ }).getByRole('cell')).toHaveText([`${fixture.orderNumbers}`, `${fixture.orderNumbers}`]);
+    await expect(page.getByRole('row', { name: /^Plan/ }).getByRole('cell')).toHaveText([`${fixture.plans}`, `${fixture.plans}`]);
     await expect(page.getByRole('row', { name: /^Attachments/ }).getByRole('cell')).toHaveText(['40', '40', '—']);
+    // Each Freshdesk group arrives with its tickets; Bob has not joined yet, so Billing waits for him.
+    await expect(page.getByRole('row', { name: /^Billing/ }).getByRole('cell')).toHaveText([`${fixture.billingTickets}`, `${fixture.billingTickets}`]);
+    await expect(page.getByRole('row', { name: /^Billing/ })).toContainText('1 of 2 people in it · 1 waiting to join');
+    await expect(page.getByRole('row', { name: /^Technical/ }).getByRole('cell')).toHaveText([`${fixture.technicalTickets}`, `${fixture.technicalTickets}`]);
+    await expect(page.getByRole('link', { name: 'Open groups' })).toHaveAttribute('href', '/settings/members?tab=groups');
     await expect(page.getByRole('link', { name: 'Download report' })).toHaveAttribute('href', /\/report\?format=markdown$/);
     expect(await page.content()).not.toContain(apiKey);
 
@@ -60,6 +70,14 @@ test('in-app freshdesk import: an admin reads the account, imports it in the bac
     const list = await (await page.request.get(`${baseURL}/api/v1/conversations?page_size=100`)).json() as { items: Array<{ channel: string }> };
     expect(list.items.length).toBe(100);
     expect(list.items.every((item) => item.channel === 'imported')).toBe(true);
+
+    // Bob left the team in Freshdesk: the group says so, and no one press lets him in.
+    const groupsPage = await page.context().newPage();
+    await groupsPage.goto(`${baseURL}/settings/members?tab=groups`);
+    await expect(groupsPage.getByText('Waiting to join: Bob Former (deactivated in Freshdesk)')).toBeVisible();
+    await expect(groupsPage.getByRole('button', { name: /as Agent$/ })).toHaveCount(0);
+    await expect(groupsPage.getByRole('link', { name: 'import page' })).toHaveAttribute('href', '/settings/data');
+    await groupsPage.close();
 
     // Undo asks first, then removes exactly the import.
     await page.getByRole('button', { name: 'Undo import' }).click();

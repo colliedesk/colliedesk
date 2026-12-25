@@ -2,9 +2,12 @@ package mcpserver
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 )
 
 // toolError is a failure the model should read and act on. It becomes an isError result, never a
@@ -48,6 +51,20 @@ func (c *call) refuse(err error, notFound string) error {
 		return c.refusal("conflict", "Nothing was sent: this conversation is kept in sync with Freshdesk, which is still where the team answers customers. "+
 			"Write a note instead with colliedesk_note_add, or answer in Freshdesk. Once the support email reaches Colliedesk, an admin switches with "+
 			"colliedesk_import_switch (import_id "+failure.ImportID+"), and replies work here.")
+	case failure.Status == 409 && failure.Code == "required_fields_missing":
+		return c.refusal("conflict", c.missingFieldsText(failure))
+	case failure.Status == 409 && failure.Code == "field_in_use":
+		return c.refusal("conflict", "Nothing was deleted: a conversation holds a value of this field, or a saved view filters by it. "+
+			"Archive it instead with colliedesk_conversation_field_save (action archive): it comes off conversations and its values are kept.")
+	case failure.Status == 409 && failure.Code == "group_in_use":
+		return c.refusal("conflict", "Nothing was deleted: a conversation is in this group, or a saved view or a rule names it (the trash included). "+
+			"Archive it instead with colliedesk_group_save (action archive): its conversations keep it.")
+	case (failure.Status == 400 || failure.Status == 422) && c.archivedGroup != "" &&
+		(failure.Message == domain.UnknownGroup().Error() || failure.Fields["actions.group_id"] != ""):
+		return c.refusal("rejected", fmt.Sprintf("Nothing was changed: the group %q is archived, so nothing new can go into it. "+
+			"Bring it back with colliedesk_group_save (action restore), or pick another from colliedesk_groups_list.", c.archivedGroup))
+	case failure.Status == 400 && failure.Message == domain.UnknownGroup().Error():
+		return c.refusal("rejected", "Nothing was changed: no group in use with that id in this workspace. List them with colliedesk_groups_list.")
 	case failure.Status == 409 && failure.Code == "conversation_spam":
 		return c.refusal("conflict", "A conversation in Spam keeps its status, so nothing was changed. Take it out with colliedesk_conversations_spam (spam: false), "+
 			"which puts it back in the status it had; then change it.")
@@ -61,6 +78,9 @@ func (c *call) refuse(err error, notFound string) error {
 	case failure.Status == 409 && failure.Code == "media_kept":
 		return c.refusal("conflict", "Colliedesk refused this: "+failure.Message+" colliedesk_kb_media_replace_undo (replacement_id) undoes it; "+
 			"then purge the items again, leaving them in the trash until then.")
+	case failure.Status == 409 && failure.Code == "lookup_tool_changed":
+		return c.refusal("conflict", "Colliedesk refused this: "+failure.Message+" colliedesk_ai_lookup_server_check reads the server again, "+
+			"colliedesk_ai_lookup_servers_get shows the tool with its new fingerprint.")
 	case failure.Status == 409:
 		return c.refusal("conflict", "Colliedesk refused this: "+failure.Message)
 	case failure.Status == 400 || failure.Status == 422:
@@ -76,6 +96,10 @@ func (c *call) refuse(err error, notFound string) error {
 		wait := ""
 		if failure.RetryAfter != "" {
 			wait = " Try again in " + failure.RetryAfter + " seconds."
+		}
+		// Only this email waits: the rest of the workspace goes on, and so does a link.
+		if failure.Code == "resend_too_soon" || failure.Code == "email_limit" {
+			return c.refusal("rate_limited", "Nothing was sent: "+failure.Message+wait+` delivery "link" makes a link to pass on now.`)
 		}
 		return c.refusal("rate_limited", "Colliedesk is rate limiting this workspace."+wait)
 	}

@@ -21,11 +21,34 @@ export const portalHelpCenterSchema = z.object({
   status: z.enum(['primary', 'created', 'existing', 'planned', 'over_limit', 'trashed', 'failed']),
 }) satisfies z.ZodType<Generated<'ImportPortalHelpCenter'>>;
 export type PortalHelpCenter = z.infer<typeof portalHelpCenterSchema>;
+// The custom ticket fields of the account and what each becomes (#443).
+const fieldKind = z.enum(['text', 'number', 'dropdown', 'date']);
+const ticketFieldPreviewSchema = z.object({ label: z.string(), group: z.string(), type: z.string(), becomes: fieldKind.nullable(), required_on_close: z.boolean() }) satisfies z.ZodType<Generated<'ImportTicketFieldPreview'>>;
+const ticketFieldsReportSchema = z.object({
+  fields: z.array(z.object({
+    name: z.string(), label: z.string(), group: z.string(), type: z.string(), field_id: z.string().nullable(), becomes: fieldKind, created: z.boolean(), required_on_close: z.boolean(),
+    source: z.number().int(), imported: z.number().int(), kept_changed_here: z.number().int(), note: z.string(),
+  })),
+  not_mapped: z.array(z.object({ name: z.string(), label: z.string(), type: z.string(), tickets: z.number().int(), reason: z.string() })),
+}) satisfies z.ZodType<Generated<'ImportTicketFieldsReport'>>;
+// The groups of the account and what became of each (#442).
+const ticketGroupsReportSchema = z.object({
+  groups: z.array(z.object({
+    external_id: z.string(), name: z.string(), group_id: z.string().nullable(), created: z.boolean(), tickets_source: z.number().int(), tickets_imported: z.number().int(),
+    kept_changed_here: z.number().int(), members_source: z.number().int(), members_in: z.number().int(), members_waiting: z.number().int(), members_removed_here: z.number().int(), note: z.string(),
+  })),
+  missing_at_source: z.array(z.object({ external_id: z.string(), tickets: z.number().int() })),
+}) satisfies z.ZodType<Generated<'ImportTicketGroupsReport'>>;
+export type TicketGroupsReport = z.infer<typeof ticketGroupsReportSchema>;
+export type TicketFieldPreview = z.infer<typeof ticketFieldPreviewSchema>;
+export type TicketFieldsReport = z.infer<typeof ticketFieldsReportSchema>;
 export const importPreviewSchema = z.object({
   domain: z.string(), account_id: z.number().int(), source: z.string(),
   agents: z.array(z.object({ id: z.number().int(), name: z.string(), email: z.string(), active: z.boolean() })),
   companies: z.number().int(), contacts: z.number().int().nullable(), tickets_outside_archive: z.number().int().nullable(),
   highest_listed_ticket_id: z.number().int(), archive: accessSchema, canned_responses: accessSchema, knowledge_base: accessSchema,
+  ticket_fields_access: accessSchema.optional(), ticket_fields: z.array(ticketFieldPreviewSchema).optional(),
+  groups_access: accessSchema.optional(), groups: z.array(z.object({ name: z.string(), members: z.number().int() })).optional(),
   help_centers: z.array(portalHelpCenterSchema).optional(),
   rate_limit_per_minute: z.number().int(), api_calls: z.number().int(), checked_at: z.string().datetime(),
 }) satisfies z.ZodType<Generated<'ImportPreview'>>;
@@ -89,9 +112,17 @@ export const importReportSchema = z.object({
   missing: z.array(z.string()).nullable().optional(),
   failures: z.array(z.object({ entity: z.string(), freshdesk_id: z.string(), ticket_id: z.string().optional(), error: z.string() })).nullable().optional(),
   links: linksSchema.optional(),
+  ticket_fields: ticketFieldsReportSchema.optional(),
+  ticket_groups: ticketGroupsReportSchema.optional(),
 }).passthrough();
 // An undo's report says what it removed, with counts, not the import's report.
-export const undoReportSchema = z.object({ conversations: z.number(), contacts: z.number() }).passthrough();
+export const undoReportSchema = z.object({
+  conversations: z.number(), contacts: z.number(),
+  // Procedures AI suggested after this import: the ones moved to the trash, and the ones kept because they were edited or made live.
+  suggested_procedures: z.number().optional(), kept_suggested_procedures: z.array(z.object({ name: z.string(), live: z.boolean() })).nullable().optional(),
+  // Groups the import made that stay: the first 20 names and how many there are.
+  kept_groups: z.array(z.string()).nullable().optional(), kept_groups_total: z.number().optional(),
+}).passthrough();
 // The report route answers either; the page reads it as the kind of its job.
 const anyReportSchema = z.record(z.string(), z.unknown());
 

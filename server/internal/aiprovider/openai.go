@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -78,8 +80,41 @@ func (p *openAIProvider) Check(ctx context.Context, model string) (Response, err
 
 // openAIMessage is a turn: Content is a string, or content parts when it carries images.
 type openAIMessage struct {
-	Role    string `json:"role"`
-	Content any    `json:"content"`
+	Role       string           `json:"role"`
+	Content    any              `json:"content"`
+	ToolCalls  []openAIToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string           `json:"tool_call_id,omitempty"`
+}
+
+type openAIToolCall struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+// openAIMessages is one turn: a user's turn with results is one "tool" message a result, then the
+// user's text, and an assistant's turn carries its calls.
+func openAIMessages(message Message) []openAIMessage {
+	var turns []openAIMessage
+	for _, result := range message.ToolResults {
+		turns = append(turns, openAIMessage{Role: "tool", ToolCallID: result.CallID, Content: result.Text})
+	}
+	if len(message.ToolResults) > 0 && message.Text == "" && len(message.Images) == 0 {
+		return turns
+	}
+	turn := openAIMessage{Role: string(message.Role), Content: openAIContent(message)}
+	for _, call := range message.ToolCalls {
+		sent := openAIToolCall{ID: call.ID, Type: "function"}
+		sent.Function.Name, sent.Function.Arguments = call.Name, string(call.Input)
+		turn.ToolCalls = append(turn.ToolCalls, sent)
+	}
+	if len(turn.ToolCalls) > 0 && message.Text == "" {
+		turn.Content = nil
+	}
+	return append(turns, turn)
 }
 
 type openAIPart struct {
@@ -106,8 +141,9 @@ func openAIContent(message Message) any {
 
 type openAIChoice struct {
 	Message struct {
-		Content *string `json:"content"`
-		Refusal *string `json:"refusal"`
+		Content   *string          `json:"content"`
+		Refusal   *string          `json:"refusal"`
+		ToolCalls []openAIToolCall `json:"tool_calls"`
 	} `json:"message"`
 	FinishReason string `json:"finish_reason"`
 }
@@ -127,6 +163,9 @@ type openAIReply struct {
 	} `json:"usage"`
 }
 
+// openAIMaxDescription is the longest tool description api.openai.com takes.
+const openAIMaxDescription = 1024
+
 // body builds the chat completion request.
 func (p *openAIProvider) body(ctx context.Context, request Request, stream bool) map[string]any {
 	body := map[string]any{"model": request.Model, "stream": stream}
@@ -139,9 +178,32 @@ func (p *openAIProvider) body(ctx context.Context, request Request, stream bool)
 		messages = append(messages, openAIMessage{Role: "system", Content: system})
 	}
 	for _, message := range request.Messages {
-		messages = append(messages, openAIMessage{Role: string(message.Role), Content: openAIContent(message)})
+		messages = append(messages, openAIMessages(message)...)
 	}
 	body["messages"] = messages
+	if len(request.Tools) > 0 {
+		tools := make([]map[string]any, 0, len(request.Tools))
+		for _, tool := range request.Tools {
+			description, parameters := tool.Description, tool.InputSchema
+			// api.openai.com refuses the whole request for either of these, not only the one tool.
+			if _, ok := parameters["properties"]; !ok {
+				parameters = maps.Clone(parameters)
+				if parameters == nil {
+					parameters = map[string]any{"type": "object"}
+				}
+				parameters["properties"] = map[string]any{}
+			}
+			if runes := []rune(description); p.openAIHost && len(runes) > openAIMaxDescription {
+				description = string(runes[:openAIMaxDescription])
+			}
+			tools = append(tools, map[string]any{"type": "function", "function": map[string]any{
+				"name": tool.Name, "description": description, "parameters": parameters}})
+		}
+		body["tools"] = tools
+		if request.NoMoreTools {
+			body["tool_choice"] = "none"
+		}
+	}
 	// OpenAI's reasoning models refuse max_tokens and take reasoning_effort; the servers that copy
 	// the API (Ollama, vLLM, OpenRouter) read max_tokens and may refuse an unknown reasoning field.
 	if p.openAIHost {
@@ -174,6 +236,9 @@ func (p *openAIProvider) body(ctx context.Context, request Request, stream bool)
 		if p.openRouterHost {
 			route["require_parameters"] = true
 		}
+	}
+	if len(request.Tools) > 0 && p.openRouterHost {
+		route["require_parameters"] = true
 	}
 	if len(route) > 0 {
 		body["provider"] = route
@@ -269,6 +334,9 @@ func (p *openAIProvider) Stream(ctx context.Context, request Request, onText fun
 	}
 	if request.Warm {
 		return Response{}, errors.New("aiprovider: a request that warms the cache is never streamed")
+	}
+	if len(request.Tools) > 0 {
+		return Response{}, errors.New("aiprovider: a request with tools is never streamed")
 	}
 	reply, err := p.send(ctx, p.body(ctx, request, true), "text/event-stream")
 	if err != nil {
@@ -371,6 +439,9 @@ func openAIResponse(request Request, parsed openAIReply, requestID string) Respo
 	switch {
 	case choice.Message.Refusal != nil && *choice.Message.Refusal != "":
 		response.Stop = StopRefused
+	// Some servers end a turn of calls with "stop".
+	case len(request.Tools) > 0 && len(choice.Message.ToolCalls) > 0 && (choice.FinishReason == "tool_calls" || choice.FinishReason == "stop"):
+		response.Stop = StopToolUse
 	case choice.FinishReason == "stop":
 		response.Stop = StopDone
 	case choice.FinishReason == "length":
@@ -382,6 +453,19 @@ func openAIResponse(request Request, parsed openAIReply, requestID string) Respo
 	}
 	if response.Stop == StopDone {
 		response.JSON = schemaJSON(request, response.Text)
+	}
+	if response.Stop == StopToolUse {
+		for i, sent := range choice.Message.ToolCalls {
+			call := ToolCall{ID: sent.ID, Name: sent.Function.Name, Input: json.RawMessage(sent.Function.Arguments)}
+			if call.ID == "" {
+				call.ID = "call_" + strconv.Itoa(i+1)
+			}
+			if len(call.Input) == 0 {
+				call.Input = json.RawMessage(`{}`)
+			}
+			response.ToolCalls = append(response.ToolCalls, call)
+		}
+		response.Turn = Message{Role: RoleAssistant, Text: response.Text, ToolCalls: response.ToolCalls}
 	}
 	usage := Usage{}
 	if parsed.Usage != nil && parsed.Usage.Cost != nil {

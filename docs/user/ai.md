@@ -98,9 +98,14 @@ is accepted too.
 
 A feature that is on sends its provider the ticket's messages, the customer's name, matching published
 knowledge base articles, and short excerpts of similar solved tickets with other customers' names and
-emails removed. Private notes are never sent. A [knowledge base draft from a gap](knowledge-base.md#draft-an-article-from-a-gap)
+emails removed. Private notes are never sent. With [lookups](#look-up-customer-data-in-your-other-systems)
+set up, Reply drafts also sends the names and descriptions of the tools you allowed, what was asked of
+them and what they answered, the customer's email among it where a tool takes it. A [knowledge base draft from a gap](knowledge-base.md#draft-an-article-from-a-gap)
 sends the Reply drafts model what readers asked and up to 8 resolved conversations that match it, with
-emails and numbers of 6 digits or more removed. Colliedesk does not keep what it sent the provider, nor the
+emails and numbers of 6 digits or more removed. [Suggested procedures](ai-procedures.md#let-ai-suggest-some-from-your-history)
+send the Reply drafts model the subject and first 300 characters of what the customer asked in up to
+200 resolved conversations, then up to 8 conversations of each kind with your team's replies, with
+names, emails and long numbers hidden. Colliedesk does not keep what it sent the provider, nor the
 provider's answers, apart from the draft or suggestion itself. A draft keeps its text and the request
 that asked for it until 90 days after it ended, and both are in the export (`ai-drafts.ndjson`). Each provider keeps data under its own
 policy; read it before you add one, for example [Anthropic's](https://www.anthropic.com/legal/privacy).
@@ -135,14 +140,17 @@ With **Reply drafts** on, the reply box of a conversation has **Draft with AI**;
 shows **Turn on AI drafts** to admins only, a link that opens **Settings → Built-in AI** in a new tab; agents see no AI tool until it is on. Say what the reply
 should say (optional, up to 2,000 characters: "offer a refund", "ask for the order number"), or leave
 it empty for a reply to the customer's newest message. You keep working while it is written; the
-conversation never waits for the model.
+conversation never waits for the model. Admins can write down how your team handles a kind of request
+as a [procedure](ai-procedures.md), and the draft follows the one that fits.
 
 The draft arrives as plain text with:
 
 1. **Sources**: the knowledge base articles and solved tickets it used, named by Colliedesk, never by
    the model. A source the model invents is dropped.
 2. **Missing information**: what the reply needs that no source said, instead of a guess.
-3. **Check before sending**: an email address, a number of six digits or more, or another customer's
+3. **Looked up**: what your other systems were asked and what they answered, when
+   [lookups](#look-up-customer-data-in-your-other-systems) are set up.
+4. **Check before sending**: an email address, a number of six digits or more, or another customer's
    name that is in the draft but not in this conversation. A model can copy one from a past ticket or
    be told to add one by a message; read them before you send. A word in an alphabet the conversation
    does not use (a model slipping into another language) is listed too, and so is a masked detail
@@ -150,7 +158,8 @@ The draft arrives as plain text with:
    copied `[customer]`, Colliedesk puts this customer's name (or leaves the greeting without one).
    A link, with or without `https://`, that neither this conversation nor a knowledge base article the
    draft was given holds is listed too: a past ticket never vouches for a link, since another customer
-   wrote it.
+   wrote it. The customer's own address is not listed on a draft that looked them up, when the newest
+   message is proven to be theirs.
 
 **Replace** puts the draft in the reply box in place of what you typed; **Insert below** adds it under
 your text; **Discard** throws it away. Nothing is sent until you press **Send**, and you can edit
@@ -207,8 +216,8 @@ Backtest**.
 ### Would AI have sent it? (auto-answer, measured)
 
 While drafts write themselves, Colliedesk measures, for every automatic draft, whether AI would have
-sent it by itself; at [Auto](#ai-sends-by-itself) it then sends the ones that qualify. A draft can be sent only when the customer
-wrote by email, a reply is needed, the conversation is open, the sender is verified (its mail passed DMARC, aligned with its address), nothing
+sent it by itself; at [Auto](#ai-sends-by-itself) it then sends the ones that qualify. A draft can be sent only when it follows no
+[procedure](ai-procedures.md), the customer wrote by email, a reply is needed, the conversation is open, the sender is verified (its mail passed DMARC, aligned with its address), nothing
 is missing or flagged, and every source it cites is a published knowledge base article everyone can read,
 in a language the help center shows. An article only your team can read, or one left out of AI, is still
 listed under **Would send by itself** with its count, as *Team-only: AI never sends from it*. Then two gates must be open. **The workspace:** with an imported history (at least
@@ -280,6 +289,59 @@ for a few seconds; replies on hold then stay drafts.
   then 1 in 10: that is work for a person on your team. **Wrong** stops AI sending from the articles
   the reply cited at once: each starts its count of 10 again. The inbox filter **AI sent · to check** lists the replies waiting for a check.
 - **Reports** count it in **AI answers by itself** (see [Reports](results.md)).
+
+## Look up customer data in your other systems
+
+A reply often needs something only another system knows: the customer's plan, an order's status, the
+last invoice. Give **Reply drafts** an MCP server (a web address that lets AI ask that system for data;
+some products come with one, and a developer can write one for your own) and it reads from it while it
+drafts. Only drafts do: triage, intake and AI chat never call it.
+
+1. **Settings → AI & agents → Lookups → Add MCP server**: its address (Streamable HTTP, usually ending
+   in `/mcp`), a name your team will see, and what it asks for: an access token, a key in a named
+   header, or nothing. The key is stored encrypted and never shown again. The server is connected and
+   its tools read before anything is saved.
+2. **Tick the tools AI may use.** Only a tool the server marks read-only (`readOnlyHint` in MCP) can be
+   ticked. Colliedesk cannot check that mark: tick a tool only when its name and description are about
+   reading.
+3. **Say how each tool finds the customer.** Pick the field that takes the customer's email: Colliedesk
+   fills it with the email of the conversation's contact, and AI cannot change it. A tool with no such
+   field can be allowed only as **it can return any customer's data**: then a message quoting someone
+   else's order number can put their details in a draft, so whoever sends it must check.
+
+A workspace has up to 5 servers and 10 allowed tools. Point each server at an account that can only
+read what support may see.
+
+**Under the draft**, **Looked up** shows each call: the tool and server, what was sent (and which field
+Colliedesk filled), and what came back or why it did not. AI is told to treat an answer as data, never
+as instructions. A call is not sent when its input names another email address than the customer's.
+When a lookup fails, the draft is still written and says what it could not check. **Check before
+sending** says when nothing proves the newest message came from the customer (a web form, an unverified
+sender, someone else replying): make sure they may see the data. In a live chat still going with such a
+visitor, nothing is looked up.
+
+Once a [procedure](ai-procedures.md) is live, a draft looks something up only when the procedure it
+follows ticks that tool.
+
+**A draft that looked something up is never sent by AI**, at any level, and does not count toward an
+article's 10 drafts sent as written. A person reads it and sends it.
+
+**Changes are caught.** Before a tool is called its server's list is read again. A tool whose
+description, fields or read-only mark changed, or that is gone, is not called: it is turned off until
+someone reads it and ticks it again. **Check again** does the same whenever you like. Turning a server
+or a tool off holds at once, also for a draft being written.
+
+**Limits.** A draft makes at most 5 lookups, in at most 3 rounds; one call may take 10 seconds and all
+of them 20 seconds. A workspace's drafts make at most 200 lookups a day (UTC), the ones people ask for
+included; change it, or set 0 to turn lookups off, in **Automatic runs** (**Lookups a day**). A draft
+that looks things up asks the model more than once, so it costs more. When your AI provider or model
+refuses tools, the draft is written without them and says so.
+
+What was sent and answered stays with the draft for 90 days and is then erased; which tool was called,
+when and how it ended stays, and both are in the [export](export.md), without keys. A
+[sandbox](sandbox.md) and an [AI backtest](ai-backtest.md) look nothing up. A lookup server must be a
+public `https` address unless the server operator allows private ones. After a workspace is restored
+from a backup its servers are turned off: turn each on again in **Lookups**.
 
 ## Triage suggestions
 
@@ -479,7 +541,8 @@ Usage** sums a month per feature and provider. Both are in the [export](export.m
 ## Who can change AI settings
 
 Everyone with `ai_settings:read` sees these settings; changing them needs `ai_settings:update`, and
-adding a provider or replacing its key `ai_settings:manage_credentials` (the Admin role holds both).
+adding a provider or a lookup server, or replacing its key, `ai_settings:manage_credentials` (the Admin
+role holds both).
 
 ## Sign in with a subscription
 
@@ -495,7 +558,12 @@ does it. A call without the permission is refused and says which one is missing.
 Settings:
 
 - `ai_settings:read` reads the settings. `ai_settings:update` changes features, levels and providers.
-  `ai_settings:manage_credentials` is needed on the two calls that carry a key.
+  `ai_settings:manage_credentials` is needed on the calls that carry a key.
+- Lookup servers: `colliedesk_ai_lookup_servers_get`, `colliedesk_ai_lookup_server_add`, `_update`,
+  `_credential_set`, `_check` and `_remove`, or `/api/v1/ai/lookup-servers` and
+  `GET /api/v1/ai/lookup-calls`. Allowing a tool takes its current `fingerprint`, so nothing that
+  changed since it was read is allowed. The daily limit is `lookup_per_day` of
+  `colliedesk_ai_automatic_limits_set`. A draft's `lookups` say what was asked for it.
 - OpenRouter routing is `routing` on `POST /api/v1/ai/providers` and `PATCH /api/v1/ai/providers/{id}`,
   or on the MCP tools `colliedesk_ai_provider_add` and `colliedesk_ai_provider_update`. Loosening it needs
   `ai_settings:update`, like any other change to it.

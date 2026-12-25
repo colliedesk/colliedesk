@@ -7,7 +7,7 @@ import { CircleAlertIcon, TriangleAlertIcon } from '../../../ui/icons';
 import { OrderAnnouncement, OrderButtons } from '../../kb/order-buttons';
 import { RowMenu } from '../row-menu';
 import { ruleMessages as m } from './rule-messages';
-import { RuleEditor, RuleView } from './rule-sheet';
+import { RuleEditor, RuleView, type GroupChoice } from './rule-sheet';
 import type { Person, RuleDraft, TagChoice, Trigger } from './rule-sheet';
 import { ruleSummary } from './rule-summary';
 import '../../../ui/controls.css';
@@ -25,6 +25,8 @@ interface RulesSectionProps {
   // canEdit: the person may change rules (channels:update); without it the list is read only.
   canEdit: boolean;
   agents: Person[];
+  // The groups a rule may put a conversation in, archived ones too.
+  teamGroups?: GroupChoice[];
   tags: TagChoice[];
   timezone: string;
   // focus is a rule to bring into view, from a timeline's link (?rule=).
@@ -58,7 +60,7 @@ export function actsFrom(rule: ArrivalRule): string | undefined {
 // After a wait (each acts once per wait), each in its own order, each rule with its switch, what it does, how often it
 // acted and what needs the admin's eye. A change saves at once and the group's status line says what it did, with
 // Undo where there is one; the editor is a sheet. Someone who reads rules without changing them sees the lists.
-export function RulesSection({ rules, canEdit, agents, tags, timezone, focus, onCreate, onUpdate, onDelete, onRestore, loadTrash, onReload, now }: RulesSectionProps) {
+export function RulesSection({ rules, canEdit, agents, teamGroups, tags, timezone, focus, onCreate, onUpdate, onDelete, onRestore, loadTrash, onReload, now }: RulesSectionProps) {
   const [status, setStatus] = useState<Status>();
   const [sheet, setSheet] = useState<Sheet>();
   const [trashOpen, setTrashOpen] = useState(false);
@@ -246,6 +248,7 @@ export function RulesSection({ rules, canEdit, agents, tags, timezone, focus, on
                   <p className="rule-summary rule-when">{summary.when}</p>
                   <p className="rule-summary rule-acts">{summary.then}</p>
                   <p className="rule-meta">{meta(rule)}</p>
+                  {rule.warnings.includes('group_archived') && rule.actions.group && <p className="rule-flag" data-quiet="state"><TriangleAlertIcon /><span>{m.groupInactive(rule.actions.group.name)}</span></p>}
                   {rule.warnings.includes('agent_inactive') && assignee && <p className="rule-flag" data-quiet="state"><TriangleAlertIcon /><span>{m.agentInactive(assignee.name)}</span></p>}
                   {rule.warnings.includes('no_actions') && <p className="rule-flag" data-quiet="state"><TriangleAlertIcon />
                     <span>{rule.actions.tags.length === 0 && !assignee && !rule.actions.priority && !rule.actions.status ? m.noActions : m.noActionsPlain}</span></p>}
@@ -276,8 +279,8 @@ export function RulesSection({ rules, canEdit, agents, tags, timezone, focus, on
       {kinds.map(group)}
       {canEdit && <TrashFoot open={trashOpen} button={trashButton} onToggle={() => setTrashOpen(!trashOpen)} />}
       {trashOpen && <Trash timezone={timezone} now={now} load={loadTrash} onRestore={(rule) => restore(rule)} onClose={() => { setTrashOpen(false); trashButton.current?.focus(); }} />}
-      {sheet?.kind === 'new' && <RuleEditor trigger={sheet.trigger} preset={sheet.preset} agents={agents} tags={tags} onSave={save} onClose={closeSheet} onReload={reloadRule} />}
-      {sheet?.kind === 'edit' && editing && <RuleEditor key={editing.id} rule={editing} agents={agents} tags={tags} onSave={save} onClose={closeSheet} onReload={reloadRule} />}
+      {sheet?.kind === 'new' && <RuleEditor trigger={sheet.trigger} preset={sheet.preset} agents={agents} groups={teamGroups} tags={tags} onSave={save} onClose={closeSheet} onReload={reloadRule} />}
+      {sheet?.kind === 'edit' && editing && <RuleEditor key={editing.id} rule={editing} agents={agents} groups={teamGroups} tags={tags} onSave={save} onClose={closeSheet} onReload={reloadRule} />}
       {sheet?.kind === 'view' && editing && <RuleView rule={editing} place={viewed.indexOf(editing) + 1} total={viewed.length} onClose={closeSheet} />}
     </div>
   );

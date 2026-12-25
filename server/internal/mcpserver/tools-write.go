@@ -12,14 +12,19 @@ type updateArgs struct {
 	Status         string   `json:"status"`
 	Priority       string   `json:"priority"`
 	Assignee       string   `json:"assignee"`
+	Group          string   `json:"group"`
 	AddTags        []string `json:"add_tags"`
 	RemoveTags     []string `json:"remove_tags"`
 	Notify         *bool    `json:"notify"`
+	// Fields are values of conversation fields by field name; null erases one.
+	Fields map[string]*string `json:"fields"`
 }
 
 type updateOut struct {
 	Conversation stateOut `json:"conversation"`
 	Timezone     string   `json:"timezone"`
+	// Hint says what the call changed besides what it asked for.
+	Hint string `json:"hint,omitempty"`
 }
 
 func conversationUpdate(c *call, arguments map[string]any) (any, error) {
@@ -27,8 +32,8 @@ func conversationUpdate(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if args.Status == "" && args.Priority == "" && args.Assignee == "" && len(args.AddTags) == 0 && len(args.RemoveTags) == 0 {
-		return nil, &toolError{"Nothing to change. Give at least one of status, priority, assignee, add_tags or remove_tags."}
+	if args.Status == "" && args.Priority == "" && args.Assignee == "" && args.Group == "" && len(args.AddTags) == 0 && len(args.RemoveTags) == 0 && len(args.Fields) == 0 {
+		return nil, &toolError{"Nothing to change. Give at least one of status, priority, assignee, group, add_tags, remove_tags or fields."}
 	}
 	c.notFound = notFoundConversation(args.ConversationID)
 	// Everything is looked up and checked before the first write, so a bad name changes nothing.
@@ -48,6 +53,22 @@ func conversationUpdate(c *call, arguments map[string]any) (any, error) {
 			return nil, err
 		}
 		changes["assignee_id"] = assignee
+	}
+	var group *restGroup
+	if args.Group != "" {
+		found, err := c.resolveGroup(args.Group)
+		if err != nil {
+			return nil, err
+		}
+		group = found
+		changes["group_id"] = groupID(found)
+	}
+	fields, err := c.fieldChanges(args.ConversationID, args.Fields)
+	if err != nil {
+		return nil, err
+	}
+	if fields != nil {
+		changes["fields"] = fields
 	}
 	add, missing, err := c.splitNewTags(args.AddTags)
 	if err != nil {
@@ -78,6 +99,13 @@ func conversationUpdate(c *call, arguments map[string]any) (any, error) {
 			add = append(add, tag)
 		}
 	}
+	// Moving an open conversation to a group can take its assignee off it: read who had it, to say so.
+	var before restConversation
+	if group != nil && args.Assignee == "" {
+		if err := c.get(path, nil, &before); err != nil {
+			return nil, err
+		}
+	}
 	var latest restConversation
 	if len(changes) > 0 {
 		if err := c.send(http.MethodPatch, path, changes, &latest); err != nil {
@@ -102,7 +130,12 @@ func conversationUpdate(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return updateOut{Conversation: state(latest, agents), Timezone: me.Workspace.Timezone}, nil
+	out := updateOut{Conversation: state(latest, agents), Timezone: me.Workspace.Timezone}
+	if before.AssigneeID != nil && latest.AssigneeID == nil {
+		out.Hint = fmt.Sprintf("Moved to %s. %s is not in it, so it is unassigned; call again with assignee to give it to them all the same.",
+			group.Name, person(agents, before.AssigneeID).Name)
+	}
+	return out, nil
 }
 
 // resolveAssignee turns what a model wrote into an agent id; nil means unassigned.

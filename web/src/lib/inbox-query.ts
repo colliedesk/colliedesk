@@ -5,7 +5,7 @@ import { conversationSortSchema, knownChannels, prioritySchema, statusSchema } f
 // view (what still needs an answer), and status=all is every status. `result` (the conversations a
 // number of the results page counts) is never saved in a view: its snapshot is replaced; nor is `report` (a team report count).
 
-export const listKeys = ['status', 'priority', 'assignee', 'tag', 'channel', 'channel_id', 'sla', 'satisfaction'] as const;
+export const listKeys = ['status', 'priority', 'assignee', 'tag', 'channel', 'channel_id', 'sla', 'satisfaction', 'field', 'group'] as const;
 export const textKeys = ['tag_match', 'contact', 'organization', 'ref', 'awaiting', 'source', 'created_after', 'created_before', 'updated_after', 'updated_before', 'rated_after', 'rated_before', 'sort', 'search', 'result', 'report'] as const;
 export const flagKeys = ['has_pending_draft', 'delivery_failed', 'ai_to_check'] as const;
 
@@ -39,7 +39,10 @@ const reportPattern = /^(created|answered|waiting|resolved)(:\d{4}-\d\d-\d\d){2}
 const instant = /^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)$/;
 
 function known(key: InboxQueryKey, item: string): boolean {
+  // A condition on a team's own field, after its field id (the server checks the rest).
+  if (key === 'field') return item[36] === '.';
   if (key === 'tag' || key === 'contact' || key === 'channel_id') return uuid.test(item);
+  if (key === 'group') return uuid.test(item) || item === 'mine' || item === 'none';
   if (key === 'assignee') return uuid.test(item) || ['me', 'unassigned', 'anyone'].includes(item);
   if (/_(after|before)$/.test(key)) return instant.test(item) && !Number.isNaN(Date.parse(item));
   if (key === 'result') return resultPattern.test(item);

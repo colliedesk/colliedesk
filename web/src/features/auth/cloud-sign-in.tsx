@@ -6,11 +6,11 @@ import type { SignupAnswers } from '../../api/cloud-signup';
 import { messages } from '../../messages';
 import { signupMessages } from './signup-messages';
 import { ClerkSession } from './clerk-session';
-import type { RefusedIdentity } from './clerk-session';
+import type { ClerkSessionProps, RefusedIdentity } from './clerk-session';
 import { CloudSignup } from './cloud-signup';
 import { SignInLoading } from './sign-in-loading';
 
-interface CloudSignInProps {
+export interface CloudSignInProps extends Pick<ClerkSessionProps, 'start' | 'onReady' | 'onReveal' | 'onFailed'> {
   publishableKey: string;
   // onSessionToken rejects with NotAnAgentError when the verified email belongs to no workspace.
   onSessionToken: (token: string) => Promise<void>;
@@ -47,7 +47,7 @@ const copy = {
 
 const isNotAnAgent = (error: unknown) => error instanceof NotAnAgentError;
 
-export function CloudSignIn({ publishableKey, onSessionToken, onSignUp, buying, optionalQuestions, findWorkspaceAt, endSession, onSignupShown }: CloudSignInProps) {
+export function CloudSignIn({ publishableKey, onSessionToken, onSignUp, buying, optionalQuestions, findWorkspaceAt, endSession, onSignupShown, start, onReady, onReveal, onFailed }: CloudSignInProps) {
   // A verified email of no workspace: sign up where the server offers it, else say so.
   const noWorkspace = ({ leave, getToken, signOutFailed }: RefusedIdentity) => {
     if (onSignUp) {
@@ -65,6 +65,7 @@ export function CloudSignIn({ publishableKey, onSessionToken, onSignUp, buying, 
     </div>;
   };
   return <ClerkProvider publishableKey={publishableKey}>
-    <ClerkSession copy={copy} onSessionToken={onSessionToken} isRefused={isNotAnAgent} refused={noWorkspace} endSession={endSession} placeholder={<SignInLoading />} />
+    <ClerkSession copy={copy} onSessionToken={onSessionToken} isRefused={isNotAnAgent} refused={noWorkspace} endSession={endSession} placeholder={<SignInLoading />}
+      start={start} onReady={onReady} onReveal={onReveal} onFailed={onFailed} />
   </ClerkProvider>;
 }
