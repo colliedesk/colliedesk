@@ -18,7 +18,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// linkLifetime bounds a pairing link, a sandbox link, and an invite that signs in an account that already
+// exists. inviteLifetime bounds an invite of someone with no account: the email is often read later.
 const linkLifetime = 15 * time.Minute
+const inviteLifetime = 7 * 24 * time.Hour
 
 // handoffLifetime bounds a hand-off from APP_ORIGIN to a workspace's host: the browser follows it at once.
 const handoffLifetime = time.Minute

@@ -12,6 +12,7 @@ import { messages } from '../../messages';
 import { lazyPart, Part, PartUnavailable } from '../../ui/lazy-part';
 import { InvitesSection } from '../settings/invites-section';
 import { useInvites } from '../settings/use-invites';
+import { useBillingShown } from '../billing/billing-shown';
 import { agentStepMessages, flowMessages as m } from './setup-flow-messages';
 import { AgentStep } from './setup-agent-step';
 import { useSetupFollows } from './use-setup-follows';
@@ -90,12 +91,13 @@ function EmailStep({ admin, timezone, navigate }: StepProps) {
     && <Setup key={channel?.id ?? 'new'} channel={channel} list={list} canManage={admin} timezone={timezone} navigate={navigate} create={create} returnTo="/setup/email" />} /></div>;
 }
 
-function InviteStep({ canInvite, canRevoke, timezone }: StepProps) {
+function InviteStep({ canInvite, canRevoke, me, timezone }: StepProps) {
   // Without the permission nothing is asked for, as in Settings.
-  const { section, revokeFailed } = useInvites(canInvite);
+  const { section, revokeError } = useInvites(canInvite);
+  const billingLink = useBillingShown(can(me, 'billing:read'));
   return <div className="setup-flow-invites">
-    {revokeFailed && <p role="alert" className="error-copy">{messages.settingsActionFailed}</p>}
-    <InvitesSection {...section} timezone={timezone} canCreateInvites={canInvite} canRevokeInvites={canRevoke} />
+    {revokeError && <p role="alert" className="error-copy">{revokeError}</p>}
+    <InvitesSection {...section} timezone={timezone} canCreateInvites={canInvite} canRevokeInvites={canRevoke} canManageRoles={can(me, 'team:manage_roles')} billingLink={billingLink} myPermissions={me.permissions} />
   </div>;
 }
 

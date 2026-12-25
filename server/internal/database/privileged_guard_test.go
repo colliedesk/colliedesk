@@ -21,6 +21,8 @@ var privilegedCallSites = []string{
 	"internal/ai/kb_conflicts.go: PrivilegeKBConflictQueue",
 	"internal/ai/worker.go: PrivilegeAIJobClaim",
 	"internal/auth/cloud.go: PrivilegeCloudIdentity",
+	"internal/auth/invite-emails.go: PrivilegeInviteEmails",
+	"internal/auth/invites.go: PrivilegeInviteEmails",
 	"internal/auth/links.go: PrivilegeLinkToken",
 	"internal/auth/oauth.go: PrivilegeSessionToken",
 	"internal/auth/operator.go: PrivilegeOperator",

@@ -39,7 +39,10 @@ const agentToken = { id: '66666666-6666-4666-8666-666666666666', agent_id: '1111
   label: 'Nightly tagging', token: { kind: 'custom', role: null, role_held: true, permissions: ['conversations:read'], legacy_tier: null }, role: null, permissions: ['conversations:read'],
   current: false, created_at: '2026-11-01T00:00:00Z', last_seen_at: '2026-11-01T00:00:00Z', expires_at: '2099-12-01T00:00:00Z', revoked_at: null, app: null };
 const invite = { id: '33333333-3333-4333-8333-333333333333', email: 'kim@example.com', roles: rolesOf('agent'), created_by_email: 'sam@example.com',
-  created_at: '2026-10-30T04:00:00Z', expires_at: '2026-11-06T04:00:00Z', used_at: null, revoked_at: null };
+  created_at: '2026-10-30T04:00:00Z', expires_at: '2026-11-06T04:00:00Z', used_at: null, revoked_at: null, state: 'sent', sent_at: '2026-10-30T04:00:00Z', opened_at: null, send_error: null };
+// What the server answers to an invite made as a link, on a server that sends no mail.
+const madeLink = { delivery: 'link', seats_left: null, items: [{ input: 'kim@example.com', email: 'kim@example.com', outcome: 'invited', message: '',
+  invite: { ...invite, state: 'link_made', sent_at: null }, url: 'https://desk.example.com/sign-in?token=one-time-invite', member: null }] };
 
 // world is what the server holds; creating an invite moves the invite step on, as the server does.
 // permissions replaces what the role holds, for a custom role.
@@ -66,11 +69,11 @@ function serve(world: { role?: 'admin' | 'agent'; permissions?: string[]; setup:
     if (path === '/api/v1/workspace/setup') return world.setupDown ? json(503, { error: { code: 'unavailable', message: 'down' } }) : json(200, world.setup);
     if (path === '/api/v1/channels') return json(200, { items: [], types: [{ type: 'email', available: true, count: 0, default_channel_id: null }] });
     if (path === '/api/v1/imports') return json(200, { items: [] });
-    if (path === '/api/v1/auth/invites' && method === 'POST') {
+    if (path === '/api/v1/auth/invites/bulk' && method === 'POST') {
       world.setup = { ...world.setup, steps: world.setup.steps.map((step) => (step.key === 'invite' ? { ...step, state: 'invited' } : step)) };
-      return json(201, { invite, url: 'https://desk.example.com/sign-in?token=one-time-invite' });
+      return json(201, madeLink);
     }
-    if (path === '/api/v1/auth/invites') return json(200, { items: world.invites ?? [] });
+    if (path === '/api/v1/auth/invites') return json(200, { items: world.invites ?? [], can_email: false, seats_left: null });
     if (path === '/api/v1/roles') return json(200, { items: builtInRoles });
     return json(404, { error: { code: 'not_found', message: 'no' } });
   });
@@ -113,13 +116,14 @@ test('Continue waits for the person\'s own part of the step, says what is missin
   const router = open('/setup/invite');
   await title('Invite your team');
   expect(continueButton()).toBeDisabled();
-  expect(screen.getByText('Create an invite above to continue.')).toBeInTheDocument();
-  fireEvent.change(await screen.findByLabelText('Invite email'), { target: { value: 'kim@example.com' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Create invite' }));
+  expect(screen.getByText('Send an invite above to continue.')).toBeInTheDocument();
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Email addresses' }), { target: { value: 'kim@example.com' } });
+  await screen.findByRole('button', { name: 'Roles Agent' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Make 1 link' }));
   // The server reports the invite as sent; the link stays on screen while the person is on this step.
   await waitFor(() => expect(continueButton()).toBeEnabled());
-  expect(screen.getByRole('textbox', { name: 'One-time invite link' })).toHaveValue('https://desk.example.com/sign-in?token=one-time-invite');
-  expect(screen.queryByText('Create an invite above to continue.')).not.toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Invite link for kim@example.com' })).toHaveValue('https://desk.example.com/sign-in?token=one-time-invite');
+  expect(screen.queryByText('Send an invite above to continue.')).not.toBeInTheDocument();
   expect(continueButton()).toHaveAccessibleName('Next: Answer your first email');
   fireEvent.click(continueButton());
   await waitFor(() => expect(router.state.location.pathname).toBe('/setup/first_reply'));
@@ -198,7 +202,7 @@ test('a person who may invite but not manage channels gets the invite step, with
   expect(await title('Invite your team')).toBeInTheDocument();
   expect(router.state.location.pathname).toBe('/setup/invite');
   expect(screen.getByRole('progressbar', { name: 'Setup progress' })).toHaveTextContent('Step 1 of 2');
-  expect(await screen.findByRole('button', { name: 'Create invite' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Make links' })).toBeInTheDocument();
 });
 
 test('a person who manages channels but may not invite never gets the invite step, and the invites are not asked for', async () => {
@@ -282,9 +286,10 @@ test('a check of the setup that fails while a step is on screen leaves the step,
     serve(world);
     open('/setup/invite');
     await title('Invite your team');
-    fireEvent.change(await screen.findByLabelText('Invite email'), { target: { value: 'kim@example.com' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create invite' }));
-    const link = await screen.findByRole('textbox', { name: 'One-time invite link' });
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Email addresses' }), { target: { value: 'kim@example.com' } });
+    await screen.findByRole('button', { name: 'Roles Agent' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Make 1 link' }));
+    const link = await screen.findByRole('textbox', { name: 'Invite link for kim@example.com' });
     world.setupDown = true;
     // The flow checks every 5 seconds and retries once.
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });

@@ -94,7 +94,7 @@ func TestInvitePreviewShowsTheInviteAndLeavesTheLinkUsable(t *testing.T) {
 	_, link := createContractInvite(t, api, admin, "Paul@Northwind.example.com", "agent")
 	token := linkToken(t, link)
 	pending := invitePreview{State: "pending", WorkspaceName: "Northwind Support", InvitedBy: "Mai Tran", Email: "paul@northwind.example.com",
-		Roles: []string{"Agent"}, ExpiresAt: clock.Now().Add(15 * time.Minute)}
+		Roles: []string{"Agent"}, ExpiresAt: clock.Now().Add(7 * 24 * time.Hour)}
 
 	for range 3 {
 		response := previewFrom(t, api, testOriginHost, "192.0.2.10", token)
@@ -116,7 +116,7 @@ func TestInvitePreviewSaysWhyAnInviteStoppedWorking(t *testing.T) {
 	admin := session("Reasons Desk", "admin@reasons.example.com")
 	inviteID, revokedLink := createContractInvite(t, api, admin, "revoked@reasons.example.com", "agent")
 	_, expiredLink := createContractInvite(t, api, admin, "expired@reasons.example.com", "admin")
-	expires := clock.Now().Add(15 * time.Minute)
+	expires := clock.Now().Add(7 * 24 * time.Hour)
 	kbCall(t, api, http.MethodDelete, "/api/v1/auth/invites/"+inviteID, nil, admin, http.StatusNoContent, nil)
 
 	wantPreview(t, previewFrom(t, api, testOriginHost, "192.0.2.11", linkToken(t, revokedLink)), invitePreview{
@@ -174,7 +174,7 @@ func TestInvitePreviewOnAWorkspaceHostDescribesOnlyItsOwnInvites(t *testing.T) {
 		t.Fatalf("alpha's invite previewed on beta's host status=%d body=%s, want %d %s", onBeta.Code, onBeta.Body.String(), invalid.Code, invalid.Body.String())
 	}
 	wantPreview(t, previewFrom(t, site, alphaHost, "192.0.2.13", token), invitePreview{State: "pending", WorkspaceName: "Alpha Preview",
-		InvitedBy: "admin@alpha-preview.example.com", Email: "new@alpha-preview.example.com", Roles: []string{"Agent"}, ExpiresAt: clock.Now().Add(15 * time.Minute)})
+		InvitedBy: "admin@alpha-preview.example.com", Email: "new@alpha-preview.example.com", Roles: []string{"Agent"}, ExpiresAt: clock.Now().Add(7 * 24 * time.Hour)})
 	if code := redeemOn(t, site, alphaHost, token); code != http.StatusOK {
 		t.Fatalf("alpha's invite on its own host after the previews status=%d", code)
 	}

@@ -116,7 +116,7 @@ var toolsets = []Toolset{
 		"colliedesk_cursor_key_set", "colliedesk_cursor_key_remove",
 	}},
 	{Name: "team", Doc: "the team: invites, roles and members, sign-in sessions and tokens", Tools: []string{
-		"colliedesk_invites_list", "colliedesk_invite_revoke", "colliedesk_sessions_list", "colliedesk_session_revoke", "colliedesk_token_revoke",
+		"colliedesk_invites_list", "colliedesk_invite_resend", "colliedesk_invite_revoke", "colliedesk_sessions_list", "colliedesk_session_revoke", "colliedesk_token_revoke",
 		"colliedesk_roles_list", "colliedesk_role_save", "colliedesk_role_delete", "colliedesk_role_reset",
 		"colliedesk_role_restore", "colliedesk_team_member_update",
 	}},

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"net/textproto"
 	"strconv"
@@ -62,6 +63,39 @@ func SMTPConfigFromEnv(getenv func(string) string) (SMTPConfig, error) {
 type SMTPSender struct {
 	Config SMTPConfig
 }
+
+// ErrRefused marks an answer to the recipient or to the message itself: with a 5xx the relay will not take
+// this message for this address. A 5xx to the greeting, the login or the sender says nothing about them.
+var ErrRefused = errors.New("the relay refused the message")
+
+// Refused marks err as ErrRefused; IsPermanent still reads the reply in err.
+func Refused(err error) error { return refusal{err} }
+
+type refusal struct{ error }
+
+func (r refusal) Is(target error) bool { return target == ErrRefused }
+func (r refusal) Unwrap() error        { return r.error }
+
+// IsRefusal reports a 5xx answer to the recipient or the message.
+func IsRefusal(err error) bool { return errors.Is(err, ErrRefused) && IsPermanent(err) }
+
+// PlainAddress is whether value is one address and nothing else, as mail can be sent to it.
+func PlainAddress(value string) bool {
+	parsed, err := mail.ParseAddress(value)
+	return err == nil && parsed.Name == "" && parsed.Address == value && len(value) <= 254 && !strings.ContainsAny(value, "\r\n<>")
+}
+
+// ErrOutcomeUnknown marks a failed send whose message may still reach its recipient: it failed after the
+// message started to go to the relay. A secret in that message must keep working.
+var ErrOutcomeUnknown = errors.New("the relay may have the message")
+
+// OutcomeUnknown marks err as ErrOutcomeUnknown; IsPermanent still reads the reply in err.
+func OutcomeUnknown(err error) error { return unknownOutcome{err} }
+
+type unknownOutcome struct{ error }
+
+func (u unknownOutcome) Is(target error) bool { return target == ErrOutcomeUnknown }
+func (u unknownOutcome) Unwrap() error        { return u.error }
 
 // Send delivers one message to every address in to; a refused recipient fails the send. Errors keep
 // the server reply so IsPermanent can classify them.
@@ -188,7 +222,7 @@ func (s SMTPSender) send(ctx context.Context, from string, to, copies []string, 
 	}
 	defer func() {
 		if closeErr := client.Close(); err == nil && closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
-			err = fmt.Errorf("close SMTP connection: %w", closeErr)
+			err = OutcomeUnknown(fmt.Errorf("close SMTP connection: %w", closeErr))
 		}
 	}()
 	if err := client.Mail(from); err != nil {
@@ -196,7 +230,7 @@ func (s SMTPSender) send(ctx context.Context, from string, to, copies []string, 
 	}
 	for _, recipient := range to {
 		if err := client.Rcpt(recipient); err != nil {
-			return nil, fmt.Errorf("SMTP RCPT TO: %w", err)
+			return nil, Refused(fmt.Errorf("SMTP RCPT TO: %w", err))
 		}
 	}
 	for _, recipient := range copies {
@@ -206,15 +240,24 @@ func (s SMTPSender) send(ctx context.Context, from string, to, copies []string, 
 	}
 	writer, err := client.Data()
 	if err != nil {
-		return nil, fmt.Errorf("SMTP DATA: %w", err)
+		return nil, Refused(fmt.Errorf("SMTP DATA: %w", err))
 	}
 	if _, err := writer.Write(message); err != nil {
-		return nil, fmt.Errorf("SMTP write: %w", err)
+		return nil, OutcomeUnknown(fmt.Errorf("SMTP write: %w", err))
 	}
 	if err := writer.Close(); err != nil {
-		return nil, fmt.Errorf("SMTP end of data: %w", err)
+		err = fmt.Errorf("SMTP end of data: %w", err)
+		// A reply is an answer: the relay did not take the message. Without one it may have.
+		var reply *textproto.Error
+		if errors.As(err, &reply) {
+			return nil, Refused(err)
+		}
+		return nil, OutcomeUnknown(err)
 	}
-	return refused, client.Quit()
+	if err := client.Quit(); err != nil {
+		return refused, OutcomeUnknown(err)
+	}
+	return refused, nil
 }
 
 // IsPermanent reports a 5xx SMTP reply: retrying the same message will not help.

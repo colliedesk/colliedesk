@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { openQuickStart } from './support/browser';
 import { servers, uniqueSuffix } from './support/cli';
+import { waitForMail } from './support/mailpit';
 import { FakeFreshdesk, ticketSubject } from './support/fake-freshdesk';
 import { IdentityProvider } from './support/identity-provider';
 import { signUp } from './support/signup';
@@ -101,9 +102,9 @@ test('setup plan: sign-up answers shape the plan, import, invite, a saved reply 
     // The invite: the one teammate the team named joins, and the step counts them.
     await flow.getByRole('button', { name: 'Next: Invite your teammate' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Invite your teammate' })).toBeVisible();
-    await page.getByLabel('Invite email').fill(`kim-${suffix}@acme.example`);
-    await page.getByRole('button', { name: 'Create invite' }).click();
-    const inviteURL = await page.getByRole('textbox', { name: 'One-time invite link' }).inputValue();
+    await page.getByRole('textbox', { name: 'Email addresses' }).fill(`kim-${suffix}@acme.example`);
+    await page.getByRole('button', { name: 'Send 1 invite' }).click();
+    const inviteURL = /https?:\/\/\S+\/sign-in\?token=[\w-]+/.exec((await waitForMail(`kim-${suffix}@acme.example`)).text)![0];
     const teammateContext = await browser.newContext();
     const teammate = await teammateContext.newPage();
     await teammate.goto(inviteURL);

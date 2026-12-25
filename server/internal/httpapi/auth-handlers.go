@@ -52,6 +52,10 @@ func (a *API) redeem(response http.ResponseWriter, request *http.Request) {
 	if writePlanLimit(response, err) {
 		return
 	}
+	if errors.Is(err, auth.ErrInviteLapsed) {
+		writeError(response, http.StatusUnauthorized, "invalid_link", "This invite link no longer works. Ask an admin to invite you again.")
+		return
+	}
 	if err != nil {
 		a.refuseLink(response, request, err)
 		return

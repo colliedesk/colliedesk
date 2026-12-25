@@ -9,7 +9,7 @@ import { importMessages } from './import-messages';
 import { ImportPage } from './import-page';
 import { ImportPlanLines } from '../onboarding/import-plan-lines';
 import { ImportPeople } from './import-people';
-import type { CreatedInvite } from './import-people';
+import { useInvites } from './use-invites';
 import { can } from '../../lib/can';
 import { useBillingShown } from '../billing/billing-shown';
 import { BacktestImportLine } from '../backtest/backtest-entry';
@@ -111,24 +111,15 @@ export function ImportRoute() {
     queryKey: ['import-people', peopleJob?.id], queryFn: () => importsApi.people(peopleJob?.id ?? ''), enabled: isAdmin && Boolean(peopleJob),
     refetchInterval: (query) => (query.state.data?.items.some((person) => person.pending) ? pollMs : false),
   });
-  const team = useQuery({ queryKey: ['agents'], queryFn: api.agents, enabled: isAdmin && Boolean(peopleJob) });
-  const invites = useQuery({ queryKey: ['invites'], queryFn: api.invites, enabled: isAdmin && Boolean(peopleJob) });
+  // A role may run imports without reading the team (team:read): it is asked for neither list, so no invite is offered.
+  const readsTeam = isAdmin && Boolean(peopleJob) && can(me.data, 'team:read');
+  const team = useQuery({ queryKey: ['agents'], queryFn: api.agents, enabled: readsTeam });
+  const invites = useInvites(readsTeam);
   const peopleChanged = { onSuccess: () => { void client.invalidateQueries({ queryKey: ['import-people'] }); } };
   const link = useMutation({ mutationFn: ({ externalId, agentId }: { externalId: string; agentId: string }) => importsApi.link(peopleJob?.id ?? '', externalId, agentId), ...peopleChanged });
   const unlink = useMutation({ mutationFn: (externalId: string) => importsApi.unlink(peopleJob?.id ?? '', externalId), ...peopleChanged });
-  // Each invite's one-time link shows in its person's row: the server never shows it again.
-  const [createdInvites, setCreatedInvites] = useState<CreatedInvite[]>([]);
-  const invite = useCreateMutation({ create: (email: string, key: string) => api.createInvite(email, [], key), onSuccess: (created) => {
-    setCreatedInvites((links) => [...links.filter((link) => link.inviteId !== created.invite.id),
-      { inviteId: created.invite.id, email: created.invite.email, url: created.url, expiresAt: created.invite.expires_at }]);
-    void client.invalidateQueries({ queryKey: ['invites'] });
-  } });
-  const revokeInvite = useMutation({ mutationFn: api.revokeInvite, onSuccess: (_, id) => {
-    setCreatedInvites((links) => links.filter((link) => link.inviteId !== id));
-    void client.invalidateQueries({ queryKey: ['invites'] });
-  } });
   // As for the import's own actions, only the last people action speaks.
-  const peopleActions = [link, unlink, invite, revokeInvite];
+  const peopleActions = [link, unlink];
   const onlyPeople = <T,>(mutation: { mutate: (value: T) => void }) => (value: T) => {
     for (const other of peopleActions) if (other !== mutation) other.reset();
     mutation.mutate(value);
@@ -137,10 +128,11 @@ export function ImportRoute() {
   if (!me.data) return <div className="ch-loading" aria-busy="true" />;
   // The section shows once the account was read: with its agents, or with why they could not be loaded.
   const peopleSection = peopleJob && (people.isError || (people.data && people.data.items.length > 0))
-    ? <ImportPeople people={people.data?.items ?? []} agents={team.data?.items ?? []} invites={invites.data?.items ?? []} createdInvites={createdInvites}
+    ? <ImportPeople people={people.data?.items ?? []} agents={team.data?.items} agentsFailed={team.isError} onRetryAgents={() => void team.refetch()} data={invites.section}
       imported={peopleJob.phase !== 'preview'} timezone={me.data.timezone} failed={people.isError} onRetry={() => void people.refetch()}
-      busy={peopleActions.some((mutation) => mutation.isPending)}
-      onInvite={onlyPeople(invite)} onRevokeInvite={onlyPeople(revokeInvite)} onLink={(externalId, agentId) => onlyPeople(link)({ externalId, agentId })} onUnlink={onlyPeople(unlink)} />
+      busy={peopleActions.some((mutation) => mutation.isPending)} canInvite={can(me.data, 'team:invite')} canRevoke={can(me.data, 'team:revoke')}
+      billingLink={billingShown} myPermissions={me.data.permissions}
+      onLink={(externalId, agentId) => onlyPeople(link)({ externalId, agentId })} onUnlink={onlyPeople(unlink)} />
     : undefined;
   const peopleError = peopleFailed ? (peopleFailed instanceof InvalidRequestError ? peopleFailed.message : importMessages.actionFailed) : undefined;
   // The request for a paid plan's move starts with the Freshdesk account of the latest import.

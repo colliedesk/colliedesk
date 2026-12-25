@@ -93,13 +93,23 @@ func (s *Service) createLinkFor(ctx context.Context, tx pgx.Tx, workspaceID, age
 	return createdLink{Token: token, URL: s.redeemURL(token, slug), ID: linkID, CreatedAt: createdAt}, nil
 }
 
+// ErrInviteLapsed: the person responsible for the invite can no longer give what it gives.
+var ErrInviteLapsed = errors.New("the invite no longer works")
+
+// linkOfToken is the SQL condition that the pairing link p is the one the token hash in param opens: through
+// one of an invite's links (invite_link_tokens), else the hash on the link itself.
+func linkOfToken(param string) string {
+	return `p.id = COALESCE((SELECT t.link_id FROM invite_link_tokens t WHERE t.token_hash=` + param + `),
+		(SELECT o.id FROM pairing_links o WHERE o.token_hash=` + param + `))`
+}
+
 // linkOf finds the workspace and kind of the one-time link with token. A link's workspace is unknown
 // until its hash is looked up, so this is the one lookup that crosses workspaces; everything after it
 // runs scoped to that workspace. ErrUnknownLink when no link has the token.
 func (s *Service) linkOf(ctx context.Context, token string) (string, string, error) {
 	var workspaceID, kind string
 	err := s.db.Privileged(ctx, database.PrivilegeLinkToken, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT workspace_id::text, kind FROM pairing_links WHERE token_hash=$1`, tokenHash(token)).Scan(&workspaceID, &kind)
+		return tx.QueryRow(ctx, `SELECT p.workspace_id::text, p.kind FROM pairing_links p WHERE `+linkOfToken("$1"), tokenHash(token)).Scan(&workspaceID, &kind)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", ErrUnknownLink
@@ -150,7 +160,9 @@ func (s *Service) redeem(ctx context.Context, token, requestedRole, label string
 	var agentID *string
 	err = tx.QueryRow(ctx, `SELECT p.id::text,p.workspace_id::text,p.agent_id::text,p.email,p.kind,p.role_ceiling,w.slug FROM pairing_links p
 		JOIN workspaces w ON w.id=p.workspace_id
-		WHERE p.token_hash=$1 AND p.used_at IS NULL AND p.revoked_at IS NULL AND p.expires_at>$2 FOR UPDATE OF p`, tokenHash(token), now).
+		WHERE `+linkOfToken("$1")+` AND p.used_at IS NULL AND p.revoked_at IS NULL AND p.expires_at>$2
+			AND NOT EXISTS (SELECT 1 FROM invite_link_tokens t WHERE t.token_hash=$1 AND t.expires_at<=$2)
+		FOR UPDATE OF p`, tokenHash(token), now).
 		Scan(&linkID, &workspaceID, &agentID, &email, &kind, &ceiling, &slug)
 	if err != nil {
 		return Redeemed{}, fmt.Errorf("redeem link: %w", err)
@@ -199,7 +211,16 @@ func (s *Service) redeem(ctx context.Context, token, requestedRole, label string
 		// An invite signs in as an existing member only when it was made for that member, and only while
 		// its creator may still change their roles; a link made for someone new signs in no one who
 		// joined since.
-		if !inserted {
+		// Someone new joins only while the person responsible for the invite could still give its roles.
+		if inserted {
+			may, err := store.InviterMayStillGive(ctx, tx, workspaceID, linkID)
+			if err != nil {
+				return Redeemed{}, err
+			}
+			if !may {
+				return Redeemed{}, fmt.Errorf("redeem link: %w", ErrInviteLapsed)
+			}
+		} else {
 			if agentRef(agentID) != created {
 				return Redeemed{}, fmt.Errorf("redeem link: %w", domain.ErrAlreadyMember)
 			}
@@ -237,7 +258,9 @@ func (s *Service) redeem(ctx context.Context, token, requestedRole, label string
 			return Redeemed{}, fmt.Errorf("requested role admin: the person does not hold the Admin role")
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE pairing_links SET used_at=$2 WHERE id=$1`, linkID, now); err != nil {
+	// Joining an invite shows the person opened it, even when the page never said so.
+	if _, err := tx.Exec(ctx, `UPDATE pairing_links SET used_at=$2,
+		opened_at=CASE WHEN kind='invite' THEN COALESCE(opened_at,$2) ELSE opened_at END WHERE id=$1`, linkID, now); err != nil {
 		return Redeemed{}, fmt.Errorf("consume link: %w", err)
 	}
 	sessionToken, sessionHash, err := newToken()

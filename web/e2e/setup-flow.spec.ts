@@ -58,13 +58,13 @@ test('setup flow: a new admin opens the plan, connects email in place, skips the
   await expect(continueButton).toBeDisabled();
   await later.click();
 
-  // An invite is created here and its one-time link stays on screen.
+  // An invite is made here and its link stays on screen: this server sends no mail of its own.
   await expect(page).toHaveURL(`${baseURL}/setup/invite`);
   await expect(page.getByRole('heading', { level: 1, name: 'Invite your team' })).toBeVisible();
   await expect(continueButton).toBeDisabled();
-  await page.getByLabel('Invite email').fill(`kim-${suffix}@acme.example`);
-  await page.getByRole('button', { name: 'Create invite' }).click();
-  const link = page.getByRole('textbox', { name: 'One-time invite link' });
+  await page.getByRole('textbox', { name: 'Email addresses' }).fill(`kim-${suffix}@acme.example`);
+  await page.getByRole('button', { name: 'Make 1 link' }).click();
+  const link = page.getByRole('textbox', { name: `Invite link for kim-${suffix}@acme.example` });
   await expect(link).toHaveValue(new RegExp(`^${baseURL}/sign-in\\?token=`));
   await expect(continueButton).toBeEnabled();
   await expect(link).toBeVisible();

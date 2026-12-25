@@ -75,7 +75,27 @@ type Invite struct {
 	ExpiresAt      time.Time  `json:"expires_at"`
 	UsedAt         *time.Time `json:"used_at"`
 	RevokedAt      *time.Time `json:"revoked_at"`
+	// State is one of the InviteState values: what the server knows of the invite and its email.
+	State string `json:"state"`
+	// SentAt is when the mail relay last took an email of the invite; OpenedAt when a person first opened
+	// its page.
+	SentAt   *time.Time `json:"sent_at"`
+	OpenedAt *time.Time `json:"opened_at"`
+	// SendError is why the latest email did not go: "refused" or "gave_up".
+	SendError *string `json:"send_error"`
 }
+
+// The states of an invite, in the order they take precedence.
+const (
+	InviteStateRevoked  = "revoked"
+	InviteStateJoined   = "joined"
+	InviteStateExpired  = "expired"
+	InviteStateOpened   = "opened"
+	InviteStateSending  = "sending"
+	InviteStateSent     = "sent"
+	InviteStateNotSent  = "not_sent"
+	InviteStateLinkMade = "link_made"
+)
 
 type Contact struct {
 	ID   string `json:"id"`
