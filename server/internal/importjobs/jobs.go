@@ -62,6 +62,8 @@ const (
 	CodeNoProgress       = "no_progress"
 	CodeRetryingFailures = "retrying_failed_items"
 	CodeImportError      = "import_error"
+	// CodeEndFailed: the write that closes a run (its end, a sync pass, a switch's check) was refused.
+	CodeEndFailed = "end_failed"
 	// CodeSwitchIncomplete: the reconcile of I have switched found something missing; the key is kept.
 	CodeSwitchIncomplete = "switch_incomplete"
 )

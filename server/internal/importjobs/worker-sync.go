@@ -15,6 +15,9 @@ import (
 // syncErrorWindow is how long passes may fail before the admins are told, once.
 const syncErrorWindow = 24 * time.Hour
 
+// errPassEnd is a sync pass that ran, whose end the database refused.
+var errPassEnd = errors.New("the server could not record the end of the sync pass")
+
 // failedTicketsSQL counts the account's tickets whose import failed: the sync tries them on every pass.
 const failedTicketsSQL = `(SELECT count(*) FROM import_items i WHERE i.workspace_id=import_jobs.workspace_id AND i.source=import_jobs.account_source
 	AND i.entity='ticket' AND i.status='failed')`
@@ -35,10 +38,10 @@ func (r *jobRun) startSync(ctx context.Context, report *freshdesk.Report, encode
 		return nil
 	}, `state='syncing', phase='sync', full_pass_finished_at=$8, status=$4, report=$5, report_markdown=$6, sync_watermark=$7, last_synced_at=$8, sync_changed=0,
 		sync_behind=`+failedTicketsSQL+`, next_run_at=$9, error_code=NULL, error_message=NULL, claim_token=NULL, lease_until=NULL,
-		attempts_without_progress=0, retrying_since=NULL, updated_at=$8`,
+		attempts_without_progress=0, end_failures=0, retrying_since=NULL, updated_at=$8`,
 		report.Status, encoded, report.Markdown(), report.ListedUpTo, now, now.Add(r.worker.options.SyncInterval))
 	if err != nil {
-		return err
+		return r.endFailed(ctx, err, encoded, ptr(report.Markdown()))
 	}
 	r.notifyAdmins(ctx, StateFinished, report.Status, "", encoded)
 	if after := r.worker.options.AfterReport; after != nil {
@@ -64,7 +67,7 @@ func (r *jobRun) switchIncomplete(ctx context.Context, report *freshdesk.Report,
 	}
 	if err := r.update(ctx, `state='sync_paused', status=$4, report=$5, report_markdown=$6, error_code=$7, error_message=$8, claim_token=NULL, lease_until=NULL,
 		attempts_without_progress=0, updated_at=$9`, report.Status, encoded, report.Markdown(), CodeSwitchIncomplete, message, r.now()); err != nil {
-		return err
+		return r.endFailed(ctx, err, encoded, ptr(report.Markdown()))
 	}
 	r.notifySync(ctx, "Freshdesk switch needs a look", message)
 	return nil
@@ -91,7 +94,7 @@ func (r *jobRun) syncPass(ctx context.Context, options freshdesk.Options) error 
 		next = now
 	}
 	r.ended = true
-	return r.updateAnd(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	err = r.updateAnd(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		if report.Changed == 0 {
 			return nil
 		}
@@ -101,6 +104,12 @@ func (r *jobRun) syncPass(ctx context.Context, options freshdesk.Options) error 
 		sync_error_code=NULL, sync_error_message=NULL, sync_error_at=NULL, sync_error_since=NULL, sync_error_notified_at=NULL,
 		next_run_at=$7, claim_token=NULL, lease_until=NULL, attempts_without_progress=0, updated_at=$5`,
 		report.ListedUpTo, now, report.Changed, next)
+	if err == nil || errors.Is(err, errLeaseLost) {
+		return err
+	}
+	// The watermark did not move: the next pass lists the same tickets, and the ledger skips what is done.
+	err = fmt.Errorf("%w: %w", errPassEnd, err)
+	return errors.Join(err, r.syncFail(ctx, err))
 }
 
 // watermark is where the pass lists from: the job's, or when it has none (a sync from before it was
@@ -179,6 +188,8 @@ func (r *jobRun) syncFail(ctx context.Context, err error) error {
 		code = CodeUnavailable
 	case errors.Is(err, freshdesk.ErrImportRunning):
 		code = CodeRunningElsewhere
+	case errors.Is(err, errPassEnd):
+		code = CodeEndFailed
 	}
 	r.flush(ctx)
 	var since, notified *time.Time
