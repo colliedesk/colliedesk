@@ -90,6 +90,7 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `requests avoided: a customer writing a request sees an article first, says it answered them, and Results and the article count one request avoided` (`web/e2e/requests-avoided.spec.ts`)
 - `in your history: a trial reads its Freshdesk history in hours, opens what a number counts, keeps the workspace and starts the switch` (`web/e2e/results-history.spec.ts`; at 1280, then 390)
 - `lookups: an admin connects an MCP server and allows one tool, a draft shows what was looked up, and when the server is down the draft says the lookup failed` (`web/e2e/ai-lookups.spec.ts`)
+- `a group of three: the admin moves a conversation into Billing, and a person of Billing finds it and assigns it among the three` (`web/e2e/groups.spec.ts`)
 
 ## Agent journeys
 
@@ -109,6 +110,7 @@ seeds a second workspace with rows that would fit better, and asserts they are n
 - `log_time` (3 calls, draft token; given a code and the minutes): find the conversation, log the time, give this period's time per company (#119).
 - `resolve_with_fields` (2 calls, draft token; given a conversation): resolve it, be told which required field is empty and what it takes, send the value with the resolve (#443).
 - `invite_team` (1 call, an admin token; given five addresses): invite them all, each with their own outcome (#444).
+- `group_queue` (2 calls, draft token; given a group's name): find the oldest open conversation of the group that nobody owns, take it (#442).
 
 The budgets are in `server/internal/mcpserver/testdata/agent-journeys.json`. A journey must make exactly
 its budget, counted by the test and by the server's `mcp tool call` log lines. When a tool or field saves a

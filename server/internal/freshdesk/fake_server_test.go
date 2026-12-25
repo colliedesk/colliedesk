@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -112,6 +113,14 @@ type fakeFreshdesk struct {
 	// custom_fields of a ticket by id, on the list, the ticket and the archived view.
 	ticketFields []map[string]any
 	customFields map[string]map[string]any
+	// groups are what /api/v2/groups lists, without their agent_ids unless groupListHasAgents, and
+	// /api/v2/groups/{id} reads; ticketGroups are the group_id of a ticket by id, on the list, the
+	// ticket and the archived view.
+	groups             []map[string]any
+	groupListHasAgents bool
+	ticketGroups       map[string]any
+	// activeAgents replaces contact.active of the agents it names by id.
+	activeAgents map[float64]bool
 }
 
 type fakeChanges struct {
@@ -143,6 +152,9 @@ func (f *fakeFreshdesk) tickets() []map[string]any {
 	for _, item := range items {
 		if values := f.customFields[fmt.Sprint(item["id"])]; values != nil {
 			item["custom_fields"] = values
+		}
+		if group, ok := f.ticketGroups[fmt.Sprint(item["id"])]; ok {
+			item["group_id"] = group
 		}
 		for key, value := range f.changed.tickets[fmt.Sprint(item["id"])] {
 			item[key] = value
@@ -337,7 +349,15 @@ func (f *fakeFreshdesk) serveAPI(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, f.list("agents.json"))
 			return
 		}
-		f.page(w, r, f.list("agents.json"))
+		agents := f.list("agents.json")
+		f.mu.Lock()
+		for _, agent := range agents {
+			if active, ok := f.activeAgents[agent["id"].(float64)]; ok {
+				agent["contact"].(map[string]any)["active"] = active
+			}
+		}
+		f.mu.Unlock()
+		f.page(w, r, agents)
 	case r.URL.Path == "/api/v2/companies":
 		f.page(w, r, f.list("companies.json"))
 	case r.URL.Path == "/api/v2/contacts":
@@ -408,6 +428,10 @@ func (f *fakeFreshdesk) serveAPI(w http.ResponseWriter, r *http.Request) {
 		fields := f.ticketFields
 		f.mu.Unlock()
 		f.page(w, r, fields)
+	case r.URL.Path == "/api/v2/groups":
+		f.page(w, r, f.listedGroups())
+	case len(parts) == 2 && parts[0] == "groups":
+		f.group(w, parts[1])
 	case r.URL.Path == "/api/v2/email_configs":
 		if f.emailConfigsStatus != 0 {
 			writeJSON(w, f.emailConfigsStatus, map[string]string{"message": "You are not authorized to perform this action."})
@@ -569,10 +593,11 @@ func (f *fakeFreshdesk) archived(w http.ResponseWriter, id string, n int) {
 func (f *fakeFreshdesk) archivedObject(w http.ResponseWriter, id string) {
 	f.mu.Lock()
 	values := f.customFields[id]
+	group, grouped := f.ticketGroups[id]
 	f.mu.Unlock()
 	data, err := os.ReadFile(filepath.Join("testdata", "archived-"+id+".json"))
 	var ticket map[string]any
-	if values == nil || err != nil {
+	if (values == nil && !grouped) || err != nil {
 		f.object(w, "archived-"+id+".json")
 		return
 	}
@@ -581,8 +606,39 @@ func (f *fakeFreshdesk) archivedObject(w http.ResponseWriter, id string) {
 	if err := decoder.Decode(&ticket); err != nil {
 		f.t.Errorf("fixture archived-%s: %v", id, err)
 	}
-	ticket["custom_fields"] = values
+	if values != nil {
+		ticket["custom_fields"] = values
+	}
+	if grouped {
+		ticket["group_id"] = group
+	}
 	writeJSON(w, http.StatusOK, ticket)
+}
+
+func (f *fakeFreshdesk) listedGroups() []map[string]any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	listed := []map[string]any{}
+	for _, group := range f.groups {
+		row := maps.Clone(group)
+		if !f.groupListHasAgents {
+			delete(row, "agent_ids")
+		}
+		listed = append(listed, row)
+	}
+	return listed
+}
+
+func (f *fakeFreshdesk) group(w http.ResponseWriter, id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, group := range f.groups {
+		if fmt.Sprint(group["id"]) == id {
+			writeJSON(w, http.StatusOK, group)
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"message": "not found"})
 }
 
 func (f *fakeFreshdesk) listedTicket(id string) map[string]any {

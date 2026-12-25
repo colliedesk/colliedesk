@@ -8,7 +8,8 @@ they are **Active** or **Deactivated**, and when they were last active. Seeing t
 row). Enter or Space opens the menu, the arrow keys, Home and End move through it, and Esc closes it and puts
 the focus back on the button; Esc does not leave Settings while the menu is open. To add someone, see
 [Invite your team](invites.md). What each role holds is in
-[Roles and permissions](roles-and-permissions.md).
+[Roles and permissions](roles-and-permissions.md). The **Groups** tab next to **People** holds your
+[groups](groups.md). Deactivating a person keeps their place in their groups.
 
 ## Set a display name
 

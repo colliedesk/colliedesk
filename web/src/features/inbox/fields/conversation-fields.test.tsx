@@ -222,3 +222,18 @@ test('values that fit no field show under the imported ticket, the rest behind S
   fireEvent.click(screen.getByRole('button', { name: 'Show 2 more' }));
   expect(screen.getByText('Old 4')).toBeInTheDocument();
 });
+
+// The group at the source (#442) is written only while it is not the group the conversation is in.
+test('the imported ticket says its group in Freshdesk only where it differs from the current one', async () => {
+  const client = new QueryClient();
+  const seed = (id: string, group: string, was: { id: string; name: string }) => client.setQueryData(['conversations', 'one', id], { group: { id: uuid(1), name: group, archived: false }, origin: { group: was } });
+  seed('moved', 'Technical', { id: '4300121', name: 'Billing' });
+  seed('same', 'Billing', { id: '4300121', name: 'Billing' });
+  seed('gone', 'Billing', { id: '4300122', name: '' });
+  const view = render(<QueryClientProvider client={client}><OriginValues id="moved" /></QueryClientProvider>);
+  expect(screen.getByText('Group in Freshdesk').parentElement).toHaveTextContent('Group in FreshdeskBilling');
+  view.rerender(<QueryClientProvider client={client}><OriginValues id="same" /></QueryClientProvider>);
+  expect(screen.queryByText('Group in Freshdesk')).not.toBeInTheDocument();
+  view.rerender(<QueryClientProvider client={client}><OriginValues id="gone" /></QueryClientProvider>);
+  expect(screen.getByText('Group in Freshdesk').parentElement).toHaveTextContent('4300122');
+});

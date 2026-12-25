@@ -1,6 +1,7 @@
 // The words of the team's own fields in the inbox (#443). One name for the rule everywhere: Needed to resolve.
 
 export const fieldMessages = {
+  groupInFreshdesk: 'Group in Freshdesk',
   fields: 'Fields',
   none: 'None',
   needed: 'Needed',

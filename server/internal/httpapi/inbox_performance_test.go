@@ -21,6 +21,8 @@ func TestInboxListLatencyBudget(t *testing.T) {
 	seedInboxBudget(t, pool, "Performance Workspace B", "other-workspace")
 	fields := seedInboxFields(t, pool, "Performance Workspace A")
 	seedInboxFields(t, pool, "Performance Workspace B")
+	group := seedInboxGroups(t, pool, "Performance Workspace A")
+	seedInboxGroups(t, pool, "Performance Workspace B")
 
 	// The chats are there, and the inbox reads them: a page has rows that may tell their customer.
 	var page struct {
@@ -71,6 +73,11 @@ func TestInboxListLatencyBudget(t *testing.T) {
 		"field=" + fields.plan + ".none",
 		"field=" + fields.unused + ".none&counts=true",
 		"status=open&counts=true&field=" + fields.plan + "." + fields.option + "," + fields.due + ".min.2026-03-01," + fields.unused + ".none",
+		// Groups: the person's own (20 of 100), none, both, and one.
+		"group=mine&counts=true",
+		"group=none&counts=true",
+		"status=open&counts=true&group=mine,none",
+		"group=" + group,
 	} {
 		p95 := inboxP95(t, api, tokenA, "/api/v1/conversations?page_size=100&"+query)
 		t.Logf("inbox p95: %s=%s", query, p95)
@@ -135,6 +142,39 @@ func seedInboxBudget(t *testing.T, pool *pgxpool.Pool, workspaceName, messageBod
 		SELECT $1::uuid,p.conversation_id,i.id,'opened' FROM items i JOIN placed p ON p.n=split_part(i.body,' ',2)::int`, workspaceID); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// seedInboxGroups gives a workspace 100 groups, the first 20 with its admin, and spreads its
+// conversations over them and over no group. It returns one of the admin's groups.
+func seedInboxGroups(t *testing.T, pool *pgxpool.Pool, workspaceName string) string {
+	t.Helper()
+	ctx := context.Background()
+	var workspaceID string
+	if err := pool.QueryRow(ctx, `SELECT id::text FROM workspaces WHERE name=$1`, workspaceName).Scan(&workspaceID); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []string{
+		`INSERT INTO agent_groups(workspace_id,name,created_at) SELECT $1,'Load group '||n,now()+(n||' milliseconds')::interval FROM generate_series(1,100) n`,
+		`INSERT INTO agent_group_members(workspace_id,group_id,agent_id,source)
+			SELECT $1,g.id,a.id,'person' FROM (SELECT id FROM agent_groups WHERE workspace_id=$1 ORDER BY created_at LIMIT 20) g
+			CROSS JOIN agents a WHERE a.workspace_id=$1`,
+		`WITH placed AS (SELECT id,row_number() OVER (ORDER BY id) AS n FROM conversations WHERE workspace_id=$1),
+			held AS (SELECT id,row_number() OVER (ORDER BY created_at)-1 AS n FROM agent_groups WHERE workspace_id=$1)
+			UPDATE conversations c SET group_id=held.id,group_source='person' FROM placed JOIN held ON held.n=placed.n%101
+			WHERE c.workspace_id=$1 AND c.id=placed.id`,
+	} {
+		if _, err := pool.Exec(ctx, step, workspaceID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `ANALYZE conversations, agent_groups, agent_group_members`); err != nil {
+		t.Fatal(err)
+	}
+	var group string
+	if err := pool.QueryRow(ctx, `SELECT id::text FROM agent_groups WHERE workspace_id=$1 ORDER BY created_at LIMIT 1`, workspaceID).Scan(&group); err != nil {
+		t.Fatal(err)
+	}
+	return group
 }
 
 type inboxFields struct{ plan, option, due, unused string }

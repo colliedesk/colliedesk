@@ -98,8 +98,8 @@ func TestBulkUpdateSetsStatusAssigneeAndTags(t *testing.T) {
 	targets := f.ids[:2]
 
 	code, body := f.patch(t, targets, map[string]any{"status": "resolved"})
-	if code != http.StatusOK || body != `{"told":0,"updated":2}`+"\n" {
-		t.Fatalf("set status: status=%d body=%q, want 200 {\"updated\":2}", code, body)
+	if code != http.StatusOK || body != `{"told":0,"unassigned":0,"updated":2}`+"\n" {
+		t.Fatalf("set status: status=%d body=%q, want 200 with 2 updated", code, body)
 	}
 	code, body = f.patch(t, targets, map[string]any{"assignee_id": f.agentID})
 	if code != http.StatusOK {

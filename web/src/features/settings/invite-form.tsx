@@ -32,6 +32,11 @@ export interface InviteFormProps {
   onSend: (delivery: InviteDelivery, entries: TypedAddress[]) => void;
 }
 
+// NoSeats is the line said when no seat is left, with what the person can do about it.
+export function NoSeats({ billingLink, canRevoke }: { billingLink: boolean; canRevoke: boolean }) {
+  return <><b>{m.noSeats}</b>{' '}{billingLink && canRevoke ? <>{m.noSeatsRest}{' '}<a href="/settings/billing">{m.changePlanInline}</a>.</> : m.noSeatsAdmin}</>;
+}
+
 export function InviteForm({ text, onText, roles, chosen, onRoles, canEmail, seatsLeft, noSeatsId, canRevoke, billingLink, sending, failure, onSend }: InviteFormProps) {
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -54,7 +59,7 @@ export function InviteForm({ text, onText, roles, chosen, onRoles, canEmail, sea
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submit(canEmail ? 'email' : 'link'); }
   };
   const label = sending ? (sending === 'link' ? m.makingLinks : m.sending) : over > 0 ? (canEmail ? m.sendFirst : m.makeFirst) : canEmail ? m.send(people) : m.makeLinks(people);
-  const warning = noSeats ? <><b>{m.noSeats}</b>{' '}{billingLink && canRevoke ? <>{m.noSeatsRest}{' '}<a href="/settings/billing">{m.changePlanInline}</a>.</> : m.noSeatsAdmin}</>
+  const warning = noSeats ? <NoSeats billingLink={billingLink} canRevoke={canRevoke} />
     : over > 0 ? <><b>{m.overFifty}</b>{' '}{m.overFiftyRest(over)}</>
       : seatsLeft !== null && people > seatsLeft ? <><b>{m.fewSeats(seatsLeft)}</b>{' '}{m.fewSeatsRest}{billingLink && <>{' '}<a href="/settings/billing">{m.changePlan}</a></>}</>
         : undefined;

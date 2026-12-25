@@ -113,3 +113,39 @@ test('editing, Runs is words and a lock, not a control; the server’s refusals 
   fireEvent.change(sheet.getByLabelText('For more than, hours'), { target: { value: '6' } });
   expect(sheet.getByLabelText('For more than, hours')).not.toHaveAttribute('aria-invalid');
 });
+
+// Put in group (#442): before Assign to, offered where the workspace has groups.
+const billing = { id: '00000000-0000-4000-8000-000000000101', name: 'Billing', archived_at: null };
+const region = { id: '00000000-0000-4000-8000-000000000102', name: 'Old region', archived_at: '2026-12-01T00:00:00Z' };
+
+test('a rule puts a conversation in a group, listed before Assign to, and no group asks nothing', async () => {
+  const { sheet, onSave } = editor({ groups: [billing, region], preset: true });
+  const form = within(sheet);
+  const group = form.getByRole('combobox', { name: 'Put in group' });
+  expect(within(group).getAllByRole('option').map((option) => option.textContent)).toEqual(['Don’t change', 'Billing']);
+  expect(group.compareDocumentPosition(form.getByRole('combobox', { name: 'Assign to' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(form.getByRole('button', { name: 'About Put in group' })).toHaveAccessibleDescription('An open or pending conversation whose assignee is not in the group becomes unassigned, unless this rule also assigns it.');
+  fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Invoices' } });
+  fireEvent.change(form.getByLabelText('Condition 1: value'), { target: { value: 'invoice' } });
+  fireEvent.change(group, { target: { value: billing.id } });
+  await act(async () => { fireEvent.click(form.getByRole('button', { name: 'Add rule' })); });
+  expect(inputOf(onSave.mock.calls[0]![0]).actions).toEqual({ assignee_id: null, tag_ids: [], priority: null, status: null, group_id: billing.id });
+});
+
+test('a rule keeps an archived group chosen, says it is skipped, and can drop it', async () => {
+  const rule = { ...waiting, actions: { ...waiting.actions, group: { id: region.id, name: 'Old region', archived: true } } };
+  const { sheet, onSave } = editor({ rule, groups: [billing, region] });
+  const form = within(sheet);
+  const group = form.getByRole('combobox', { name: 'Put in group' });
+  expect(group).toHaveValue(region.id);
+  expect(within(group).getByRole('option', { name: 'Old region (archived)' })).toBeInTheDocument();
+  expect(sheet).toHaveTextContent('Old region is archived. Pick another group, or Don’t change.');
+  fireEvent.change(group, { target: { value: '' } });
+  await act(async () => { fireEvent.click(form.getByRole('button', { name: 'Save rule' })); });
+  expect(inputOf(onSave.mock.calls[0]![0]).actions).toMatchObject({ group_id: null });
+});
+
+test('a workspace with no group has no Put in group', () => {
+  const { sheet } = editor({ groups: [] });
+  expect(within(sheet).queryByRole('combobox', { name: 'Put in group' })).toBeNull();
+});

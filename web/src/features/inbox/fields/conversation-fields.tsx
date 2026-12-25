@@ -289,7 +289,12 @@ export function OriginValues(props: OriginProps) {
 // A row of the list comes without them: they are read from the conversation itself, which the inbox has fetched.
 function Unmapped({ id, values }: OriginProps) {
   const detail = useQuery<Conversation>({ queryKey: ['conversations', 'one', id], queryFn: skipToken });
-  return <Values values={detail.data?.origin?.custom_fields ?? values ?? []} />;
+  // The group it was in at the source (#442), while it is not the group it is in now.
+  const was = detail.data?.origin?.group as { id: string; name: string } | undefined;
+  return <>
+    {was && was.name !== detail.data?.group?.name && <dl className="cf-origin"><div><dt>{m.groupInFreshdesk}</dt><dd>{was.name || was.id}</dd></div></dl>}
+    <Values values={detail.data?.origin?.custom_fields ?? values ?? []} />
+  </>;
 }
 
 function Values({ values }: { values: NonNullable<OriginProps['values']> }) {

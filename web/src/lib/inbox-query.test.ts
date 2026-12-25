@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { apiQuery, inboxQueryFromSearch, isDefaultQuery } from './inbox-query';
+import { activeFilterCount } from './inbox-scope';
 import { filtersOf, queryOf, withoutValue } from './inbox-query-edit';
 
 test('the address keeps only the filters the inbox knows, in the types it uses', () => {
@@ -127,4 +128,12 @@ test('a number of the imported history opens its conversations, one question too
 test('a condition on a team field is kept in the address, one without its field id is dropped', () => {
   const id = '2f0c1c9e-6a3b-4a0d-9e1b-0d6b2a9c7b11';
   expect(inboxQueryFromSearch({ field: `${id}.none,${id}.min.50,nonsense` }).field).toBe(`${id}.none,${id}.min.50`);
+});
+
+test('a group filter keeps ids, mine and none, is saved in a view and counted on Filter', () => {
+  const group = '44444444-4444-4444-8444-444444444444';
+  expect(inboxQueryFromSearch({ group: `${group},mine,none,theirs` })).toEqual({ group: `${group},mine,none` });
+  expect(apiQuery({ group: 'mine' }, 1)).toBe('group=mine&sort=due&status=open&page=1&page_size=50');
+  expect(queryOf(filtersOf({ group, status: 'all' }))).toEqual({ group, status: 'all' });
+  expect(activeFilterCount({ group })).toBe(1);
 });

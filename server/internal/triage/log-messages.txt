@@ -364,6 +364,7 @@ log	invite email not sent, will retry
 log	invite email not settled
 log	invite email rejected for good
 log	invite emails
+log	join imported groups
 log	keep a mailbox grant alive
 log	keep rotated mailbox grant
 log	knowledge base email dropped
@@ -614,6 +615,7 @@ sentence	channel type %s: shared scope %q must be one of its scopes
 sentence	check attachment key
 sentence	check conversation field use
 sentence	check database role %s
+sentence	check group use
 sentence	check migration %s
 sentence	check request login %s
 sentence	check stored file
@@ -651,6 +653,7 @@ sentence	find an open help center
 sentence	find collections taken off the primary help center
 sentence	find conversations to keep
 sentence	find imported fields
+sentence	find imported groups
 sentence	find imported help centers
 sentence	find knowledge base articles to keep
 sentence	find knowledge base translations to keep
@@ -685,6 +688,7 @@ sentence	load subscriptions
 sentence	load trial end
 sentence	lock attachment object
 sentence	lock conversation fields
+sentence	lock imported groups
 sentence	lock the test template
 sentence	look up the test template
 sentence	look up the workspace
@@ -742,6 +746,9 @@ sentence	refusing redirect to %s
 sentence	refusing to connect to a port other than 80 or 443
 sentence	refusing to connect to a private, loopback or link-local address
 sentence	remove imported field
+sentence	remove imported group
+sentence	remove imported group members
+sentence	remove waiting group members
 sentence	row-level security is not set up in this schema; run `collie migrate` first
 sentence	save configuration
 sentence	scope transaction to help center

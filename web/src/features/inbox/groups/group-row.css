@@ -1,0 +1,31 @@
+/* Details → Group, and Assignee while the conversation is in a group (group-row.tsx, a lazy part), and the group and people
+   menus of the bulk bar. In the details both are the Tags row's menu (.property-menu: the value wraps, the arrow shows on
+   hover) with a mark in the 16 px column every property has. */
+.grp-pick summary > .grp-mark { position: absolute; left: var(--space-2); top: 50%; display: grid; place-items: center; width: 16px; height: 16px; translate: 0 -50%; color: var(--text-3); }
+.grp-pick summary > .grp-mark svg { width: 14px; height: 14px; }
+.details-panel .grp-pick summary { min-height: 28px; padding-block: var(--space-1); font-size: var(--fs-ui); font-weight: 400; }
+.grp-pick summary > [data-none] { color: var(--text-3); }
+.grp-ring { width: 12px; height: 12px; border: 1.5px solid var(--text-2); border-radius: var(--radius-full); background: var(--surface-3); }
+.grp-ring[data-none] { border: 1.5px dashed var(--text-3); background: none; }
+/* Someone who may not change it reads the value in the same place. */
+.details-panel .property-row > .grp-fixed { padding-left: var(--space-8); color: var(--text-1); font-size: var(--fs-ui); overflow-wrap: anywhere; }
+.grp-pick .action-popover { max-height: min(22rem, 60dvh); padding: 0; }
+.grp-pick .action-popover button { display: grid; grid-template-columns: 16px minmax(0, 1fr); justify-items: start; min-height: 30px; height: auto; padding-block: var(--space-1); white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.grp-pick .action-popover button > svg { width: 14px; height: 14px; color: var(--text-1); }
+.grp-pick .action-popover small { color: var(--text-3); font-size: var(--fs-label); }
+.grp-pick .action-popover input { width: 100%; font-weight: 400; }
+.grp-pick .action-popover p { font-weight: 400; }
+.grp-pick .action-popover p { margin: 0; padding: var(--space-2); color: var(--text-3); font-size: var(--fs-label); line-height: 16px; }
+.grp-pick .action-popover :is(.grp-last, ul + button) { margin-top: var(--space-1); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); }
+.grp-menu { display: grid; gap: 2px; min-width: 0; padding: var(--space-1); }   /* the inset is inside it: a press on the edge keeps the menu open */
+.grp-menu:focus { outline: none; }   /* it only keeps the focus inside the menu */
+.grp-pick ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.grp-pick li > button { width: 100%; }
+/* What a move did to the assignee, right under the row that did it, as wide as the panel: at 240 px it is three lines. */
+.grp-said { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); margin: 2px 0 var(--space-2); color: var(--text-1); font-size: var(--fs-small); line-height: 18px; overflow-wrap: anywhere; }
+.details-panel .grp-said .link-button { color: var(--accent-text); text-decoration: underline; }
+@media (pointer: coarse), (max-width: 30rem) {
+  .details-panel .grp-pick summary { min-height: var(--touch); }
+  .grp-pick .action-popover :is(button, input) { min-height: var(--touch); }
+  .grp-pick .action-popover input { font-size: 16px; }
+}

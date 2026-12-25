@@ -67,6 +67,8 @@ type inboxArgs struct {
 	Query           string     `json:"query"`
 	Result          string     `json:"result"`
 	Report          string     `json:"report"`
+	// Group takes names, ids, "mine" and "none".
+	Group stringList `json:"group"`
 	// Fields are conditions on conversation fields, by name.
 	Fields []fieldCondition `json:"fields"`
 	Limit  int              `json:"limit"`
@@ -193,6 +195,13 @@ func (c *call) inboxQuery(args inboxArgs) (url.Values, error) {
 		if value != nil {
 			query.Set(key, strconv.FormatBool(*value))
 		}
+	}
+	if len(args.Group) > 0 {
+		filter, err := c.groupFilter(args.Group)
+		if err != nil {
+			return nil, err
+		}
+		set("group", filter)
 	}
 	if len(args.Fields) > 0 {
 		filter, err := c.fieldFilter(args.Fields)

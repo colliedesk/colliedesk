@@ -9,6 +9,8 @@ import { useCheckout } from '../settings/use-checkout';
 import { useCheckoutWait } from '../settings/use-checkout-wait';
 import { can } from '../../lib/can';
 import { LockedScreen } from './locked-screen';
+import { SeatPausedScreen } from './seat-paused-screen';
+import { messages } from '../../messages';
 import { TrialEmailsSetting } from '../settings/trial-emails-setting';
 
 // While the payment provider confirms a new subscription the plan is still free; poll briefly (as billing does).
@@ -16,8 +18,16 @@ const confirmPollMs = 2000;
 
 const unpaid = (plan: string | undefined) => plan === 'trial' || plan === 'none';
 
-// LockedRoute is the whole view of a locked workspace. Only admins read billing and may pay or export.
-export function LockedRoute({ me }: { me: Me }) {
+// LockedRoute is the whole view of a locked workspace, or of an agent whose seat is paused (paused). It stays out of the
+// first bundle: few people ever see it.
+export function LockedRoute({ me, paused, leaveTo, onSignOut }: { me: Me; paused: boolean; leaveTo: (url: string) => void; onSignOut: () => void }) {
+  return paused && me.plan
+    ? <SeatPausedScreen plan={messages.plans[me.plan.plan]} isAdmin={can(me, 'billing:manage')} leaveTo={leaveTo} onSignOut={onSignOut} />
+    : <LockedPlan me={me} />;
+}
+
+// Only admins read billing and may pay or export.
+function LockedPlan({ me }: { me: Me }) {
   const client = useQueryClient();
   const isAdmin = can(me, 'billing:read');
   // The trial emails choice, where the server sends them: an email after the trial links here to stop them.
