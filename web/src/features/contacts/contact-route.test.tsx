@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { ContactRoute } from './contact-route';
 
-const api = vi.hoisted(() => ({ me: vi.fn(), contact: vi.fn(), conversations: vi.fn(), undoMerge: vi.fn(), contacts: vi.fn() }));
+const api = vi.hoisted(() => ({ me: vi.fn(), contact: vi.fn(), conversations: vi.fn(), undoMerge: vi.fn(), contacts: vi.fn(), setCompany: vi.fn() }));
 vi.mock('./contact-api', async (importOriginal) => ({ ...(await importOriginal<typeof import('./contact-api')>()), contactApi: api }));
 vi.mock('../../api/client', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api/client')>()), api }));
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn(), useParams: () => ({ contactId: '11111111-1111-4111-8111-111111111111' }) }));
@@ -29,10 +29,40 @@ test('the history page stays within the pages the customer has after an undo', a
     return { items: page === 1 ? [row(1)] : [row(26)], page, page_size: 25 };
   });
   api.undoMerge.mockImplementation(async () => { api.contact.mockResolvedValue(contact(10)); return { ...merge, undone_at: '2026-02-02T00:00:00Z' }; });
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ContactRoute /></QueryClientProvider>);
+  const reportIsStale = draw();
   fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
   expect(await screen.findByText('Question 26')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Undo merge of dana@home.example' }));
   expect(await screen.findByText('Question 1')).toBeInTheDocument();
   await waitFor(() => expect(api.conversations).toHaveBeenLastCalledWith(expect.stringContaining('page=1')));
+  expect(reportIsStale()).toBe(true);
+});
+
+const draw = () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['time-report', 'from', 'to'], {});
+  render(<QueryClientProvider client={client}><ContactRoute /></QueryClientProvider>);
+  return () => client.getQueryState(['time-report', 'from', 'to'])!.isInvalidated;
+};
+
+test('without contacts:update there is no Rename and no company button', async () => {
+  api.me.mockResolvedValue({ timezone: 'UTC', permissions: ['contacts:read'] });
+  api.contact.mockResolvedValue({ ...contact(0), organization: 'Northwind' });
+  api.conversations.mockResolvedValue({ items: [], page: 1, page_size: 25 });
+  draw();
+  expect(await screen.findByText('Northwind')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Change company' })).toBeNull();
+});
+
+test('a changed company has the time report read again', async () => {
+  api.me.mockResolvedValue({ timezone: 'UTC', permissions: ['contacts:read', 'contacts:update'] });
+  api.contact.mockResolvedValue(contact(0));
+  api.conversations.mockResolvedValue({ items: [], page: 1, page_size: 25 });
+  api.setCompany.mockResolvedValue(contact(0));
+  const reportIsStale = draw();
+  fireEvent.click(await screen.findByRole('button', { name: 'Add company' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Company' }), { target: { value: 'Northwind' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save company' }));
+  await waitFor(() => expect(reportIsStale()).toBe(true));
 });

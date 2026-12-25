@@ -56,6 +56,14 @@ func fixesList(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if args.ConversationID != "" {
+		for key := range arguments {
+			if key != "conversation_id" {
+				return nil, &toolError{"conversation_id lists every fix of that conversation in one page: leave out " + key + "."}
+			}
+		}
+		return conversationFixesList(c, arguments)
+	}
 	query := url.Values{}
 	if args.Group != "" {
 		query.Set("group", args.Group)
@@ -122,6 +130,19 @@ func codingAgentAnswer(c *call, method, path string, body any) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"coding_agent": agent}, nil
+}
+
+func codingAgentSet(c *call, arguments map[string]any) (any, error) {
+	if enabled, _ := arguments["enabled"].(bool); enabled {
+		if _, given := arguments["consent_version"]; !given {
+			return nil, &toolError{"Turning a coding agent on needs consent_version: the consent_version of colliedesk_autofix_settings_get, after the person you work for agreed to it."}
+		}
+		return codingAgentEnable(c, arguments)
+	}
+	if _, given := arguments["consent_version"]; given {
+		return nil, &toolError{"consent_version goes with enabled true."}
+	}
+	return codingAgentDisable(c, arguments)
 }
 
 func codingAgentEnable(c *call, arguments map[string]any) (any, error) {

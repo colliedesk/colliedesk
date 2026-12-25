@@ -41,7 +41,7 @@ func (e *importEnv) linkOptions(options *freshdesk.Options) {
 func (e *importEnv) setHelpCenter(t *testing.T, enabled bool) {
 	t.Helper()
 	if _, err := e.pool.Exec(context.Background(), `INSERT INTO help_centers(workspace_id,enabled,content_version,updated_at) VALUES($1,$2,1,now())
-		ON CONFLICT (workspace_id) DO UPDATE SET enabled=EXCLUDED.enabled`, e.workspaceID, enabled); err != nil {
+		ON CONFLICT (workspace_id) WHERE primary_help_center DO UPDATE SET enabled=EXCLUDED.enabled`, e.workspaceID, enabled); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -190,7 +190,7 @@ func TestImportLeavesChangedContentAndAnOffHelpCenterAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	replyText := reply.Body + " Edited."
-	if _, err := data.UpdateSavedReply(context.Background(), env.workspaceID, store.Actor{}, reply.ID, seen, nil, &replyText); err != nil {
+	if _, err := data.UpdateSavedReply(context.Background(), env.workspaceID, store.Actor{}, reply.ID, seen, nil, &replyText, nil); err != nil {
 		t.Fatal(err)
 	}
 	env.setHelpCenter(t, true)
@@ -322,7 +322,7 @@ func TestImportRewritesEveryShapeOfOldLinkAndListsWhatItCannot(t *testing.T) {
 		left[link.Entity+" "+link.FreshdeskID+" "+link.URL] = link.Reason
 	}
 	wantLeft := map[string]string{
-		"kb_article 101 " + api + "/support/tickets/new":                          freshdesk.LinkNoNewPage,
+		"kb_article 101 " + api + "/support/tickets/new":                          freshdesk.LinkRequestFormOff,
 		"kb_article 101 https://help.acme.example/support/solutions/articles/104": freshdesk.LinkUnknownHost,
 	}
 	if fmt.Sprint(left) != fmt.Sprint(wantLeft) {
@@ -346,7 +346,7 @@ func TestImportRewritesEveryShapeOfOldLinkAndListsWhatItCannot(t *testing.T) {
 	if body := env.kbArticles(t, env.workspaceID)["101"].Body; !strings.Contains(body, "[portal]("+guide+")") || !strings.Contains(body, "[portal home]("+helpCenterAddress+")") {
 		t.Errorf("article 101 after naming the old help center:\n%s", body)
 	}
-	if len(again.Links.Left) != 1 || again.Links.Left[0].Reason != freshdesk.LinkNoNewPage {
+	if len(again.Links.Left) != 1 || again.Links.Left[0].Reason != freshdesk.LinkRequestFormOff {
 		t.Errorf("left after naming the old help center = %+v", again.Links.Left)
 	}
 }

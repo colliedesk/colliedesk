@@ -1,8 +1,8 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ArticleRoute } from './article-editor';
-import { article, collections, ids, json, me, refusal, serve } from './kb.test.fixture';
+import { article, collections, ids, json, me, refusal, serve, noStats } from './kb.test.fixture';
 
 const navigate = vi.hoisted(() => vi.fn());
 const blocker = vi.hoisted(() => vi.fn());
@@ -21,18 +21,21 @@ vi.mock('./media-api', async (original) => ({
       expires_at: '2026-10-22T00:00:00Z', media_id: null, created_by: null, created_at: '2026-10-21T00:00:00Z' }, offset: String(first + part.size) };
   },
 }));
-afterEach(() => { navigate.mockReset(); blocker.mockReset(); vi.unstubAllGlobals(); });
+afterEach(() => { navigate.mockReset(); blocker.mockReset(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 // settle waits for the editor to tell the page of what was typed, as it does a moment after typing stops.
 const settle = () => act(() => new Promise((resolve) => { setTimeout(resolve, 150); }));
 const uploaded = { id: ids.image, kind: 'image', content_type: 'image/png', size: 4, sha256: 'ab', url: `/api/v1/kb/images/${ids.image}`, name: 'login screen', alt: '', width: 1, height: 1,
   duration_ms: null, codecs: [], thumbnail_url: null, poster_url: null, kept: false, deleted_at: null, created_at: '2026-10-02T00:00:00Z', updated_at: '2026-10-02T00:00:00Z' };
 
-function open(props: { articleId?: string; collectionId?: string }) {
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ArticleRoute {...props} /></QueryClientProvider>);
+function open(props: { articleId?: string; collectionId?: string }, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  render(<QueryClientProvider client={client}><ArticleRoute {...props} /></QueryClientProvider>);
+  return client;
 }
 
-const base = { 'GET /api/v1/auth/me': () => json(200, me), 'GET /api/v1/kb/collections': () => json(200, { items: collections }) };
+const noVotes = { article_id: ids.article, helpful: 0, not_helpful: 0, imported: { helpful: 0, not_helpful: 0 }, votes: [], resets: [] };
+const base = { 'GET /api/v1/auth/me': () => json(200, me), 'GET /api/v1/kb/collections': () => json(200, { items: collections }),
+  [`GET /api/v1/kb/articles/${ids.article}/votes`]: () => json(200, noVotes), [`GET /api/v1/kb/articles/${ids.article}/stats`]: () => json(200, noStats) };
 
 test('a new article is saved as a draft in the collection it was started from, then opens as itself', async () => {
   const calls = serve({ ...base, 'POST /api/v1/kb/articles': () => json(201, article({ title: 'Reset your password', body_md: '# Steps' })) });
@@ -43,6 +46,141 @@ test('a new article is saved as a draft in the collection it was started from, t
   fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/knowledge/articles/$articleId', params: { articleId: ids.article }, replace: true }));
   expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ collection_id: ids.setup, title: 'Reset your password', body_md: '# Steps', status: 'draft' });
+});
+
+test('an article a sent reply contradicts says it may be out of date and lists the reply', async () => {
+  const conflicts = { article_id: ids.article, open: 1, conflicts: [{ id: '11111111-1111-4111-8111-111111111111', reason: 'The reply says 48 hours, the article 24.',
+    created_at: '2026-11-20T09:00:00Z', reply: { message_id: '11111111-1111-4111-8111-111111111119', excerpt: 'The link works for 48 hours.', author: { agent_id: null, name: 'Bea' },
+      sent_at: '2026-11-20T08:59:00Z', conversation: null }, cleared_at: null, cleared_by: null, cleared_with_token: null }] };
+  serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ open_conflicts: 1 })),
+    [`GET /api/v1/kb/articles/${ids.article}/conflicts`]: () => json(200, conflicts) });
+  open({ articleId: ids.article });
+  const box = await screen.findByRole('region', { name: 'May be out of date' });
+  expect(await within(box).findByText('The link works for 48 hours.')).toBeInTheDocument();
+});
+
+test('an article no reply contradicts loads no conflicts', async () => {
+  const calls = serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article()) });
+  open({ articleId: ids.article });
+  await screen.findByRole('region', { name: 'Readers\' votes' });
+  expect(screen.queryByRole('region', { name: 'May be out of date' })).not.toBeInTheDocument();
+  expect(calls.some((call) => call.path.endsWith('/conflicts'))).toBe(false);
+});
+
+// The sent replies the small model flagged on the article, open first; cleared ones stay listed below.
+const conflictsPath = `/api/v1/kb/articles/${ids.article}/conflicts`;
+const flag = (n: number, cleared = false) => ({ id: `1111111${n}-1111-4111-8111-111111111111`, reason: 'The reply says 48 hours, the article 24.', created_at: '2026-11-20T09:00:00Z',
+  reply: { message_id: `1111111${n}-1111-4111-8111-111111111119`, excerpt: `Reply ${n}: the link works for 48 hours.`, author: { agent_id: null, name: 'Bea' }, sent_at: '2026-11-20T08:59:00Z', conversation: null },
+  cleared_at: cleared ? '2026-11-21T10:00:00Z' : null, cleared_by: cleared ? { agent_id: me.agent.id, name: 'Ada' } : null, cleared_with_token: null });
+const replies = (open: number, total: number) => ({ article_id: ids.article, open, conflicts: Array.from({ length: total }, (_, at) => flag(at + 1, at >= open)) });
+type Cached = { open_conflicts: number; updated_at: string };
+// pageNotice is the editor's line for screen readers: what just happened, said once.
+// conflictsBox is the box whatever its heading says.
+const conflictsBox = () => document.querySelector('section.kb-conflicts-box');
+const pageNotice = () => document.querySelector('main > p.sr-only[role="status"]');
+
+test('clearing the last flag removes the box at once, keeps what is typed, and the list and the article read none open', async () => {
+  const flagged = article({ open_conflicts: 2 });
+  const calls = serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, flagged),
+    [`GET ${conflictsPath}`]: () => json(200, replies(2, 2)), [`POST ${conflictsPath}/clear`]: () => json(200, replies(0, 2)) });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['kb-articles', 'approved'], { items: [] });
+  open({ articleId: ids.article }, client);
+  const box = await screen.findByRole('region', { name: 'May be out of date' });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Reset your password in two steps' } });
+  const before = calls.length;
+  fireEvent.click(await within(box).findByRole('button', { name: 'Clear the flag' }));
+  await waitFor(() => expect(conflictsBox()).toBeNull());
+  expect(screen.queryByRole('region', { name: 'Replies that disagreed' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: 'Replies, open first' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Clear the flag' })).not.toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Reset your password in two steps');
+  expect(pageNotice()).toHaveTextContent('Flag cleared. The replies stay on record.');
+  const cached = client.getQueryData<Cached>(['kb-article', ids.article]);
+  expect(cached?.open_conflicts).toBe(0);
+  expect(cached?.updated_at).toBe(flagged.updated_at);
+  expect(client.getQueryState(['kb-articles', 'approved'])?.isInvalidated).toBe(true);
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'Readers\' votes' })).toHaveFocus());
+  // Only the lists that show the mark are read again: not the tree, the trash or a help center's home.
+  const after = calls.slice(before).filter((call) => call.method === 'GET').map((call) => call.path);
+  expect(after.filter((path) => path.endsWith('/kb/collections') || path.includes('trash') || path.includes('help-center'))).toEqual([]);
+});
+
+test('clearing one of several keeps the box with the count the server answered', async () => {
+  serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ open_conflicts: 2 })),
+    [`GET ${conflictsPath}`]: () => json(200, replies(2, 2)), [`POST ${conflictsPath}/clear`]: () => json(200, replies(1, 3)) });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['kb-articles', 'approved'], { items: [] });
+  open({ articleId: ids.article }, client);
+  const box = await screen.findByRole('region', { name: 'May be out of date' });
+  fireEvent.click(await within(box).findByRole('button', { name: 'Clear the flag' }));
+  expect(await within(box).findByText('1 sent reply says something the article does not.')).toBeInTheDocument();
+  await waitFor(() => expect(client.getQueryData<Cached>(['kb-article', ids.article])?.open_conflicts).toBe(1));
+  expect(client.getQueryState(['kb-articles', 'approved'])?.isInvalidated).toBe(true);
+  expect(within(box).getByRole('button', { name: 'Clear the flag' })).toBeInTheDocument();
+  expect(pageNotice()).not.toHaveTextContent('Flag cleared');
+});
+
+test('a flag cleared elsewhere leaves when the replies are read again', async () => {
+  let openNow = 2;
+  serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ open_conflicts: openNow })),
+    [`GET ${conflictsPath}`]: () => json(200, replies(openNow, 2)) });
+  const client = open({ articleId: ids.article }, new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 } } }));
+  const box = await screen.findByRole('region', { name: 'May be out of date' });
+  expect(await within(box).findByText('2 sent replies say something the article does not.')).toBeInTheDocument();
+  const title = screen.getByRole('textbox', { name: 'Title' });
+  title.focus();
+  // Another tab, or an AI agent through MCP, clears the flag; the page reads the replies again when its window comes back.
+  openNow = 0;
+  act(() => { focusManager.setFocused(false); });
+  act(() => { focusManager.setFocused(true); });
+  await waitFor(() => expect(conflictsBox()).toBeNull());
+  expect(client.getQueryData<Cached>(['kb-article', ids.article])?.open_conflicts).toBe(0);
+  expect(title).toHaveFocus();
+  expect(pageNotice()).not.toHaveTextContent('Flag cleared');
+  act(() => { focusManager.setFocused(undefined); });
+});
+
+test('replies cached from an earlier clear do not hide a new flag before they are read again', async () => {
+  let answer: (response: Response) => void = () => {};
+  const calls = serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ open_conflicts: 1 })),
+    [`GET ${conflictsPath}`]: () => new Promise<Response>((resolve) => { answer = resolve; }) });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+  client.setQueryData(['kb-article-conflicts', ids.article], replies(0, 2));
+  open({ articleId: ids.article }, client);
+  const box = await screen.findByRole('region', { name: 'May be out of date' });
+  await waitFor(() => expect(calls.some((call) => call.method === 'GET' && call.path === conflictsPath)).toBe(true));
+  expect(box).toBeInTheDocument();
+  expect(client.getQueryData<Cached>(['kb-article', ids.article])?.open_conflicts).toBe(1);
+  answer(json(200, { ...replies(1, 3), conflicts: [flag(3), flag(1, true), flag(2, true)] }));
+  expect(await within(box).findByText('1 sent reply says something the article does not.')).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'May be out of date' })).toBe(box);
+});
+
+test('a failed read of the replies with an older clear cached does not hide a new flag', async () => {
+  serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ open_conflicts: 1 })),
+    [`GET ${conflictsPath}`]: () => refusal(500, 'internal', 'Down') });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['kb-article-conflicts', ids.article], replies(0, 2));
+  open({ articleId: ids.article }, client);
+  const box = await screen.findByRole('region', { name: 'May be out of date' });
+  expect(await within(box).findByRole('alert')).toHaveTextContent('Could not load the replies. Reload the page to try again.');
+  expect(conflictsBox()).not.toBeNull();
+  expect(client.getQueryData<Cached>(['kb-article', ids.article])?.open_conflicts).toBe(1);
+});
+
+test('a failed read after a good one keeps the replies on screen and says so', async () => {
+  let down = false;
+  serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, article({ open_conflicts: 2 })),
+    [`GET ${conflictsPath}`]: () => (down ? refusal(500, 'internal', 'Down') : json(200, replies(2, 2))) });
+  const client = open({ articleId: ids.article });
+  const box = await screen.findByRole('region', { name: 'May be out of date' });
+  expect(await within(box).findByText('2 sent replies say something the article does not.')).toBeInTheDocument();
+  down = true;
+  await act(() => client.refetchQueries({ queryKey: ['kb-article-conflicts', ids.article] }));
+  expect(await within(box).findByRole('alert')).toHaveTextContent('Could not load the replies.');
+  expect(within(box).getByText('2 sent replies say something the article does not.')).toBeInTheDocument();
+  expect(within(box).getAllByRole('listitem')).toHaveLength(2);
 });
 
 test('an edit sends only what changed with the version it was made on, and the next save uses the answer\'s version', async () => {
@@ -131,6 +269,19 @@ test('a pasted image is uploaded as raw bytes and goes in as a paragraph of its 
   expect(upload.body).toBe(file);
 });
 
+test('an image pasted at a web address is imported by the server under a key that names the paste', async () => {
+  const calls = serve({ ...base, 'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': () => json(200, article({ body_md: 'Before' })),
+    'POST /api/v1/kb/images/import': () => json(201, uploaded) });
+  open({ articleId: ids.article });
+  const text = await screen.findByRole('textbox', { name: 'Text (Markdown)' });
+  const html = '<p><img src="https://example.com/i/login.png"></p>';
+  fireEvent.paste(text, { clipboardData: { files: [], getData: (type: string) => (type === 'text/html' ? html : '') } });
+  await waitFor(() => expect(text).toHaveValue(`Before\n\n![](/api/v1/kb/images/${ids.image})`));
+  const imported = calls.find((call) => call.path === '/api/v1/kb/images/import')!;
+  expect(imported.body).toEqual({ url: 'https://example.com/i/login.png' });
+  expect(imported.headers['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/);
+});
+
 test('an image the server refuses leaves no placeholder and says why; a wrong type is refused before any upload', async () => {
   const calls = serve({ ...base, 'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': () => json(200, article({ body_md: '' })),
     'POST /api/v1/kb/images': () => refusal(403, 'storage_limit_reached', 'Storage is full.') });
@@ -159,7 +310,7 @@ test('the preview shows YouTube and Vimeo players and library videos as the help
     + '<video src="/api/v1/kb/media/0b6f8a8e-3c4d-4e5f-8a9b-0c1d2e3f4a5b" autoplay controls></video>';
   const libraryVideo = { id: '0b6f8a8e-3c4d-4e5f-8a9b-0c1d2e3f4a5b', kind: 'video', content_type: 'video/mp4', size: 10, sha256: 'a'.repeat(64),
     url: '/api/v1/kb/media/0b6f8a8e-3c4d-4e5f-8a9b-0c1d2e3f4a5b', name: 'Tour', alt: '', width: 1280, height: 720, duration_ms: 1000, codecs: [], thumbnail_url: null,
-    poster_url: '/api/v1/kb/media/0b6f8a8e-3c4d-4e5f-8a9b-0c1d2e3f4a5b/poster/abcdef12', kept: false, deleted_at: null, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', articles: [] };
+    poster_url: '/api/v1/kb/media/0b6f8a8e-3c4d-4e5f-8a9b-0c1d2e3f4a5b/poster/abcdef12', kept: false, deleted_at: null, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', articles: [], earlier_versions: [] };
   serve({ ...base, 'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': () => json(200, article({ body_md: body + '\n\n<video src="/api/v1/kb/media/1b6f8a8e-3c4d-4e5f-8a9b-0c1d2e3f4a5b"></video>' })),
     'GET /api/v1/kb/media/0b6f8a8e-3c4d-4e5f-8a9b-0c1d2e3f4a5b/details': () => json(200, libraryVideo) });
   open({ articleId: ids.article });
@@ -192,7 +343,7 @@ test('the preview shows YouTube and Vimeo players and library videos as the help
 test('restoring a version asks to save unsaved edits first, then makes the version current', async () => {
   const restored = article({ title: 'Old title', updated_at: '2026-10-06T00:00:00Z' });
   const version = (n: number, title: string) => ({ version: n, kind: n === 1 ? 'create' : 'edit', restored_from_version: null, changed_by: { agent_id: null, name: 'Ada' },
-    token: null, agent_request_id: null, created_at: '2026-10-02T00:00:00Z', title, slug: 'reset', body_md: 'Open **Settings**.', seo_title: '', seo_description: '', status: 'draft', collection_id: ids.setup });
+    token: null, agent_request_id: null, created_at: '2026-10-02T00:00:00Z', title, slug: 'reset', body_md: 'Open **Settings**.', seo_title: '', seo_description: '', show_contents: true, status: 'draft', collection_id: ids.setup });
   const calls = serve({ ...base, 'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': () => json(200, article()),
     'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555/versions': () => json(200, { items: [version(2, 'Reset your password'), version(1, 'Old title')], next_before_version: null }),
     'POST /api/v1/kb/articles/55555555-5555-4555-8555-555555555555/versions/1/restore': () => json(200, restored) });
@@ -286,7 +437,7 @@ test('the preview shows only images of the knowledge base, as the help center do
 test('an open history loads again after a save adds a version', async () => {
   let saved = false;
   const version = (n: number) => ({ version: n, kind: n === 1 ? 'create' : 'edit', restored_from_version: null, changed_by: { agent_id: null, name: 'Ada' },
-    token: null, agent_request_id: null, created_at: '2026-10-02T00:00:00Z', title: 'Reset your password', slug: 'reset', body_md: `Text ${n}`, seo_title: '', seo_description: '', status: 'draft', collection_id: ids.setup });
+    token: null, agent_request_id: null, created_at: '2026-10-02T00:00:00Z', title: 'Reset your password', slug: 'reset', body_md: `Text ${n}`, seo_title: '', seo_description: '', show_contents: true, status: 'draft', collection_id: ids.setup });
   serve({ ...base, 'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': () => json(200, article()),
     'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555/versions': () => json(200, { items: saved ? [version(2), version(1)] : [version(1)], next_before_version: null }),
     'PATCH /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': () => { saved = true; return json(200, article({ body_md: 'Text 2', updated_at: '2026-10-07T00:00:00Z' })); } });
@@ -298,6 +449,21 @@ test('an open history loads again after a save adds a version', async () => {
   await settle();
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText(/Version 2 ·/)).toBeInTheDocument();
+});
+
+test('the history names an author change with the author before and after, also one who left', async () => {
+  const version = { version: 1, kind: 'create', restored_from_version: null, changed_by: { agent_id: null, name: 'Ada' }, token: null, agent_request_id: null,
+    created_at: '2026-10-02T00:00:00Z', title: 'Reset your password', slug: 'reset', body_md: 'Text', seo_title: '', seo_description: '', show_contents: true, status: 'draft', collection_id: ids.setup };
+  const credited = { ...version, version: 2, kind: 'author_change', created_at: '2026-10-03T00:00:00Z',
+    author_change: { from: { agent_id: ids.article, name: 'Ben Tran', left: true }, to: { agent_id: ids.setup, name: 'Lan Pham', left: false } } };
+  serve({ ...base, 'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': () => json(200, article()),
+    'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555/versions': () => json(200, { items: [credited, version], next_before_version: null }) });
+  open({ articleId: ids.article });
+  fireEvent.click(await screen.findByRole('button', { name: 'More article actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /^Version history/ }));
+  const history = await screen.findByRole('region', { name: 'History of Reset your password' });
+  expect(await within(history).findByText(/Author changed by Ada/)).toBeInTheDocument();
+  expect(within(history).getByText('Author: Ben Tran (left) → Lan Pham')).toBeInTheDocument();
 });
 
 test('spaces around the title or address name are not a change, so the form never stays unsaved with nothing to send', async () => {
@@ -337,7 +503,7 @@ test('a wrong type or a file over 5 MB is refused before any upload', async () =
 test('a restore puts the restored text in the editor', async () => {
   const restored = article({ body_md: 'Restored text', updated_at: '2026-10-06T00:00:00Z' });
   const version = { version: 1, kind: 'create', restored_from_version: null, changed_by: { agent_id: null, name: 'Ada' }, token: null, agent_request_id: null,
-    created_at: '2026-10-02T00:00:00Z', title: 'Reset your password', slug: 'reset', body_md: 'Restored text', seo_title: '', seo_description: '', status: 'draft', collection_id: ids.setup };
+    created_at: '2026-10-02T00:00:00Z', title: 'Reset your password', slug: 'reset', body_md: 'Restored text', seo_title: '', seo_description: '', show_contents: true, status: 'draft', collection_id: ids.setup };
   serve({ ...base, 'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': () => json(200, article()),
     'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555/versions': () => json(200, { items: [{ ...version, version: 2, body_md: 'Open **Settings**.' }, version], next_before_version: null }),
     'POST /api/v1/kb/articles/55555555-5555-4555-8555-555555555555/versions/1/restore': () => json(200, restored) });
@@ -431,7 +597,7 @@ test('Cancel in an upload\'s place stops a video, and a video that fails is thro
 test('publishing an article with an image without alt text asks first; the alt text goes in the text and in the library', async () => {
   const body = `Steps.\n\n![](/api/v1/kb/images/${ids.image})\n`;
   const calls = serve({ ...base, 'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': () => json(200, article({ body_md: body })),
-    [`GET /api/v1/kb/media/${ids.image}/details`]: () => json(200, { ...uploaded, articles: [] }),
+    [`GET /api/v1/kb/media/${ids.image}/details`]: () => json(200, { ...uploaded, articles: [], earlier_versions: [] }),
     [`PATCH /api/v1/kb/media/${ids.image}`]: () => json(200, { ...uploaded, alt: 'The login screen' }),
     'PATCH /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': (call) => json(200, article({ ...(call.body as object), updated_at: '2026-10-05T00:00:00Z' })) });
   open({ articleId: ids.article });
@@ -464,25 +630,18 @@ test('Publish anyway publishes an article whose images still lack alt text', asy
   await waitFor(() => expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ updated_at: article().updated_at, status: 'published' }));
 });
 
-test('saving a published article asks about an image without alt text it brings in, not about one it already had', async () => {
+// withChanges is a published article whose unpublished changes have the text body.
+const withChanges = (live: string, body: string) => article({ status: 'published', body_md: live, has_draft: true, draft: { title: 'Reset your password', slug: 'reset-your-password',
+  body_md: body, seo_title: '', seo_description: '', collection_id: ids.setup, collection_ids: [ids.setup], show_contents: true, attachments: [], created_at: '2026-10-03T00:00:00Z', updated_at: '2026-10-03T00:00:00Z', updated_by: null, tags: [] } });
+
+test('publishing changes does not ask about an image without alt text the published article already has', async () => {
   const old = '![](https://example.com/old.png)';
-  const calls = serve({ ...base, 'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': () => json(200, article({ status: 'published', body_md: old })),
-    'PATCH /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': (call) => json(200, article({ status: 'published', body_md: (call.body as { body_md: string }).body_md, updated_at: `2026-10-0${3 + calls.filter((each) => each.method === 'PATCH').length}T00:00:00Z` })) });
+  const calls = serve({ ...base, [articlePath]: () => json(200, withChanges(old, `${old}\n\nMore.`)),
+    [`POST /api/v1/kb/articles/${ids.article}/draft/publish`]: () => json(200, article({ status: 'published', body_md: `${old}\n\nMore.`, updated_at: '2026-10-04T00:00:00Z' })) });
   open({ articleId: ids.article });
-  const text = await screen.findByRole('textbox', { name: 'Text (Markdown)' });
-  fireEvent.change(text, { target: { value: `${old}\n\nMore.` } });
-  await settle();
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(calls.filter((call) => call.method === 'PATCH')).toHaveLength(1));
+  fireEvent.click(await screen.findByRole('button', { name: 'Publish changes' }));
+  await waitFor(() => expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1));
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-  fireEvent.change(text, { target: { value: `${old}\n\nMore.\n\n![](https://example.com/new.png)` } });
-  await settle();
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  const asking = screen.getByRole('alertdialog', { name: '2 images have no alt text' });
-  expect(calls.filter((call) => call.method === 'PATCH')).toHaveLength(1);
-  fireEvent.click(within(asking).getByRole('button', { name: 'Save anyway' }));
-  await waitFor(() => expect(calls.filter((call) => call.method === 'PATCH')).toHaveLength(2));
-  expect(calls.filter((call) => call.method === 'PATCH')[1]!.body).not.toHaveProperty('status');
 });
 
 test('on a phone a saved draft offers Publish in the bottom bar, and Details opens without a keyboard', async () => {
@@ -503,7 +662,7 @@ test('an article is excluded from AI and let back without touching an edit in pr
   const excluded = { ...shown, ai_exclusion: { at: '2026-10-22T09:00:00Z', by: { agent_id: me.agent.id, name: 'Mai Tran' } },
     last_change: { ...shown.last_change, version: 2, kind: 'ai_exclude' } };
   const calls = serve({ ...base, 'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': () => json(200, shown),
-    'GET /api/v1/help-center': () => json(200, { enabled: true, title: 'Acme', locale: 'en', content_version: 1, updated_at: null, url: 'https://desk.example.com/help/acme' }),
+    'GET /api/v1/help-center': () => json(200, { enabled: true, title: 'Acme', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true, feedback_conversations: false, url: 'https://desk.example.com/help/acme' }),
     'POST /api/v1/kb/articles/55555555-5555-4555-8555-555555555555/ai-exclusion': () => json(200, excluded),
     'DELETE /api/v1/kb/articles/55555555-5555-4555-8555-555555555555/ai-exclusion': () => json(200, { ...shown, last_change: { ...shown.last_change, version: 3, kind: 'ai_include' } }) });
   open({ articleId: ids.article });
@@ -607,6 +766,20 @@ test('an article\'s search title and meta description are edited beside its addr
   expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ updated_at: '2026-10-02T00:00:00Z', seo_title: 'Reset an Acme password' });
 });
 
+test('the On this page switch is on for an article, and turning it off is a change that is saved', async () => {
+  const first = article({ updated_at: '2026-10-02T00:00:00Z', show_contents: true });
+  const calls = serve({ ...base, 'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': () => json(200, first),
+    'PATCH /api/v1/kb/articles/55555555-5555-4555-8555-555555555555': (call) => json(200, article({ ...(call.body as object), updated_at: '2026-10-03T00:00:00Z' })) });
+  open({ articleId: ids.article });
+  const box = await screen.findByRole('checkbox', { name: 'Show On this page' });
+  expect(box).toBeChecked();
+  expect(box).toHaveAccessibleDescription('Lists the headings of an article with 3 or more.');
+  fireEvent.click(box);
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(calls.filter((call) => call.method === 'PATCH')).toHaveLength(1));
+  expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ updated_at: '2026-10-02T00:00:00Z', show_contents: false });
+});
+
 // Each row keeps one short line; the how and why sit in the tip next to it.
 const articlePath = 'GET /api/v1/kb/articles/55555555-5555-4555-8555-555555555555';
 
@@ -660,13 +833,30 @@ test('the question before publishing asks in one line, and says why alt text mat
   expect(within(asking).getByRole('button', { name: 'About Alt text' })).toHaveAccessibleDescription('Screen readers say nothing for an image without alt text.');
 });
 
-test('the question before saving a published article says a new image goes live in one line, and why alt text matters in a tip', async () => {
-  serve({ ...base, [articlePath]: () => json(200, article({ status: 'published', body_md: 'Steps.' })) });
+test('the question before publishing changes says a new image goes live in one line, and why alt text matters in a tip', async () => {
+  serve({ ...base, [articlePath]: () => json(200, withChanges('Steps.', 'Steps.\n\n![](https://example.com/new.png)')) });
   open({ articleId: ids.article });
-  fireEvent.change(await screen.findByRole('textbox', { name: 'Text (Markdown)' }), { target: { value: 'Steps.\n\n![](https://example.com/new.png)' } });
-  await settle();
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Publish changes' }));
   const asking = screen.getByRole('alertdialog', { name: '1 image has no alt text' });
   expect(asking).toHaveTextContent('Published: an image without alt text goes live at once.');
-  expect(within(asking).getByRole('button', { name: 'About Alt text' })).toHaveAccessibleDescription('Screen readers say nothing for an image without alt text. Add it now, or save as it is.');
+  expect(within(asking).getByRole('button', { name: 'About Alt text' })).toHaveAccessibleDescription('Screen readers say nothing for an image without alt text. Add it now, or publish as it is.');
+});
+
+test('View on help center opens the article as the team\'s preview, and Copy link copies the address a reader gets', async () => {
+  const shown = { ...article({ status: 'published', published_at: '2026-10-02T00:00:00Z' }), url: 'https://help.acme.example/a/7-reset-your-password' };
+  serve({ ...base, [`GET /api/v1/kb/articles/${ids.article}`]: () => json(200, shown),
+    'GET /api/v1/help-center': () => json(200, { enabled: true, title: 'Acme', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true, feedback_conversations: false, url: 'https://help.acme.example' }) });
+  const opened = vi.fn();
+  vi.stubGlobal('open', opened);
+  const writeText = vi.fn(() => Promise.resolve());
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  open({ articleId: ids.article });
+  fireEvent.click(await screen.findByRole('button', { name: 'More article actions' }));
+  const view = await screen.findByRole('menuitem', { name: /^View on help center/ });
+  await waitFor(() => expect(view).not.toHaveAttribute('aria-disabled', 'true'));
+  fireEvent.click(view);
+  expect(opened).toHaveBeenCalledWith('https://help.acme.example/a/7-reset-your-password?colliedesk_team=1', '_blank', 'noopener');
+  fireEvent.click(await screen.findByRole('button', { name: 'More article actions' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^Copy link/ }));
+  expect(writeText).toHaveBeenCalledWith('https://help.acme.example/a/7-reset-your-password');
 });

@@ -1,0 +1,39 @@
+{{define "content"}}
+{{- $f := .Request}}
+<div class="request-layout"><div>
+<section class="page-head request-head"><h1>{{.R.Submit}}</h1><p class="lede">{{.R.FormLede}}</p></section>
+{{- if $f.Limit}}
+<div class="request-summary" role="alert" tabindex="-1" autofocus aria-labelledby="request-summary-title"><h2 id="request-summary-title">{{.R.LimitTitle}}</h2>
+<p>{{.R.LimitText}} {{$f.LimitBefore}}{{with $f.LimitLink}}{{with $.Contact}}<a href="{{.URL}}">{{.Name}}</a>{{end}}{{end}}{{$f.LimitAfter}}</p>
+{{- if $f.FilesChosen}}<p>{{.R.TextKept}}</p>{{end}}
+</div>
+{{- else if $f.ErrorList}}
+<div class="request-summary" role="alert" tabindex="-1" autofocus aria-labelledby="request-summary-title"><h2 id="request-summary-title">{{if eq (len $f.ErrorList) 1}}{{.R.CheckField}}{{else}}{{printf .R.CheckFields (len $f.ErrorList)}}{{end}}</h2>
+<ul>{{range $f.ErrorList}}<li><a href="#r-{{.Field}}">{{.Message}}</a></li>{{end}}</ul>
+{{- if $f.FilesChosen}}<p>{{.R.TextKept}}</p>{{end}}
+</div>
+{{- end}}
+<form class="request-form" method="post" enctype="multipart/form-data" action="{{.RequestURL}}" novalidate>
+<div class="request-field"><label for="r-email">{{.R.Email}}</label>
+{{- with index $f.Errors "email"}}<p class="request-error" id="r-email-error">{{.}}</p>{{end}}
+<input type="email" id="r-email" name="email" autocomplete="email" maxlength="254" required value="{{$f.Email}}"{{if index $f.Errors "email"}} aria-describedby="r-email-error" aria-invalid="true"{{end}}></div>
+<div class="request-field"><label for="r-subject">{{.R.Subject}}</label>
+{{- with index $f.Errors "subject"}}<p class="request-error" id="r-subject-error">{{.}}</p>{{end}}
+<input type="text" id="r-subject" name="subject" maxlength="200" required value="{{$f.Subject}}"{{if index $f.Errors "subject"}} aria-describedby="r-subject-error" aria-invalid="true"{{end}}></div>
+<div class="request-field"><label for="r-description">{{.R.Description}}</label>
+{{- with index $f.Errors "description"}}<p class="request-error" id="r-description-error">{{.}}</p>{{end}}
+<textarea id="r-description" name="description" maxlength="20000" rows="8" required aria-describedby="{{if index $f.Errors "description"}}r-description-error {{end}}r-description-hint"{{if index $f.Errors "description"}} aria-invalid="true"{{end}}>{{$f.Description}}</textarea>
+<p class="request-hint" id="r-description-hint">{{.R.DescriptionHint}}</p></div>
+<div class="request-field"><label for="r-files">{{.R.Attachments}} <span class="request-optional">{{.R.Optional}}</span></label>
+{{- with index $f.Errors "files"}}<p class="request-error" id="r-files-error">{{.}}</p>{{end}}
+<input type="file" id="r-files" name="files" multiple aria-describedby="{{if index $f.Errors "files"}}r-files-error {{end}}r-files-hint"{{if index $f.Errors "files"}} aria-invalid="true"{{end}}>
+<p class="request-hint" id="r-files-hint">{{$f.FilesHint}}</p></div>
+{{- with $f.Suggested}}<input type="hidden" name="suggested" value="{{.}}">{{end}}
+<div class="request-trap" aria-hidden="true"><label for="r-website">{{.R.Trap}}</label><input type="text" id="r-website" name="website" tabindex="-1" autocomplete="off"></div>
+<div class="request-actions"><button type="submit" class="request-primary">{{.R.SubmitButton}}</button></div>
+<p class="request-hint">{{.R.SevenDays}}</p>
+</form>
+</div>
+<aside class="request-aside" aria-labelledby="request-aside-title"><h2 id="request-aside-title" class="section-label">{{.R.AsideTitle}}</h2><p>{{.R.AsideText}}</p><ul><li><a href="{{.RequestsURL}}">{{.R.OpenMyRequests}}</a></li></ul></aside>
+</div>
+{{end}}

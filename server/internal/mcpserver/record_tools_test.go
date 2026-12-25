@@ -49,7 +49,7 @@ func (e *env) noteWithFile(token, conversationID, filename string, content []byt
 	return created.Attachments[0].ID
 }
 
-// timeEntry stores logged time the way the Freshdesk importer does; the REST API cannot create one.
+// timeEntry stores logged time the way the Freshdesk importer does, without an agent.
 func (e *env) timeEntry(w workspace, conversationID string, minutes int, note, executedAt string) {
 	e.t.Helper()
 	if _, err := e.pool.Exec(context.Background(), `INSERT INTO time_entries(workspace_id,conversation_id,agent_name,minutes,note,billable,executed_at)

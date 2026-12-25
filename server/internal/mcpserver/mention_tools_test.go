@@ -61,8 +61,8 @@ func TestMentionsThroughMCP(t *testing.T) {
 		t.Fatalf("unread after marking: %v", after)
 	}
 
-	refusedWithoutPermission(t, e, f.w.read, "colliedesk_my_mention_email_set", map[string]any{"email": false})
-	if out := e.ok(draft, "colliedesk_my_mention_email_set", map[string]any{"email": false}); at(t, out, "email") != false {
+	refusedWithoutPermission(t, e, f.w.read, "colliedesk_my_settings_set", map[string]any{"mention_email": false})
+	if out := e.ok(draft, "colliedesk_my_settings_set", map[string]any{"mention_email": false}); at(t, out, "mention_email") != false {
 		t.Fatalf("email off: %v", out)
 	}
 	if out := e.ok(read, "colliedesk_mentions_list", map[string]any{"status": "all"}); at(t, out, "email") != false || len(at(t, out, "mentions").([]any)) != 1 {

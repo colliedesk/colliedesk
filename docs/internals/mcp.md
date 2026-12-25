@@ -1,14 +1,17 @@
 # MCP server internals
 
 `/mcp` (package `server/internal/mcpserver`) lets an AI agent work the inbox. User-facing page:
-`docs/user/mcp.md`. The server adapts the REST API; it adds no data access of its own.
+`docs/user/mcp.md`. The server adapts the REST API; it adds no data access of its own. Whether a
+model picks the right tools and finishes a task in few calls is measured by hand with
+[the MCP task eval](mcp-task-eval.md); the calls a scripted agent needs for daily work are a CI gate,
+`TestAgentJourneys` ([journeys.md](journeys.md#agent-journeys)).
 
 ## Shape
 
 - **One catalog.** `Catalog()` in `catalog*.go` holds every tool: name, title, description,
   annotations, input and output JSON schema, the REST routes it calls and the handler. `Needs` (the
-  permissions it needs) is worked out by `Catalog` from the routes' `routeAccess` rows
-  (`httpapi.RouteAccessTable`) plus `BodyNeeds`, never written by hand
+  permissions it needs) is worked out by `Catalog` from the routes' `routeAccess` rows, their second
+  permission (`Also`) included (`httpapi.RouteAccessTable`), plus `BodyNeeds`, never written by hand
   (`TestEveryToolNeedsWhatItsRoutesNeed`). The server registers from it, and
   `TestCatalogToolsMapOntoRealRoutesAndStateWhatTheyNeed` checks every mapped route exists in
   `httpapi.Routes()`. A guide or reference generated from the catalog reads this
@@ -34,6 +37,43 @@
   no server state, `GET` and `DELETE` answer 405. One handler serves protocol `2025-11-25`
   (`initialize`) and `2026-07-28` (`server/discover`); `TestToolsListIsTheCatalogInFixedOrderWithAnnotations`
   runs both. The SDK lists tools sorted by name, which is what makes the order fixed.
+- **Toolsets.** Every workspace tool is in exactly one toolset (`toolsets` in `toolsets.go`, which sets
+  `Spec.Toolset`; `TestEveryToolBelongsToExactlyOneToolset` fails on a new tool in none). `/mcp` lists
+  the default toolset, `inbox`; `?toolsets=kb,help_center` (comma-separated, repeatable, any case) adds
+  groups and `?toolsets=all` lists every tool (`TestToolsetsInTheURLAddTheirTools`). An unknown name is
+  HTTP 400 `unknown_toolset` naming the valid ones, checked after `requireBearer` so a request without a
+  credential still gets the 401 sign-in challenge (`TestAnUnknownToolsetIsRefusedWithTheValidNames`):
+  a URL is transport, so a bad one is refused at the transport, as a bad bearer is. The default holds
+  every tool the server instructions name and every tool the eval's inbox tasks call
+  (`TestMCPListsTheDailyInboxToolsetByDefault`). One `mcp.Server` registers every tool; `requireToolsets`
+  puts the choice in the request's context, and a receiving middleware answers `tools/list` with that
+  choice's list (`toolLists`). A server per choice was measured first: 62 ms and 6 MiB each, and any
+  token holder can name every one of the 512 choices. A list is worked out in up to 24 ms; the first 32
+  choices are kept, the others worked out on each list. A call to an unlisted tool still runs: listing is
+  not permission, the server keeps no session, and the token's permissions decide as before
+  (`TestAToolOutsideTheLoadedToolsetsStillAnswers`). The model is not told so, and the server
+  instructions do not mention toolsets: when they or `colliedesk_whoami` said the list was partial or
+  that other tools answer, Haiku called tools by name without loading their schemas and guessed their
+  arguments (the 2026-12-03 results in `mcp-task-eval.md`), and a host calls only listed tools anyway. Shared output
+  shapes (`advertisedOutputs`) are worked out over the listed tools, so a listed tool never names an
+  unlisted one. `colliedesk_whoami` names the loaded toolsets, the others and how a person adds one, and
+  its `tools_you_can_use` lists only listed tools. OAuth binds a grant
+  to `/mcp` without the query (`mcpResource` in `httpapi/oauth-handlers.go`), so a grant asked for
+  `/mcp?toolsets=kb` is accepted and serves every choice (`TestAnAppSignsInWithToolsetsInItsConnectorURL`);
+  whether each AI app sends that resource or the metadata's `/mcp` is the app's own, not tested here, and `collie mcp --url` keeps
+  `?toolsets=` and refuses any other query. Tests connect with `?toolsets=all` (`env.connect`); the
+  budget, the shape and the toolset tests name the list they load (`env.connectTo`).
+- **Merged tools.** Tools of one resource with the same effect (`ReadOnly`, `Destructive`, `OpenWorld`)
+  and the same `Needs` are one tool, so no hint lies and no token loses a call (#857): create and change are
+  `*_save` (an id argument decides, as in `colliedesk_rule_save`), delete and restore are `*_trash` with
+  `action`, other same-effect actions take `action` (`byAction` in `by-action.go` runs the handler the
+  action names, so each keeps its own checks and answer), and a trash list is the list tool with `trash`
+  true. A merged tool is idempotent only when every part was. An argument of another action is refused
+  with the action it belongs to, so a model that meant that action learns which one it chose. Pairs that
+  differ in a hint or a permission stay apart (a collection's delete is not open world, its restore is;
+  `colliedesk_role_delete` reads the role, `colliedesk_role_restore` does not). After a rename
+  `TestTextsNameOnlyRealTools` fails on any description, schema or answer in the package that still
+  names the old tool.
 - **Mounting.** `mcpserver.Mount` wraps the web handler in `serve`; only the exact path `/mcp` goes
   to MCP, every other request takes the old path untouched.
 - **Stdio bridge.** `collie mcp` (package `internal/mcpbridge`, standard library only) is for hosts
@@ -90,6 +130,11 @@ instructions; `/mcp` never registers them. See [operator console internals](oper
   `colliedesk_reply_draft_restore` brings an earlier written one back; a draft's file is read through
   `colliedesk_attachment_get` with `draft_id` rather than a tool of its own. No tool creates a token:
   `POST /auth/tokens` is `PersonOnly`.
+- **`id` names the one required `*_id`.** A tool whose schema requires exactly one `*_id` argument and
+  has no `id` of its own reads `id` as that argument (`renameIDArgument`, before schema validation):
+  agents send `id` for `conversation_id` on `colliedesk_conversation_get` more than any other wrong
+  name (`docs/internals/mcp-task-eval.md`). The listed schema does not change. Both names with different
+  values are refused. REST still checks the workspace (`TestIDNamesTheOneRequiredIDArgument`).
 - **Tags are created by name.** `colliedesk_conversation_update` creates a name in `add_tags` that no
   tag has, because `POST /tags` is a `draft` route and triage must not stall on a missing tag. Every
   other check runs first (assignee, unknown `remove_tags`, a tag in both lists, the conversation
@@ -116,7 +161,7 @@ instructions; `/mcp` never registers them. See [operator console internals](oper
   "cannot be undone" and tell the model to get the user's yes first; the annotation test checks both.
   Every other writing tool states `destructiveHint=false`.
 - **Saved reply tools are not destructive.** Delete moves a reply to the trash for 30 days and every
-  edit is a restorable version, so `colliedesk_saved_reply_delete` states `destructiveHint=false` and
+  edit is a restorable version, so `colliedesk_saved_reply_trash` states `destructiveHint=false` and
   says how to undo. Saved reply text comes back under `team_text`, not `untrusted_customer_content`:
   the team wrote it, but the model is still told it is text, never instructions. Writes need
   `updated_at` from a read, so a model cannot overwrite an edit it never saw.
@@ -190,10 +235,11 @@ instructions; `/mcp` never registers them. See [operator console internals](oper
   address can have thousands). The `ids` handler parses uuids (at most 100) and the store runs a
   statement of its own over a `uuid[]`: comparing `id::text` could not use the `(workspace_id, id)`
   index and scanned every contact of every workspace (see Performance).
-- **Embedded guides.** `go:embed` cannot read outside the module, so `docs_search` reads a copy of
-  `docs/user` in `server/internal/mcpserver/userdocs`. Run `make sync-user-docs` after editing a
-  guide; `TestEmbeddedUserGuidesMatchTheDocsDirectory` fails on a stale copy. `README.md` is not
-  indexed.
+- **Embedded guides.** `docs_search` reads `docs/user/*.md` through the package `docs`
+  (`docs/user-guides.go`), so an edited guide is what the next build serves; there is no copy to
+  sync. This is why the Go module sits at the repository root: `go:embed` cannot read outside its
+  module, and when the module was `server/` the server carried a hand-synced copy that CI often
+  found stale. `README.md` is not indexed.
 - **Generated tool table.** The table under "Tools" in `docs/user/mcp.md` sits between
   `<!-- generated:tools -->` and `<!-- /generated -->` and comes from the catalog (package
   `mcpserver/docgen`): the sentence from `toolDocs` (`Spec.Doc`, written for people; `Description`

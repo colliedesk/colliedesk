@@ -10,6 +10,7 @@ import (
 	"net/textproto"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/configerr"
@@ -83,12 +84,15 @@ func (s SMTPSender) SendCopying(ctx context.Context, from, to string, copies []s
 	return s.send(ctx, from, []string{to}, copies, message)
 }
 
-func (s SMTPSender) send(ctx context.Context, from string, to, copies []string, message []byte) (refused []RefusedCopy, err error) {
+// connect reaches the relay and signs in: dial, greeting, EHLO as helo, STARTTLS and AUTH. It sends
+// no message. The caller closes the client; on an error it is already closed. stage names the step
+// that failed: connect, greeting, starttls or auth.
+func (s SMTPSender) connect(ctx context.Context, helo string) (client *smtp.Client, stage string, err error) {
 	address := net.JoinHostPort(s.Config.Host, strconv.Itoa(s.Config.Port))
 	dialer := net.Dialer{Timeout: SMTPDialTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
-		return nil, fmt.Errorf("connect %s: %w", address, err)
+		return nil, "connect", fmt.Errorf("connect %s: %w", address, err)
 	}
 	deadline, ok := ctx.Deadline()
 	if !ok {
@@ -96,34 +100,97 @@ func (s SMTPSender) send(ctx context.Context, from string, to, copies []string, 
 	}
 	if err := conn.SetDeadline(deadline); err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("set SMTP deadline: %w", err)
+		return nil, "connect", fmt.Errorf("set SMTP deadline: %w", err)
 	}
-	client, err := smtp.NewClient(conn, s.Config.Host)
+	opened, err := smtp.NewClient(conn, s.Config.Host)
 	if err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("SMTP greeting: %w", err)
+		return nil, "greeting", fmt.Errorf("SMTP greeting: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = opened.Close()
+		}
+	}()
+	if err := opened.Hello(helo); err != nil {
+		return nil, "greeting", fmt.Errorf("SMTP EHLO: %w", err)
+	}
+	if s.Config.StartTLS {
+		if supported, _ := opened.Extension("STARTTLS"); !supported {
+			return nil, "starttls", fmt.Errorf("SMTP server %s does not offer STARTTLS", address)
+		}
+		if err := opened.StartTLS(&tls.Config{ServerName: s.Config.Host, MinVersion: tls.VersionTLS12}); err != nil {
+			return nil, "starttls", fmt.Errorf("SMTP STARTTLS: %w", err)
+		}
+	}
+	if s.Config.Username != "" {
+		if err := opened.Auth(smtp.PlainAuth("", s.Config.Username, s.Config.Password, s.Config.Host)); err != nil {
+			return nil, "auth", fmt.Errorf("SMTP AUTH: %w", err)
+		}
+	}
+	return opened, "", nil
+}
+
+// ProbeError is the step of a probe that failed and the relay's reply code, 0 when it gave none. Reason
+// then says why, in one of three fixed phrases or not at all.
+type ProbeError struct {
+	Stage  string // connect, greeting, starttls or auth
+	Code   int
+	Reason string // "no such host", "connection refused", "no answer" or ""
+}
+
+func unanswered(err error) string {
+	var lookup *net.DNSError
+	var timeout net.Error
+	switch {
+	case errors.As(err, &lookup) && lookup.IsNotFound:
+		return "no such host"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "connection refused"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+		return "no answer"
+	}
+	return ""
+}
+
+func (e *ProbeError) Error() string {
+	if e.Code == 0 {
+		return "SMTP " + e.Stage + " failed"
+	}
+	return fmt.Sprintf("SMTP %s failed with reply %d", e.Stage, e.Code)
+}
+
+// Probe reaches the relay, greets it as helo, signs in and quits without sending any message. A failure is a
+// *ProbeError, which holds no text from the relay or the network: it can be published.
+func (s SMTPSender) Probe(ctx context.Context, helo string) error {
+	client, stage, err := s.connect(ctx, helo)
+	if err != nil {
+		failed := &ProbeError{Stage: stage}
+		var reply *textproto.Error
+		if errors.As(err, &reply) {
+			failed.Code = reply.Code
+		} else {
+			failed.Reason = unanswered(err)
+		}
+		return failed
+	}
+	// The relay accepted everything that was asked of it: a QUIT it fumbles changes nothing.
+	if err := client.Quit(); err != nil {
+		_ = client.Close()
+	}
+	return nil
+}
+
+func (s SMTPSender) send(ctx context.Context, from string, to, copies []string, message []byte) (refused []RefusedCopy, err error) {
+	client, _, err := s.connect(ctx, Domain(from))
+	if err != nil {
+		return nil, err
 	}
 	defer func() {
 		if closeErr := client.Close(); err == nil && closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
 			err = fmt.Errorf("close SMTP connection: %w", closeErr)
 		}
 	}()
-	if err := client.Hello(Domain(from)); err != nil {
-		return nil, fmt.Errorf("SMTP EHLO: %w", err)
-	}
-	if s.Config.StartTLS {
-		if supported, _ := client.Extension("STARTTLS"); !supported {
-			return nil, fmt.Errorf("SMTP server %s does not offer STARTTLS", address)
-		}
-		if err := client.StartTLS(&tls.Config{ServerName: s.Config.Host, MinVersion: tls.VersionTLS12}); err != nil {
-			return nil, fmt.Errorf("SMTP STARTTLS: %w", err)
-		}
-	}
-	if s.Config.Username != "" {
-		if err := client.Auth(smtp.PlainAuth("", s.Config.Username, s.Config.Password, s.Config.Host)); err != nil {
-			return nil, fmt.Errorf("SMTP AUTH: %w", err)
-		}
-	}
 	if err := client.Mail(from); err != nil {
 		return nil, fmt.Errorf("SMTP MAIL FROM: %w", err)
 	}

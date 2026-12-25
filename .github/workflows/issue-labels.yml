@@ -30,3 +30,4 @@ jobs:
           label needs-triage fbca04 "New; a maintainer has not looked at it yet."
           label accepted 0e8a16 "We agree it belongs in Colliedesk; not scheduled yet."
           label planned 1d76db "On ROADMAP.md under Next or Then; we intend to ship it."
+          label via-triage 5319e7 "Filed with the triage playbook (.github/triage/PLAYBOOK.md)."

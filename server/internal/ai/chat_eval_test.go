@@ -13,6 +13,7 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/ai"
 	"github.com/colliedesk/colliedesk/server/internal/aiprovider"
+	"github.com/colliedesk/colliedesk/server/internal/evalprice"
 )
 
 type chatEval struct {
@@ -68,7 +69,7 @@ func TestChatEval(t *testing.T) {
 	binding := ai.Binding{Provider: provider, Model: model, Effort: aiprovider.EffortLow}
 	call := ai.Call{WorkspaceID: e.a.id, Feature: ai.FeatureChat, BilledTo: ai.BilledToWorkspaceKey, Kind: aiprovider.KindAnthropic, Label: "eval"}
 	passed := map[string][2]int{}
-	var cacheRead int64
+	var report aiprovider.UsageReport
 	for i, question := range eval.Questions {
 		prompt, err := e.service.ChatPrompt(ctx, binding, e.a.id, ai.ChatPromptInput{WorkspaceName: "ParcelPilot", Question: question.Q})
 		if err != nil {
@@ -84,7 +85,8 @@ func TestChatEval(t *testing.T) {
 		if err != nil {
 			t.Fatalf("question %d: %v", i+1, err)
 		}
-		cacheRead += response.Usage.CacheReadTokens
+		cost, known := evalprice.HopsCost(response.Hops)
+		report.Add(response.Usage, cost, known)
 		var cited []int64
 		for _, match := range citation.FindAllStringSubmatch(response.Text, -1) {
 			n, _ := strconv.ParseInt(match[1], 10, 64)
@@ -102,14 +104,15 @@ func TestChatEval(t *testing.T) {
 			score[0]++
 		}
 		passed[question.Lang] = score
-		t.Logf("%2d %-10s ok=%-5v cited=%v want=%v first=%v in=%d cache_read=%d out=%d | %s", i+1, question.Lang, ok, cited, question.Expect,
-			first.Round(10*time.Millisecond), response.Usage.InputTokens, response.Usage.CacheReadTokens, response.Usage.OutputTokens,
+		t.Logf("%2d %-10s ok=%-5v cited=%v want=%v first=%v in=%d cache_write=%d cache_read=%d out=%d | %s", i+1, question.Lang, ok, cited, question.Expect,
+			first.Round(10*time.Millisecond), response.Usage.InputTokens, response.Usage.CacheWriteTokens, response.Usage.CacheReadTokens, response.Usage.OutputTokens,
 			strings.ReplaceAll(response.Text, "\n", " "))
 	}
 	for lang, score := range passed {
 		t.Logf("%s: %d of %d", lang, score[0], score[1])
 	}
-	if cacheRead == 0 {
+	t.Log(report)
+	if report.Usage.CacheReadTokens == 0 {
 		t.Error("no question read the cached articles back")
 	}
 }

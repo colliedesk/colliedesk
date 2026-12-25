@@ -69,17 +69,19 @@ const (
 		"## Steps\n\n1. Open **Settings**.\n2. Choose *Help center*.\n3. Save.\n\n> A quote stands out from the text.\n\n`Ctrl+K` opens search."
 )
 
-// Preview renders a page of the workspace's help center with theme as the brand, through the real
-// templates, from its live collections and published articles only, whether the help center is on or
-// off, read in one transaction. theme must be clean (domain.CleanTheme); a logo or favicon that is not
-// this workspace's image is a domain.ThemeError, one in the trash is left out as on the public pages.
-// The answer is a whole document under previewPolicy for a sandboxed frame without scripts: the help
-// center's sheet loads by its hashed, immutable address, and the candidate brand is inline.
-func (s *Site) Preview(ctx context.Context, workspaceID string, theme domain.HelpCenterTheme, which string) ([]byte, error) {
+// Preview renders a page of the workspace's help center helpCenterID ("" the primary) with theme as the
+// brand, through the real templates, from the live collections and published articles that help center
+// shows only, whether it is on or off, read in one transaction. theme must be clean
+// (domain.CleanTheme); a logo or favicon that is not this workspace's image is a domain.ThemeError, one
+// in the trash is left out as on the public pages; an id that is not a live help center of the
+// workspace is domain.ErrHelpCenterNotFound. The answer is a whole document under previewPolicy for a
+// sandboxed frame without scripts: the help center's sheet loads by its hashed, immutable address, and
+// the candidate brand is inline.
+func (s *Site) Preview(ctx context.Context, workspaceID, helpCenterID string, theme domain.HelpCenterTheme, which string) ([]byte, error) {
 	if which != PreviewHome && which != PreviewArticle {
 		return nil, errors.New("help center preview: unknown page " + which)
 	}
-	read, err := s.config.Store.HelpCenterPreview(ctx, workspaceID, theme, which == PreviewArticle, homeArticles, articleNeighbours)
+	read, err := s.config.Store.HelpCenterPreview(ctx, workspaceID, helpCenterID, theme, which == PreviewArticle, homeArticles, articleNeighbours)
 	if err != nil {
 		return nil, err
 	}
@@ -91,6 +93,8 @@ func (s *Site) Preview(ctx context.Context, workspaceID string, theme domain.Hel
 		data = s.homeOf(v, t, read.Articles)
 	case read.Article != nil:
 		data, _ = s.articleOf(v, t, *read.Article, read.Articles)
+		// A preview has no public address to vote at.
+		data.Votes.Action = ""
 		data.Body = template.HTML(playerElement.ReplaceAllLiteralString(string(data.Body), previewVideo)) //nolint:gosec // the rendered body with whole elements swapped for a constant
 	default:
 		if data, err = s.sampleArticle(v); err != nil {
@@ -101,6 +105,7 @@ func (s *Site) Preview(ctx context.Context, workspaceID string, theme domain.Hel
 	data.Style, data.BrandStyle, data.Favicon, data.Canonical = pathPrefix+strings.TrimPrefix(stylePath, "/")+s.pages.styleName, "", "", ""
 	// Nothing indexes a preview, so it carries no structured data and stays free of script elements.
 	data.StructuredData = nil
+	data.SuggestScript, data.SuggestURL = "", ""
 	if data.Logo != nil {
 		data.Logo.URL = domain.KBMediaPath + *read.Site.Theme.LogoMediaID
 	}
@@ -131,6 +136,8 @@ func (s *Site) sampleArticle(v view) (page, error) {
 	}
 	data := s.page(v, sampleTitle, []link{{Name: "Home", URL: v.home}})
 	data.Heading, data.Body = sampleTitle, body
+	// The vote question shows how it looks; with no address to post to, it has no buttons.
+	data.Votes = &voteBox{T: voteTextFor(v.locale()), MaxMissing: domain.MaxKBVoteMissingChars}
 	now := time.Now().UTC()
 	data.Updated, data.UpdatedISO = now.Format("2 Jan 2006"), now.Format(time.RFC3339)
 	return data, nil

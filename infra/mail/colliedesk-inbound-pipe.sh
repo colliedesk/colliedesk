@@ -9,6 +9,7 @@
 #      mail, 413 larger than 25 MiB)
 #   67 EX_NOUSER: the MTA bounces it as an unknown user (404: no workspace receives mail there; the
 #      hosted MTA normally refuses such a recipient at RCPT time already)
+# What it writes to stderr is quoted in the bounce the sender gets: it names no product.
 set -u
 
 CURL=${CURL:-curl}
@@ -18,7 +19,7 @@ if [ -z "$SECRET" ] && [ -n "${COLLIEDESK_INBOUND_SECRET_FILE:-}" ]; then
   SECRET=$(cat "$COLLIEDESK_INBOUND_SECRET_FILE") || SECRET=
 fi
 if [ -z "$URL" ] || [ -z "$SECRET" ]; then
-  echo 'colliedesk-inbound-pipe: COLLIEDESK_INBOUND_URL and the inbound secret are required' >&2
+  echo 'inbound mail: the inbound URL and secret are not configured' >&2
   exit 75
 fi
 
@@ -29,22 +30,22 @@ trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 
 STATUS=$("$CURL" --silent --show-error --max-time 120 --output /dev/null --write-out '%{http_code}' \
   -X POST -H 'Content-Type: message/rfc822' -H "@$WORK/headers" --data-binary @- "$URL") || {
-  echo 'colliedesk-inbound-pipe: Colliedesk is unreachable; the MTA will retry' >&2
+  echo 'inbound mail: the help desk is unreachable; the mail server will retry' >&2
   exit 75
 }
 
 case $STATUS in
   2??) exit 0 ;;
   404)
-    echo 'colliedesk-inbound-pipe: no workspace receives mail at this address' >&2
+    echo 'no mailbox receives mail at this address' >&2
     exit 67
     ;;
   400 | 403 | 413)
-    echo "colliedesk-inbound-pipe: Colliedesk rejected the message (HTTP $STATUS)" >&2
+    echo "the message was rejected (HTTP $STATUS)" >&2
     exit 65
     ;;
   *)
-    echo "colliedesk-inbound-pipe: Colliedesk answered HTTP $STATUS; the MTA will retry" >&2
+    echo "inbound mail: the help desk answered HTTP $STATUS; the mail server will retry" >&2
     exit 75
     ;;
 esac

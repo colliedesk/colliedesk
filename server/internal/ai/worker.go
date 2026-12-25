@@ -9,6 +9,7 @@ import (
 
 	"github.com/colliedesk/colliedesk/server/internal/aiprovider"
 	"github.com/colliedesk/colliedesk/server/internal/database"
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/jackc/pgx/v5"
 )
@@ -48,7 +49,9 @@ func (o WorkerOptions) withDefaults() WorkerOptions {
 		o.MaxAttempts = 3
 	}
 	if o.Timeouts == nil {
-		o.Timeouts = map[string]time.Duration{SlotTriage: 30 * time.Second, SlotDraft: 90 * time.Second, SlotIntake: 75 * time.Second}
+		o.Timeouts = map[string]time.Duration{SlotTriage: 30 * time.Second, SlotDraft: 90 * time.Second, SlotIntake: 75 * time.Second,
+			TaskBacktestDraft: 90 * time.Second, TaskBacktestJudge: 90 * time.Second, TaskBacktestSort: 30 * time.Second, TaskKBImportDraft: 90 * time.Second,
+			TaskProcedureKinds: 90 * time.Second, TaskProcedureWrite: 90 * time.Second}
 	}
 	return o
 }
@@ -65,6 +68,43 @@ type Worker struct {
 	mu      sync.Mutex
 	running int
 	done    sync.WaitGroup
+	// sender sends the replies AI sends by itself (SendWith); nil sends none.
+	sender AutoSender
+}
+
+// AutoSender sends a reply AI is due to send, or records why not (store.Store.SendAutoAnswer).
+type AutoSender interface {
+	SendAutoAnswer(ctx context.Context, workspaceID, draftID string, now time.Time) (*domain.Message, string, error)
+	// ResolveQuietAutoAnswers resolves the conversations a reply AI sent left pending and quiet for 7 days.
+	ResolveQuietAutoAnswers(ctx context.Context, now time.Time) (int, error)
+}
+
+// SendWith lets the worker send the replies whose hold ended (#281, docs/internals/ai.md "Sends by itself").
+func (w *Worker) SendWith(sender AutoSender) { w.sender = sender }
+
+// autoSendBatch is the most replies one tick sends; the rest wait for the next.
+const autoSendBatch = 50
+
+// sendDue sends the replies whose hold ended, each in its own workspace's transaction. A failure is
+// logged and recorded on the draft (send_failed): it never sends twice, and never blocks the tasks.
+func (w *Worker) sendDue(ctx context.Context) error {
+	if w.sender == nil {
+		return nil
+	}
+	now := w.service.now().UTC()
+	due, err := store.AutoSendDue(ctx, w.db, now, autoSendBatch)
+	if err != nil {
+		return err
+	}
+	for _, item := range due {
+		if _, _, err := w.sender.SendAutoAnswer(ctx, item.WorkspaceID, item.DraftID, now); err != nil {
+			slog.Error("AI could not send a reply by itself", "draft", item.DraftID, "error", err)
+		}
+	}
+	if _, err := w.sender.ResolveQuietAutoAnswers(ctx, now); err != nil {
+		slog.Error("AI could not resolve the conversations its replies answered", "error", err)
+	}
+	return nil
 }
 
 // NewWorker makes a worker for the service's tasks; Handle registers what runs each kind.
@@ -97,6 +137,12 @@ func (w *Worker) Run(ctx context.Context) {
 // Tests call it and Wait instead of Run.
 func (w *Worker) Tick(ctx context.Context) error {
 	if err := w.sweep(ctx); err != nil {
+		return err
+	}
+	if err := w.sendBacktestEmails(ctx); err != nil {
+		slog.Error("AI worker could not send backtest emails", "error", err)
+	}
+	if err := w.sendDue(ctx); err != nil {
 		return err
 	}
 	w.mu.Lock()
@@ -143,16 +189,23 @@ func (w *Worker) claim(ctx context.Context, limit int) ([]claimedTask, error) {
 	now := w.service.now().UTC()
 	var out []claimedTask
 	err := w.db.Privileged(ctx, database.PrivilegeAIJobClaim, func(tx pgx.Tx) error {
+		// An import's article drafts run one at a time per workspace (a Stop then loses at most one call):
+		// a workspace with one under a live lease gets no other, and only its first due one is ranked.
 		rows, err := tx.Query(ctx, `WITH running AS (
-				SELECT workspace_id, count(*) AS n FROM ai_tasks WHERE state='running' AND lease_until>$1 GROUP BY workspace_id),
+				SELECT workspace_id, count(*) AS n, count(*) FILTER (WHERE kind='`+TaskKBImportDraft+`') AS imports
+				FROM ai_tasks WHERE state='running' AND lease_until>$1 GROUP BY workspace_id),
 			ranked AS (
-				SELECT t.id, t.automatic, t.next_run_at,
-					row_number() OVER (PARTITION BY t.workspace_id ORDER BY t.automatic, t.automatic AND t.kind='draft', t.next_run_at) + COALESCE(r.n, 0) AS place
+				SELECT t.id, t.automatic, t.next_run_at, t.backtest_run_id IS NOT NULL OR t.kb_import_draft_id IS NOT NULL OR t.procedure_run_id IS NOT NULL AS backtest,
+					row_number() OVER (PARTITION BY t.workspace_id ORDER BY t.backtest_run_id IS NOT NULL OR t.kb_import_draft_id IS NOT NULL OR t.procedure_run_id IS NOT NULL, t.automatic,
+						t.automatic AND t.kind='draft',
+						t.next_run_at) + COALESCE(r.n, 0) AS place,
+					t.kind<>'`+TaskKBImportDraft+`' OR (COALESCE(r.imports, 0)=0
+						AND row_number() OVER (PARTITION BY t.workspace_id, t.kind ORDER BY t.next_run_at, t.id)=1) AS allowed
 				FROM ai_tasks t LEFT JOIN running r ON r.workspace_id=t.workspace_id
 				WHERE t.state IN ('queued','running') AND t.next_run_at<=$1 AND (t.lease_until IS NULL OR t.lease_until<=$1)),
 			due AS (
-				SELECT t.id FROM ai_tasks t JOIN ranked k ON k.id=t.id WHERE k.place<=$4
-				ORDER BY k.automatic, k.automatic AND t.kind='draft', k.next_run_at LIMIT $2 FOR UPDATE OF t SKIP LOCKED)
+				SELECT t.id FROM ai_tasks t JOIN ranked k ON k.id=t.id WHERE k.place<=$4 AND k.allowed
+				ORDER BY k.backtest, k.automatic, k.automatic AND t.kind='draft', k.next_run_at LIMIT $2 FOR UPDATE OF t SKIP LOCKED)
 			UPDATE ai_tasks t SET state='running', claim_token=gen_random_uuid(), lease_until=$1+$3::interval, attempts=t.attempts+1
 			FROM due WHERE t.id=due.id RETURNING t.id::text, t.workspace_id::text, t.claim_token::text`, now, limit, w.options.Lease.String(), w.options.PerWorkspace)
 		if err != nil {
@@ -193,6 +246,11 @@ func (w *Worker) sweep(ctx context.Context) error {
 			WHERE status='started' AND started_at<$2`, now, now.Add(-w.options.Lease-2*time.Minute)); err != nil {
 			return err
 		}
+		// So does a lookup left started; a call takes seconds.
+		if _, err := tx.Exec(ctx, `UPDATE ai_lookup_calls SET status='error',error_code='timeout',finished_at=$1
+			WHERE status='started' AND started_at<$2`, now, now.Add(-w.options.Lease-2*time.Minute)); err != nil {
+			return err
+		}
 		// A ready draft or suggestion nobody decided on for a week expired (a suggestion partly applied
 		// counts as partly accepted, one that named nothing stays without an outcome); 90 days after a draft ended, its text and prompt are erased and
 		// its numbers stay.
@@ -205,8 +263,14 @@ func (w *Worker) sweep(ctx context.Context) error {
 			now, now.Add(-triageExpiry)); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE ai_drafts SET text=NULL,prompt='',missing_info=NULL,warnings='[]',text_cleared_at=$1
+		if _, err := tx.Exec(ctx, `UPDATE ai_drafts SET text=NULL,prompt='',missing_info=NULL,warnings='[]',handoff_reason=NULL,text_cleared_at=$1
 			WHERE text_cleared_at IS NULL AND (decided_at IS NOT NULL OR status<>'ready') AND COALESCE(decided_at,created_at)<$2`, now, now.Add(-draftTextRetention)); err != nil {
+			return err
+		}
+		// What a draft's lookups sent and got goes with its text.
+		if _, err := tx.Exec(ctx, `UPDATE ai_lookup_calls c SET input=NULL,result=NULL,text_cleared_at=$1
+			WHERE c.text_cleared_at IS NULL AND c.started_at<$2 AND EXISTS(SELECT 1 FROM ai_drafts d
+				WHERE d.workspace_id=c.workspace_id AND d.id=c.draft_id AND d.text_cleared_at IS NOT NULL)`, now, now.Add(-draftTextRetention)); err != nil {
 			return err
 		}
 		// A suggestion's reason, the only generated text it holds, goes 90 days after it ended too.
@@ -215,9 +279,22 @@ func (w *Worker) sweep(ctx context.Context) error {
 			now.Add(-draftTextRetention)); err != nil {
 			return err
 		}
+		// A procedure deleted 30 days ago goes for good, with its history; its drafts keep its name.
+		if _, err := tx.Exec(ctx, `DELETE FROM ai_procedures WHERE deleted_at IS NOT NULL AND deleted_at<$1`, now.Add(-procedureTrashRetention)); err != nil {
+			return err
+		}
+		if err := sweepBacktests(ctx, tx, now); err != nil {
+			return err
+		}
+		if err := sweepSuggestions(ctx, tx, now); err != nil {
+			return err
+		}
 		return sweepChats(ctx, tx, now)
 	})
 }
+
+// LiveChatExpiresAfter ends a live chat whose visitor has not been seen this long (ended_by expired).
+const LiveChatExpiresAfter = 30 * time.Minute
 
 // chatSessionKept is how long a chat's numbers stay after its last turn; its texts go after
 // ChatTranscriptDays. A transfer code is kept a day after it expired.
@@ -226,6 +303,12 @@ const chatSessionKept = 400 * 24 * time.Hour
 // sweepChats erases the texts of chats whose last turn is ChatTranscriptDays old (questions, answers,
 // the titles of what they cited), removes chats a year old and transfer codes a day after they expired.
 func sweepChats(ctx context.Context, tx pgx.Tx, now time.Time) error {
+	// A live chat whose visitor has been gone for LiveChatExpiresAfter ends by itself (docs/internals/live-chat.md).
+	if _, err := tx.Exec(ctx, `UPDATE live_chats l SET ended_at=$1,ended_by='expired' WHERE l.ended_at IS NULL AND l.requested_at<$2
+		AND NOT EXISTS (SELECT 1 FROM live_chat_visitors v WHERE v.workspace_id=l.workspace_id AND v.session_id=l.session_id AND v.seen_at>$2)`,
+		now, now.Add(-LiveChatExpiresAfter)); err != nil {
+		return err
+	}
 	expired := now.AddDate(0, 0, -ChatTranscriptDays)
 	if _, err := tx.Exec(ctx, `UPDATE ai_chat_turns t SET question=NULL,answer=NULL FROM ai_chat_sessions s
 		WHERE s.workspace_id=t.workspace_id AND s.id=t.session_id AND s.last_turn_at<$1 AND (t.question IS NOT NULL OR t.answer IS NOT NULL)`, expired); err != nil {
@@ -239,7 +322,9 @@ func sweepChats(ctx context.Context, tx pgx.Tx, now time.Time) error {
 		now, now.Add(-ChatInterruptedAfter)); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM ai_chat_sessions WHERE last_turn_at<$1`, now.Add(-chatSessionKept)); err != nil {
+	// A chat with a live chat still going is kept until it ends (docs/internals/live-chat.md).
+	if _, err := tx.Exec(ctx, `DELETE FROM ai_chat_sessions s WHERE last_turn_at<$1
+		AND NOT EXISTS (SELECT 1 FROM live_chats l WHERE l.workspace_id=s.workspace_id AND l.session_id=s.id AND l.ended_at IS NULL)`, now.Add(-chatSessionKept)); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `DELETE FROM ai_chat_transfers WHERE expires_at<$1`, now.Add(-24*time.Hour))
@@ -286,7 +371,17 @@ func (w *Worker) run(ctx context.Context, item claimedTask) {
 		stop(TaskCancelled, code)
 		return
 	}
-	binding, err := w.service.Resolve(ctx, task.WorkspaceID, task.Kind)
+	var binding Binding
+	if task.BacktestRunID != "" {
+		// A backtest runs on the models its run copied, never on the feature's settings of now.
+		binding, err = w.service.resolveBacktest(ctx, task)
+		if errors.Is(err, ErrFeatureOff) {
+			stop(TaskFailed, CodeProviderGone)
+			return
+		}
+	} else {
+		binding, err = w.service.Resolve(ctx, task.WorkspaceID, slotOf(task.Kind))
+	}
 	if errors.Is(err, ErrFeatureOff) {
 		stop(TaskCancelled, CodeFeatureOff)
 		return
@@ -296,8 +391,12 @@ func (w *Worker) run(ctx context.Context, item claimedTask) {
 		stop(TaskFailed, CodeInternal)
 		return
 	}
-	runCtx, cancel := context.WithTimeout(ctx, w.options.Timeouts[task.Kind])
-	err = handler.Run(runCtx, &Run{Task: task, Binding: binding, service: w.service, claim: item})
+	timeout := w.options.Timeouts[task.Kind]
+	if timeout <= 0 {
+		timeout = 90 * time.Second
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	err = handler.Run(runCtx, &Run{Task: task, Binding: binding, service: w.service, claim: item, maxAttempts: w.options.MaxAttempts})
 	cancel()
 	var providerErr *aiprovider.Error
 	switch {
@@ -317,6 +416,11 @@ func (w *Worker) run(ctx context.Context, item claimedTask) {
 		w.release(ctx, item, w.service.now().UTC().Add(heldRetry))
 	case errors.Is(err, ErrAllowanceHeld):
 		stop(TaskFailed, CodeAllowanceReached)
+	case errors.Is(err, errNotIndexedYet) && w.service.now().Sub(task.CreatedAt) < notIndexedWait:
+		// The conversations it reads are still being indexed: try again soon, without counting an attempt.
+		w.release(ctx, item, w.service.now().UTC().Add(notIndexedRetry))
+	case errors.Is(err, errNotIndexedYet):
+		stop(TaskFailed, CodeNoProgress)
 	case errors.As(err, new(*TaskError)):
 		var taskErr *TaskError
 		errors.As(err, &taskErr)
@@ -338,13 +442,15 @@ func (w *Worker) run(ctx context.Context, item claimedTask) {
 func (w *Worker) load(ctx context.Context, item claimedTask) (Task, error) {
 	task := Task{ID: item.id, WorkspaceID: item.workspaceID}
 	err := w.db.InWorkspace(ctx, item.workspaceID, func(tx pgx.Tx) error {
-		var conversation, gathering, agent, token *string
-		if err := tx.QueryRow(ctx, `SELECT kind,conversation_id::text,gathering_id::text,automatic,requested_by_agent_id::text,requested_by_token_id::text,attempts,created_at
+		var conversation, gathering, agent, token, backtest, importDrafts, procedureRun *string
+		if err := tx.QueryRow(ctx, `SELECT kind,conversation_id::text,gathering_id::text,automatic,requested_by_agent_id::text,requested_by_token_id::text,attempts,created_at,
+				backtest_run_id::text,kb_import_draft_id::text,procedure_run_id::text
 			FROM ai_tasks WHERE workspace_id=$1 AND id=$2 AND claim_token=$3`, item.workspaceID, item.id, item.token).
-			Scan(&task.Kind, &conversation, &gathering, &task.Automatic, &agent, &token, &task.Attempts, &task.CreatedAt); err != nil {
+			Scan(&task.Kind, &conversation, &gathering, &task.Automatic, &agent, &token, &task.Attempts, &task.CreatedAt, &backtest, &importDrafts, &procedureRun); err != nil {
 			return err
 		}
 		task.ConversationID, task.GatheringID, task.Actor.AgentID, task.Actor.TokenID = deref(conversation), deref(gathering), deref(agent), deref(token)
+		task.BacktestRunID, task.KBImportDraftID, task.ProcedureRunID = deref(backtest), deref(importDrafts), deref(procedureRun)
 		return nil
 	})
 	return task, err
@@ -430,7 +536,7 @@ func (s *Service) automaticDraftWanted(ctx context.Context, tx pgx.Tx, workspace
 	var on bool
 	var status string
 	var answered bool
-	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT ai_level($1,c.channel_id,c.channel_scope,'draft')='suggest' FROM conversations c WHERE c.workspace_id=$1 AND c.id=$2),false),
+	err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT ai_level($1,c.channel_id,c.channel_scope,'draft') IN ('suggest','auto') FROM conversations c WHERE c.workspace_id=$1 AND c.id=$2),false),
 			(SELECT status FROM conversations WHERE workspace_id=$1 AND id=$2),
 			COALESCE((SELECT kind<>'incoming' FROM messages WHERE workspace_id=$1 AND conversation_id=$2 AND kind IN ('incoming','outgoing')
 				AND detached_at IS NULL AND notice_kind IS NULL ORDER BY created_at DESC,id DESC LIMIT 1),false)`, workspaceID, task.ConversationID).Scan(&on, &status, &answered)
@@ -500,7 +606,10 @@ func (w *Worker) endIfReplaced(ctx context.Context, tx pgx.Tx, item claimedTask)
 		WHERE t.workspace_id=$1 AND t.id=$2 AND t.claim_token=$3 AND t.kind='draft' AND t.automatic
 			AND EXISTS (SELECT 1 FROM ai_tasks o WHERE o.workspace_id=t.workspace_id AND o.conversation_id=t.conversation_id AND o.kind='draft'
 				AND o.automatic AND o.state='queued' AND o.id<>t.id)`, item.workspaceID, item.id, item.token, CodeSuperseded, w.service.now().UTC())
-	return err == nil && tag.RowsAffected() == 1, err
+	if err != nil || tag.RowsAffected() != 1 {
+		return false, err
+	}
+	return true, notifyDraftOfTask(ctx, tx, item.workspaceID, item.id)
 }
 
 func (w *Worker) finish(ctx context.Context, item claimedTask, state, code string) {
@@ -510,6 +619,21 @@ func (w *Worker) finish(ctx context.Context, item claimedTask, state, code strin
 		tag, err := tx.Exec(ctx, `UPDATE ai_tasks SET state=$4,error_code=$5,claim_token=NULL,lease_until=NULL,finished_at=$6
 			WHERE workspace_id=$1 AND id=$2 AND claim_token=$3`, item.workspaceID, item.id, item.token, state, nullable(code), now)
 		if err != nil || tag.RowsAffected() == 0 || state == TaskDone {
+			return err
+		}
+		if err := notifyDraftOfTask(ctx, tx, item.workspaceID, item.id); err != nil {
+			return err
+		}
+		// A backtest's call that did not end well moves its run on (or stops it) in the same transaction.
+		if err := w.service.backtestTaskEnded(ctx, tx, item.workspaceID, item.id, code); err != nil {
+			return err
+		}
+		// So does a topic of an offer of drafts after an import.
+		if err := kbImportDraftTaskEnded(ctx, tx, item.workspaceID, item.id, state, code, now); err != nil {
+			return err
+		}
+		// And a run of suggestions of procedures.
+		if err := w.service.suggestionTaskEnded(ctx, tx, item.workspaceID, item.id, code); err != nil {
 			return err
 		}
 		// An intake card AI will not decide (a limit, the feature off, a failure) goes to the sweep now, not
@@ -522,4 +646,52 @@ func (w *Worker) finish(ctx context.Context, item claimedTask, state, code strin
 	if err != nil {
 		slog.Error("AI worker could not record a task", "task", item.id, "error", err)
 	}
+}
+
+// claimBacktestEmails marks the backtests that ended within a day and were not told yet as told, and
+// returns their workspace and run ids: the email is read and sent in each run's own workspace. Claimed
+// first, so two servers never send one twice. A comparison is told once, when none of its models waits or
+// runs any more: every run of it is claimed, and the email goes for its first model that ended by itself
+// (its report shows the comparison), or its first. A comparison that never started has nothing to tell.
+func (w *Worker) claimBacktestEmails(ctx context.Context, now time.Time) ([]backtestEmail, error) {
+	var due []backtestEmail
+	err := w.db.Privileged(ctx, database.PrivilegeAIJobClaim, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `UPDATE ai_backtest_runs r SET email_sent_at=$1
+			WHERE r.email_sent_at IS NULL AND r.finished_at IS NOT NULL AND r.finished_at>$2 AND r.requested_by_agent_id IS NOT NULL
+				AND NOT EXISTS (SELECT 1 FROM ai_backtest_runs g WHERE g.workspace_id=r.workspace_id AND g.group_id=r.group_id
+					AND g.state IN ('queued','running','waiting'))
+			RETURNING r.workspace_id::text, r.id::text, r.group_id::text, r.group_position, r.state IN ('finished','not_enough_replies','failed'),
+				NOT (r.state='cancelled' AND r.started_at IS NULL)`, now, now.Add(-backtestEmailWindow))
+		if err != nil {
+			return err
+		}
+		type claimed struct {
+			backtestEmail
+			group         string
+			position      int
+			ended, worthy bool
+		}
+		runs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (claimed, error) {
+			var item claimed
+			return item, row.Scan(&item.workspaceID, &item.runID, &item.group, &item.position, &item.ended, &item.worthy)
+		})
+		if err != nil {
+			return err
+		}
+		first, worthy := map[string]claimed{}, map[string]bool{}
+		for _, item := range runs {
+			worthy[item.group] = worthy[item.group] || item.worthy
+			earlier, seen := first[item.group]
+			if !seen || item.ended && !earlier.ended || item.ended == earlier.ended && item.position < earlier.position {
+				first[item.group] = item
+			}
+		}
+		for _, item := range runs {
+			if first[item.group].runID == item.runID && worthy[item.group] {
+				due = append(due, item.backtestEmail)
+			}
+		}
+		return nil
+	})
+	return due, err
 }

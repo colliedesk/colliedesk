@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -40,19 +41,57 @@ type whoamiOut struct {
 	Permissions        []string     `json:"permissions"`
 	PermissionsMeaning string       `json:"permissions_meaning"`
 	WorkspaceLocked    bool         `json:"workspace_locked"`
+	Sandbox            bool         `json:"sandbox"`
+	SandboxMeaning     string       `json:"sandbox_meaning,omitempty"`
+	Plan               *whoamiPlan  `json:"plan"`
+	KBEditor           *string      `json:"kb_editor"`
 	ToolsYouCanUse     []string     `json:"tools_you_can_use"`
+	Toolsets           whoamiSets   `json:"toolsets"`
 }
+
+// whoamiSets says which toolsets this connection lists and how to list more (toolsets.go).
+type whoamiSets struct {
+	Loaded    []string        `json:"loaded"`
+	Available []whoamiToolset `json:"available"`
+	HowToAdd  string          `json:"how_to_add"`
+}
+
+type whoamiToolset struct {
+	Name  string `json:"name"`
+	For   string `json:"for"`
+	Tools int    `json:"tools"`
+}
+
+const toolsetsHowToAdd = `This connection lists the tools of the loaded toolsets; use only those. When a task needs a tool of another toolset, ` +
+	`tell the person you work for which toolset it is: they add it to the URL the app connects to, ` +
+	`https://<your-colliedesk>/mcp?toolsets=kb,help_center (comma-separated names from available), or ?toolsets=all for every tool.`
+
+// whoamiPlan is the trial state the web app shows a person (the trial bar, the import's 30 days).
+type whoamiPlan struct {
+	Plan          string `json:"plan"`
+	TrialEndsAt   string `json:"trial_ends_at"`
+	TrialExtended bool   `json:"trial_extended"`
+}
+
+// sandboxMeaning is what colliedesk_whoami says in a sandbox.
+const sandboxMeaning = "This is a sandbox: replies look sent and reach nobody."
 
 func whoami(c *call, _ map[string]any) (any, error) {
 	me, err := c.me()
 	if err != nil {
 		return nil, err
 	}
-	out := whoamiOut{WorkspaceLocked: me.Plan != nil && me.Plan.Locked, Permissions: me.Permissions}
+	out := whoamiOut{WorkspaceLocked: me.Plan != nil && me.Plan.Locked, Permissions: me.Permissions, KBEditor: me.KBEditor}
 	if out.Permissions == nil {
 		out.Permissions = []string{}
 	}
+	if plan := me.Plan; plan != nil {
+		out.Plan = &whoamiPlan{Plan: plan.Plan, TrialEndsAt: plan.TrialEndsAt, TrialExtended: plan.TrialExtended}
+	}
 	out.Workspace.Name, out.Workspace.Slug, out.Workspace.Timezone = me.Workspace.Name, me.Workspace.Slug, me.Workspace.Timezone
+	if out.Sandbox = me.Workspace.Sandbox; out.Sandbox {
+		out.SandboxMeaning = sandboxMeaning
+	}
 	name := agentName(me.Agent)
 	out.Agent.Name, out.Agent.Email, out.Agent.Roles = name, me.Agent.Email, roleNames(me.Agent.Roles)
 	out.PermissionsMeaning = fmt.Sprintf(permissionsMeaning, name, name)
@@ -71,9 +110,19 @@ func whoami(c *call, _ map[string]any) (any, error) {
 			out.PermissionsMeaning += legacyMeaning
 		}
 	}
+	loaded := c.toolsets
+	if len(loaded) == 0 {
+		loaded = []string{DefaultToolset}
+	}
+	out.Toolsets = whoamiSets{Loaded: loaded, Available: []whoamiToolset{}, HowToAdd: toolsetsHowToAdd}
+	for _, set := range toolsets {
+		if !slices.Contains(loaded, set.Name) {
+			out.Toolsets.Available = append(out.Toolsets.Available, whoamiToolset{Name: set.Name, For: set.Doc, Tools: len(set.Tools)})
+		}
+	}
 	out.ToolsYouCanUse = []string{}
 	for _, spec := range Catalog() {
-		if toolOpen(spec, out.Permissions) {
+		if slices.Contains(loaded, spec.Toolset) && toolOpen(spec, out.Permissions) {
 			out.ToolsYouCanUse = append(out.ToolsYouCanUse, spec.Name)
 		}
 	}
@@ -137,11 +186,20 @@ func contactsFind(c *call, arguments map[string]any) (any, error) {
 	return out, nil
 }
 
+type tagRow struct {
+	ID                string `json:"id"`
+	Name              string `json:"name"`
+	ConversationCount int    `json:"conversation_count"`
+}
+
 func tagsList(c *call, _ map[string]any) (any, error) {
-	tags, err := c.tagList()
-	if err != nil {
+	var page struct {
+		Items []tagRow `json:"items"`
+	}
+	if err := c.get("/api/v1/tags", url.Values{"counts": {"true"}}, &page); err != nil {
 		return nil, err
 	}
+	tags := append([]tagRow{}, page.Items...)
 	return map[string]any{"tags": tags, "count": len(tags)}, nil
 }
 

@@ -18,8 +18,8 @@ import urllib.error
 import urllib.request
 
 ACCEPT = "DUNNO"
-UNKNOWN = "550 5.1.1 No Colliedesk workspace receives mail at this address"
-DEFER = "451 4.3.0 Colliedesk cannot check this recipient now, try again later"
+UNKNOWN = "550 5.1.1 No mailbox receives mail at this address"
+DEFER = "451 4.3.0 This recipient cannot be checked now, try again later"
 
 
 def decide(attributes, check):

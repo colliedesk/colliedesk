@@ -1,0 +1,81 @@
+/* The setup plan (#242): the plan page, About your team, Move my data for me and the new steps. It loads with the
+   setup flow's chunk, never in the first bundle. Tokens only. */
+/* About: the screen is one form, spaced as the column it stands in. */
+.about-team { display: grid; align-content: start; gap: var(--space-8); }
+/* About: the progress row holds "Skip all questions" at its right end; it wraps under on a phone. */
+.about-progress-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.about-control { display: grid; gap: var(--space-4); justify-items: start; }
+.about-control fieldset { min-width: 0; margin: 0; border: 0; padding: 0; display: grid; gap: var(--space-1); }
+.about-control .check-row { min-height: 36px; font-size: var(--fs-ui); }
+.about-number input { width: 8rem; }
+.about-value { color: var(--text-2); font-size: var(--fs-small); }
+
+/* The plan: a summary with its Edit link, the count, then one row per step. */
+.plan-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+.plan-progress { display: grid; gap: var(--space-2); }
+.plan-progress .setup-count { color: var(--text-2); }
+.plan-steps { display: grid; margin: 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
+.plan-step {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 28px; align-items: center; gap: var(--space-1) var(--space-3);
+  min-height: 56px; padding: var(--space-2) var(--space-2); border-bottom: 1px solid var(--line);
+}
+.plan-step-text { display: grid; min-width: 0; }
+.plan-step-text > a { overflow: hidden; color: var(--text-1); font-weight: 500; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.plan-step-text > a:hover { text-decoration: underline; }
+.plan-step[data-next] .plan-step-text > a { font-weight: 600; }
+.plan-step-state { color: var(--text-3); font-size: var(--fs-small); line-height: 18px; overflow-wrap: anywhere; }
+/* Start is a row's button: the control's height (a fingertip under 44rem and on touch), not the flow's 40 px moves. */
+.setup-flow .plan-step-end a.button { min-height: var(--control); padding: 0 var(--space-3); }
+.plan-step-time { color: var(--text-3); font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
+.plan-step .row-menu-wrap { grid-column: 4; }
+.plan-step[data-status="done"] .plan-step-text > a { color: var(--text-2); }
+.plan-step[data-status="dismissed"] .plan-step-text > a { color: var(--text-3); }
+.plan-step[data-status="needs_attention"] .plan-step-state { color: var(--danger); font-weight: 600; }
+.plan-step .alert-line { grid-column: 2 / -1; }
+/* The marks: empty, dashed (running), danger ring (attention), ok disc (done, the repo's rule), a dash (dismissed). */
+.plan-step[data-status="running"] .setup-flow-mark { border-style: dashed; border-color: var(--text-3); }
+.plan-step[data-status="needs_attention"] .setup-flow-mark { border-color: var(--danger); color: var(--danger); }
+.plan-step[data-status="done"] .setup-flow-mark { border-color: var(--ok); background: var(--ok); color: var(--surface-1); }
+.plan-step[data-status="dismissed"] .setup-flow-mark { border-color: var(--line-control); color: var(--text-3); }
+.plan-group { display: grid; gap: var(--space-2); }
+.plan-group > h2 { margin: 0; color: var(--text-1); font-size: 14px; font-weight: 600; }
+.plan-complete { display: flex; align-items: center; gap: var(--space-2); color: var(--text-1); font-weight: 500; }
+.plan-complete .icon { color: var(--ok); }
+
+/* Move my data for me: a card on a ring (as .move-steps), with its form inside. */
+.move-data-card { display: grid; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); }
+.move-data-card h2 { margin: 0; font-size: var(--fs-ui); font-weight: 600; line-height: 20px; }
+.move-data-lead { color: var(--text-2); font-size: var(--fs-small); }
+.move-data-card form { display: grid; gap: var(--space-3); }
+.move-data-card .field input, .move-data-card .field select { width: 100%; max-width: 24rem; }
+.move-data-card .button-row { align-items: center; }
+
+/* The new steps' body: one column of parts, 16 px apart. */
+.setup-step-stack { display: grid; gap: var(--space-4); justify-items: stretch; }
+.setup-step-stack > a { justify-self: start; }
+
+/* The new steps: examples, the suggested tag chips (filled only when chosen), the tag list. */
+.plan-examples { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.plan-examples > span { color: var(--text-2); font-size: var(--fs-small); font-weight: 500; }
+.tag-suggest { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.tag-suggest button { max-width: 100%; border-radius: var(--radius-full); box-shadow: none; background: transparent; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.tag-suggest button[aria-pressed="true"] { border-color: var(--line-strong); background: var(--surface-3); }
+.tag-suggest button svg { width: 12px; height: 12px; }
+.tags-have { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); color: var(--text-2); font-size: var(--fs-small); }
+
+
+@media (max-width: 44rem) {
+  .about-team { gap: var(--space-6); }
+  .plan-step { grid-template-columns: 18px minmax(0, 1fr) var(--touch); padding-inline: 0; }
+  .plan-step > .plan-step-end { grid-column: 2; grid-row: 2; justify-self: start; }
+  /* A phone keeps the row short: the minutes go (the step's own screen says what it takes); Start stays. */
+  .plan-step > .plan-step-time { display: none; }
+  .plan-step .row-menu-wrap { grid-column: 3; grid-row: 1; }
+  .plan-step-text > a { white-space: normal; }
+  .about-control .check-row, .tag-suggest button { min-height: var(--touch); }
+}
+@media (pointer: coarse) {
+  .about-control .check-row, .tag-suggest button, .setup-flow .plan-step-end a.button { min-height: var(--touch); }
+  .plan-step { min-height: 64px; }
+}
+@media (forced-colors: active) { .tag-suggest button[aria-pressed="true"] { outline: 2px solid Highlight; } }

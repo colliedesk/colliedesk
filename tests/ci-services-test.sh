@@ -46,4 +46,7 @@ if run READY_AFTER=0 CI_SERVICES_TIMEOUT=30 CI_SERVICES_DIR="$TMP/state" sh "$SC
 fi
 grep -q "could not start" "$TMP/err" || fail "a failed docker run is not reported: $(cat "$TMP/err")"
 run READY_AFTER=1 CI_SERVICES_DIR="$TMP/ok" sh "$SCRIPT" start postgres mailpit >/dev/null || fail "start failed for known services"
+# CI runs the PostgreSQL Colliedesk Cloud runs, by digest: a moved tag must never change what CI runs.
+out=$(run READY_AFTER=1 CI_SERVICES_DIR="$TMP/pg19" sh "$SCRIPT" start postgres) || fail "start failed with the default image"
+case "$out" in *postgres:19.*@sha256:*) ;; *) fail "the PostgreSQL image is not a pinned PostgreSQL 19: $out" ;; esac
 echo "ci-services waits for readiness and fails closed"

@@ -13,8 +13,8 @@ import (
 // routeAccess is what each route needs (httpapi's table), read once.
 var routeAccess = httpapi.RouteAccessTable()
 
-// routeNeeds is every permission the routes need, sorted: a need row gives its permission, a
-// byHandler row the least the handler takes, and body what the tool's own body needs beyond that; a
+// routeNeeds is every permission the routes need, sorted: a need row gives its permission and the
+// ones it also takes (Also), a byHandler row the least the handler takes, and body what the tool's own body needs beyond that; a
 // route any signed-in caller may use adds nothing.
 func routeNeeds(rest, body []string) []string {
 	needs := []string{}
@@ -25,10 +25,14 @@ func routeNeeds(rest, body []string) []string {
 	}
 	for _, key := range rest {
 		access := routeAccess[key]
-		if access.Anyone || access.Permission == "" || slices.Contains(needs, access.Permission) {
+		if access.Anyone || access.Permission == "" {
 			continue
 		}
-		needs = append(needs, access.Permission)
+		for _, permission := range append([]string{access.Permission}, access.Also...) {
+			if !slices.Contains(needs, permission) {
+				needs = append(needs, permission)
+			}
+		}
 	}
 	slices.Sort(needs)
 	return needs

@@ -6,7 +6,7 @@ import { ports } from './support/checkout';
 import { startFakeZalo } from './support/zalo';
 
 // docs/user/zalo.md: an admin connects a Zalo OA in Settings, adds its tokens, links a group that wrote to
-// it to an organization, adds a staff account and sets a command. Zalo itself is this test: it signs a
+// it to a company, adds a staff account and sets a command. Zalo itself is this test: it signs a
 // group message the way Zalo does (sha256 of app id, body, timestamp and OA secret key) and posts it to the
 // channel's webhook. Nothing goes to Zalo: the OA's replies are not part of this journey.
 const baseURL = servers.main;
@@ -30,7 +30,7 @@ async function tipFits(page: import('@playwright/test').Page, selector: string) 
   }, selector);
 }
 
-test('zalo channel: an admin connects an OA, adds its tokens, links a group that wrote to an organization, adds staff and a command', async ({ page }) => {
+test('zalo channel: an admin connects an OA, adds its tokens, links a group that wrote to a company, adds staff and a command', async ({ page }) => {
   const suffix = uniqueSuffix();
   // One OA is one channel on the whole server: every run gets its own.
   const oa = `43${Date.now()}${Math.floor(Math.random() * 1000)}`;
@@ -80,8 +80,8 @@ test('zalo channel: an admin connects an OA, adds its tokens, links a group that
     await expect(groups.getByText(`Group ${group}`)).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 15_000 });
   await groups.getByRole('button', { name: 'Link…' }).click();
-  const link = page.getByRole('dialog', { name: `Link “Group ${group}” to an organization` });
-  await link.getByLabel('Organization', { exact: true }).fill('HC Labs');
+  const link = page.getByRole('dialog', { name: `Link “Group ${group}” to a company` });
+  await link.getByLabel('Company', { exact: true }).fill('HC Labs');
   await link.getByRole('button', { name: 'Link' }).click();
   await expect(page.getByRole('status').filter({ hasText: `Linked “Group ${group}” to HC Labs.` })).toBeVisible();
   await expect(groups.getByText('HC Labs')).toBeVisible();
@@ -269,7 +269,8 @@ test('zalo channel: words for Resolved make the header say it tells, the quiet w
   const fits = async (selector: string) => (page.evaluate((sel) => [document.documentElement, ...Array.from(document.querySelectorAll(sel))]
     .filter((node) => node.scrollWidth > node.clientWidth).map((node) => node.className || node.tagName), selector));
   await page.goto(`${baseURL}/`);
-  await page.getByRole('radio', { name: 'Resolved' }).check();
+  await page.getByRole('button', { name: /^Status: / }).click();
+  await page.getByRole('menuitemradio', { name: 'Resolved' }).click();
   await page.locator('.row-check input').first().check();
   await expect(page.getByRole('checkbox', { name: 'Tell customers' })).toBeChecked();
   expect(await fits('.bulk-bar')).toEqual([]);

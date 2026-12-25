@@ -15,7 +15,7 @@ import (
 // box load, and the script a company's site loads (the widget). They are the help center's own files:
 // no other origin, no inline script or style, and every DOM write through textContent (Trusted Types).
 
-//go:embed web/chat.js web/chat.css web/widget.js web/page.html
+//go:embed web/chat.js web/chat.css web/widget.js web/page.html web/article.html
 var web embed.FS
 
 // File is one of the chat's files, with a version that names its bytes.
@@ -38,7 +38,10 @@ var files = func() map[string]File {
 	return out
 }()
 
-var page = template.Must(template.ParseFS(web, "web/page.html"))
+var (
+	page    = template.Must(template.ParseFS(web, "web/page.html"))
+	article = template.Must(template.ParseFS(web, "web/article.html"))
+)
 
 // Asset is one of the chat's files by name: chat.js, chat.css or widget.js.
 func Asset(name string) (File, bool) {
@@ -66,6 +69,32 @@ func RenderPage(p Page) []byte {
 	var out bytes.Buffer
 	if err := page.Execute(&out, p); err != nil {
 		log.Printf("help chat: render the chat page: %v", err)
+		return []byte("<!doctype html><title>Error</title><p>This page could not be shown.</p>")
+	}
+	return out.Bytes()
+}
+
+// ArticlePage is an article in the chat's frame (/chat/articles/{number}?embed=1): the help center's
+// look, the article as its page renders it, Back to the chat and the article on the help center. It runs
+// no script.
+type ArticlePage struct {
+	Look                channels.HelpCenterLook
+	Lang, Style         string
+	Title, Collection   string
+	Updated, UpdatedISO string
+	Body                template.HTML
+	Back, Page          string
+	Words               ArticleWords
+}
+
+// ArticleWords are the frame's words around the article.
+type ArticleWords struct{ BackToChat, Updated, OpenInHelpCenter, OpensNewTab string }
+
+// RenderArticle renders an article in the chat's frame.
+func RenderArticle(p ArticlePage) []byte {
+	var out bytes.Buffer
+	if err := article.Execute(&out, p); err != nil {
+		log.Printf("help chat: render an article in the frame: %v", err)
 		return []byte("<!doctype html><title>Error</title><p>This page could not be shown.</p>")
 	}
 	return out.Bytes()
