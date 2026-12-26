@@ -3,6 +3,7 @@ import type { AISettings, AISlot, AISlotInput, AISlotName } from '../../api/ai';
 import { LockedReason } from '../../ui/help-tip';
 import { aiMessages as m, slotLabel } from './ai-messages';
 import { levelName } from './ai-levels';
+import { whyNoProvider } from './ai-no-keys';
 import { slotChange, slotChoices } from './ai-slot-choice';
 import { useInstantSave } from './settings-edits';
 
@@ -29,7 +30,7 @@ export function FeatureRow({ slot, settings, isAdmin, busySlot, onSetSlot, onOpe
   const saving = busySlot === slot.slot;
   const state = saving ? undefined : stateOf(slot, settings);
   // A switch is off for one of three reasons, and each says which: not an admin, no provider at all, or none picked for this feature.
-  const why = !isAdmin ? m.autoAdminsOnly : choices.length === 0 ? m.addFirst : !choice ? m.pickProviderFirst : undefined;
+  const why = !isAdmin ? m.autoAdminsOnly : choices.length === 0 ? whyNoProvider(settings, m.addFirst) : !choice ? m.pickProviderFirst : undefined;
   const whyID = `${line}-why`;
   const instant = useInstantSave();
   // The switch saves at once and says so; Undo puts only the switch back, built from the feature as it is when Undo is

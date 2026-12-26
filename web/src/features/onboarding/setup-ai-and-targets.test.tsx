@@ -52,7 +52,7 @@ const slot = (name: string, extra = {}) => ({ slot: name, source: 'none', provid
 // so half the allowance is 100 drafts; at most 40 automatic drafts a day.
 // AIWorld varies what Settings → Built-in AI reads: which features the server's AI runs, the workspace's own
 // providers, and the draft slot as it is set.
-type AIWorld = { server?: boolean; serverModels?: Record<string, string[]>; providers?: { id: string; label: string }[]; draft?: Record<string, unknown> };
+type AIWorld = { server?: boolean; serverModels?: Record<string, string[]>; providers?: { id: string; label: string }[]; draft?: Record<string, unknown>; canStoreKeys?: boolean; privateAddresses?: boolean };
 const providerID = '44444444-4444-4444-8444-444444444444';
 const acme = { id: providerID, kind: 'openai_compatible', label: 'Acme OpenAI', base_url: 'https://api.acme.example/v1', auth_kind: 'api_key', key_hint: 'sk-…abcd', models: ['gpt-5'],
   check_status: 'ok', check_error_code: null, checked_at: '2026-11-01T00:00:00Z', created_by: null, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z',
@@ -61,8 +61,8 @@ function aiSettings(world: AIWorld) {
   const server = world.server ?? true;
   return { server: server ? { kind: 'anthropic', label: 'Colliedesk AI', models: world.serverModels ?? { draft: ['claude-sonnet-5-5'] } } : null, server_off: null,
     providers: (world.providers ?? []).map((provider) => ({ ...acme, ...provider })),
-    slots: ['triage', 'draft', 'chat', 'intake'].map((name) => slot(name, name === 'draft' ? world.draft : {})), channels: [], source_consents: [], events: [], provider_limit: 5, can_store_keys: true,
-    allow_private_base_urls: false,
+    slots: ['triage', 'draft', 'chat', 'intake'].map((name) => slot(name, name === 'draft' ? world.draft : {})), channels: [], source_consents: [], events: [], provider_limit: 5, can_store_keys: world.canStoreKeys ?? true,
+    allow_private_base_urls: world.privateAddresses ?? false,
     automatic: { per_day: 500, per_minute: 20, used_today: 0, paused_until: null, draft_per_day: 40, drafts_today: 0, drafts_paused_until: null, drafts_reserved_until: null,
       intake_per_day: 100, intake_today: 0, intake_paused_until: null, lookup_per_day: 200, lookups_today: 0 },
     allowance: server ? { limit_micro_usd: 10_000_000, used_micro_usd: 0, resets_at: '2026-12-01T00:00:00Z', drafts_left: null } : null,
@@ -152,6 +152,25 @@ test('on a server without built-in AI, the AI drafts step offers to add a provid
   expect(add).toHaveAttribute('target', '_blank');
   expect(screen.queryByRole('button', { name: 'Turn on AI drafts' })).not.toBeInTheDocument();
   expect(await screen.findByText(/This server has no built-in AI/)).toBeInTheDocument();
+  expect(flow().getByRole('link', { name: "I'll do this later" })).toHaveAttribute('href', '/setup/reply_targets');
+});
+
+test('on a server without built-in AI that cannot store keys, the AI drafts step says so before it sends anyone to add one', async () => {
+  serve({ setup: progress({ ai_drafts: 'unavailable' }), server: false, ai: { canStoreKeys: false } });
+  open('/setup/ai_drafts');
+  expect(await screen.findByText('This server cannot store API keys yet.')).toBeInTheDocument();
+  expect(screen.getByText(/ask whoever runs this server/)).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /Add a provider/ })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Add a key from Anthropic/)).not.toBeInTheDocument();
+  expect(flow().getByRole('button', { name: 'Next: Set reply targets' })).toHaveClass('primary-action');
+  expect(flow().queryByRole('link', { name: "I'll do this later" })).not.toBeInTheDocument();
+});
+
+test('where a model server without a key may be added, the AI drafts step says keys cannot be stored and keeps Add a provider', async () => {
+  serve({ setup: progress({ ai_drafts: 'unavailable' }), server: false, ai: { canStoreKeys: false, privateAddresses: true } });
+  open('/setup/ai_drafts');
+  expect(await screen.findByText('This server cannot store API keys yet.')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /Add a provider/ })).toHaveAttribute('href', '/settings/ai');
   expect(flow().getByRole('link', { name: "I'll do this later" })).toHaveAttribute('href', '/setup/reply_targets');
 });
 

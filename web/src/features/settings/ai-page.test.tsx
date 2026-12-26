@@ -221,13 +221,89 @@ test('models ticked for one provider are not sent after switching to another', a
   expect(within(dialog).getByText('Pick at least one model.')).toBeInTheDocument();
 });
 
-test('a server that cannot store keys says so before anyone types one', () => {
+const cannotStore = 'This server cannot store API keys yet. Its key that encrypts stored API keys is not set up: ask whoever runs this server. They find the steps here: Self-hosting guide: the key that encrypts stored secrets';
+const keyGuide = 'https://github.com/colliedesk/colliedesk/blob/main/docs/self-host/environment-variables.md#variables';
+
+test('a server that cannot store keys says so on the page, where Add provider would be, and offers no key', () => {
   page({ settings: settings({ can_store_keys: false }) });
-  fireEvent.click(screen.getAllByRole('button', { name: /Add provider/ })[0]);
+  const notice = screen.getByRole('status');
+  expect(notice).toHaveTextContent(cannotStore);
+  expect(within(notice).getByRole('link', { name: 'Self-hosting guide: the key that encrypts stored secrets' })).toHaveAttribute('href', keyGuide);
+  expect(within(notice).getByRole('link', { name: 'Setup guide' })).toBeInTheDocument();
+  expect(notice).not.toHaveTextContent('Add your own key');
+  expect(notice).not.toHaveTextContent('MAILBOX_TOKEN_KEYS');
+  expect(screen.queryByRole('button', { name: 'Add provider' })).not.toBeInTheDocument();
+  // The switches say the same reason, not a step nobody can take.
+  expect(screen.getByRole('switch', { name: 'Reply drafts on' })).toHaveAccessibleDescription('This server cannot store API keys yet.');
+});
+
+test('the Providers tab of a server that cannot store keys says why Add provider and Change key are off', () => {
+  page({ settings: settings({ can_store_keys: false, providers: [provider()] }) });
+  // Features has a provider and no notice, so it offers no Add provider that leads nowhere.
+  expect(screen.queryByRole('button', { name: 'Add provider' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: /Providers/ }));
+  const panel = screen.getByRole('tabpanel');
+  expect(panel).toHaveTextContent(cannotStore);
+  expect(panel).not.toHaveTextContent('you can add');
+  const add = screen.getByRole('button', { name: 'Add provider' });
+  expect(add).toBeDisabled();
+  expect(add).toHaveAccessibleDescription(cannotStore);
+  const change = screen.getByRole('button', { name: 'Change key' });
+  expect(change).toBeDisabled();
+  expect(change).toHaveAccessibleDescription(cannotStore);
+  expect(screen.getByRole('button', { name: 'Check' })).toBeEnabled();
+});
+
+test('the empty Providers tab of a server that cannot store keys does not ask for a key', () => {
+  page({ initialTab: 'providers', settings: settings({ can_store_keys: false }) });
+  expect(screen.getByRole('tabpanel')).toHaveTextContent(cannotStore);
+  expect(screen.queryByText(/Add one with your own API key/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Keys are encrypted on the server/)).not.toBeInTheDocument();
+});
+
+test('Add provider from the Backtest tab opens the Providers tab with the reason when no key can be stored', async () => {
+  page({ initialTab: 'backtest', settings: settings({ can_store_keys: false }), backtest: (steps) => <button type="button" onClick={steps.addProvider}>Next step</button> });
+  fireEvent.click(screen.getByRole('button', { name: 'Next step' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  const tab = screen.getByRole('tab', { name: /Providers/ });
+  expect(tab).toHaveAttribute('aria-selected', 'true');
+  await waitFor(() => expect(tab).toHaveFocus());
+  expect(screen.getByRole('tabpanel')).toHaveTextContent(cannotStore);
+});
+
+test('a feature opened on a server that cannot store keys gives that as the reason its levels are off', () => {
+  page({ settings: settings({ can_store_keys: false }) });
+  for (const name of ['Triage suggestions', 'Reply drafts']) {
+    const sheet = openSheet(name);
+    expect(sheet).toHaveTextContent('This server cannot store API keys yet.');
+    expect(sheet).not.toHaveTextContent('Add a provider first');
+    closeSheet();
+  }
+});
+
+test('a used-up allowance on a server that cannot store keys says so instead of offering Add provider', () => {
+  page({ settings: settings({ can_store_keys: false, server, slots: [slot({ source: 'server', enabled: true, active: true })],
+    allowance: { limit_micro_usd: 1, used_micro_usd: 1, resets_at: '2026-12-01T00:00:00Z', drafts_left: null } }) });
+  const alert = screen.getByRole('alert');
+  expect(alert).toHaveTextContent('allowance is used up');
+  expect(alert).toHaveTextContent(cannotStore);
+  expect(screen.queryByRole('button', { name: 'Add provider' })).not.toBeInTheDocument();
+});
+
+test('a server that cannot store keys but allows private addresses still adds a model server without a key', () => {
+  page({ settings: settings({ can_store_keys: false, allow_private_base_urls: true }) });
+  expect(screen.getByRole('status')).toHaveTextContent(cannotStore);
+  const add = screen.getByRole('button', { name: 'Add provider' });
+  expect(add).not.toHaveClass('primary-action');
+  fireEvent.click(add);
   const dialog = screen.getByRole('dialog', { name: 'Add a provider' });
-  expect(within(dialog).getByRole('alert')).toHaveTextContent('ask whoever runs this server');
-  expect(within(dialog).getByRole('alert')).not.toHaveTextContent('MAILBOX_TOKEN_KEYS');
-  expect(within(within(dialog).getByRole('alert')).getByRole('link', { name: 'Self-hosting guide: the key that encrypts stored secrets' })).toHaveAttribute('href', 'https://github.com/colliedesk/colliedesk/blob/main/docs/self-host/environment-variables.md#variables');
+  // It opens on the one service that works; a service that needs a key says why it cannot be saved.
+  expect(within(dialog).getByRole('radio', { name: /^Other or self-hosted/ })).toBeChecked();
+  expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Check and save' })).toBeEnabled();
+  fireEvent.click(within(dialog).getByRole('radio', { name: /^Anthropic/ }));
+  expect(within(dialog).getByRole('alert')).toHaveTextContent(cannotStore);
+  expect(within(within(dialog).getByRole('alert')).getByRole('link', { name: 'Self-hosting guide: the key that encrypts stored secrets' })).toHaveAttribute('href', keyGuide);
   expect(within(dialog).getByRole('button', { name: 'Check and save' })).toBeDisabled();
 });
 

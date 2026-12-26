@@ -2,12 +2,12 @@ import { useId, useRef, useState } from 'react';
 import type { AIProvider, AIProviderInput, AISettings } from '../../api/ai';
 import { Field } from '../../ui/dialog';
 import { HelpTip } from '../../ui/help-tip';
-import { selfHostGuide } from '../../lib/self-host-guide';
 import { aiModelMatches as modelMatches, aiServices as services, aiServiceURL as serviceURL } from '../../lib/ai-services';
 import type { AIService as Service } from '../../lib/ai-services';
 import { aiMessages as m, slotLabel } from './ai-messages';
 import { AIDialog as Dialog } from './ai-level-dialogs';
 import { KeyIcon } from './ai-icons';
+import { NoKeysText } from './ai-no-keys';
 import type { AIPageProps, FieldError } from './ai-page-props';
 import { TipField } from './tip-field';
 
@@ -26,7 +26,8 @@ const serviceText: Record<Service, [string, string]> = {
 type ModelList = { state: 'idle' } | { state: 'loading' } | { state: 'loaded'; models: string[] } | { state: 'typing' };
 
 export function AddDialog({ settings, onClose, onAdd, onListModels }: { settings: AISettings; onClose: () => void; onAdd: AIPageProps['onAdd']; onListModels: AIPageProps['onListModels'] }) {
-  const [service, setService] = useState<Service>('anthropic');
+  // Where no key can be stored, the one service that works without a key comes first.
+  const [service, setService] = useState<Service>(!settings.can_store_keys && settings.allow_private_base_urls ? 'self_hosted' : 'anthropic');
   const kind = service === 'anthropic' ? 'anthropic' : 'openai_compatible';
   const [label, setLabel] = useState('');
   const [typedURL, setTypedURL] = useState('');
@@ -97,8 +98,7 @@ export function AddDialog({ settings, onClose, onAdd, onListModels }: { settings
     <Dialog title={m.addHeading} help={m.addHelp} onClose={onClose} onSubmit={() => void submit()}
       footer={<><span className="ai-dialog-left">{left > 0 ? m.providersFoot(left) : ''}</span><button type="button" onClick={onClose}>{m.cancel}</button>
         <button type="submit" className="primary-action" disabled={busy || noKeys}>{busy ? m.checking : m.checkAndSave}</button></>}>
-      {noKeys && <div className="notice notice-danger" role="alert"><span><strong>{m.noKeysNotice}</strong> {m.noKeysBody}{' '}
-        <a href={selfHostGuide('environment-variables.md', 'variables')} target="_blank" rel="noopener noreferrer">{m.noKeysGuide}</a></span></div>}
+      {noKeys && <div className="notice notice-danger" role="alert"><span><NoKeysText /></span></div>}
       {error?.field === 'form' && <p role="alert" className="error-copy">{error.text}</p>}
       <fieldset className="ai-kind"><legend className="sr-only">{m.columnProvider}</legend>
         {services.map((value) => <label key={value}>
