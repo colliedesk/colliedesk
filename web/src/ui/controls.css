@@ -51,6 +51,8 @@ button[aria-selected="true"] > .seg-count { background: var(--text-1); color: va
 
 /* Form dialogs: the footer stays in view, the fields scroll. */
 .form-dialog { display: flex; flex-direction: column; width: min(34rem, 100%); max-height: calc(100dvh - 24px); overflow: hidden; }
+/* The dialog itself takes the focus when none of its fields does; it is not a control, so it draws no ring. */
+.form-dialog:focus { outline: none; }
 .form-dialog > header, .form-dialog > footer { flex: none; }
 .form-dialog-body { min-height: 0; overflow-y: auto; margin: 0 calc(-1 * var(--space-1)); padding: 0 var(--space-1); display: grid; gap: var(--space-3); }
 .form-dialog > header { display: flex; gap: var(--space-3); align-items: flex-start; }
