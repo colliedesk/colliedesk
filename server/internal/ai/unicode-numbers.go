@@ -7,32 +7,21 @@ import (
 	"unicode/utf8"
 )
 
-// chatPhone and numberPattern read ASCII. unicodeNumbers finds what they cannot: a number written with
-// another script's digits, Unicode spaces or dashes, fullwidth brackets, or characters that do not show.
-// It rewrites such a run in ASCII and leaves the judging to those patterns, so a number is held to the
-// same rule however it is written. It does not guess what a figure means; the three forms below that text
-// writes for amounts, ranges and dates stay as they are, and the patterns go on reading them as before.
+// chatPhone reads ASCII. unicodePhones finds the phone numbers it cannot: written with another script's digits,
+// Unicode spaces or dashes, fullwidth brackets, or characters that do not show. Prices, ranges, dates and counts
+// are written with those too, so only a number that starts as a phone number does counts: "+" and a country code,
+// or a 0 and the rest of an area or mobile code. The others are left to chatPhone, which goes on as before.
 
 // unicodeNumber is a run of digits and separators that holds a character other than ASCII: as the text
-// writes it, and folded to ASCII.
+// writes it, and in ASCII.
 type unicodeNumber struct{ written, folded string }
 
-const longDashes = "\u2012\u2013\u2014\u2015"
+// phoneStart is a phone number at the start of a run, after a list mark: "+84 912 345 678" (10 digits or more), or
+// "0912 345 678" (8 or more). "09.00" is a time and "000 000" the end of an amount.
+var phoneStart = regexp.MustCompile(`^\s*(?:\d{1,2}[.)]\s+)?[\s(.-]*(\+\(?[1-9][\d\s().-]*\d|0[1-9]\d[\d\s().-]*\d)`)
 
-var (
-	// groupedAmount: a thousands group between no-break or thin spaces ("100 000", "1 299.50"), as many languages
-	// write it, with the list mark, bracket or full stop a sentence puts beside it.
-	groupedAmount = regexp.MustCompile(`^(?:\d{1,2}[.)]\s)?[\s(-]*[1-9]\d{0,2}(?:[\x{a0}\x{202f}\x{2009}]\d{3})+(?:[.,]\d{1,2})?[\s().,-]*$`)
-	// dashedGroups: three groups or more joined by long dashes ("0987–654–321"). Two are a range
-	// ("2024–2026"), and a dash with spaces around it separates two things ("0912 345 678 – 24/7").
-	dashedGroups = regexp.MustCompile(`\(?\d+\)?(?:[` + longDashes + `]\(?\d+\)?){2,}`)
-	realDate     = regexp.MustCompile(`^(?:(?:19|20)\d\d\D(?:0?[1-9]|1[0-2])\D(?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])\D(?:0?[1-9]|[12]\d|3[01])\D(?:19|20)\d\d)$`)
-	digitGroup   = regexp.MustCompile(`\d+`)
-)
-
-// foldNumberRune is r in ASCII when a number may be written with it, unicode.ReplacementChar when not,
-// and -1 for a character that does not show. A Unicode space or long dash stays itself: what it means
-// depends on the groups around it (foldNumber).
+// foldNumberRune is r in ASCII when a number may be written with it, unicode.ReplacementChar when not, and -1 for a
+// character that does not show.
 func foldNumberRune(r rune) rune {
 	switch {
 	case r < utf8.RuneSelf:
@@ -41,8 +30,8 @@ func foldNumberRune(r rune) rune {
 		}
 	case unicode.Is(unicode.Nd, r):
 		return digitValue(r)
-	case unicode.Is(unicode.Zs, r), strings.ContainsRune(longDashes, r):
-		return r
+	case unicode.Is(unicode.Zs, r):
+		return ' '
 	case unicode.Is(unicode.Cf, r), unicode.Is(unicode.Variation_Selector, r), r == '\u034f':
 		return -1
 	case unicode.Is(unicode.Pd, r), r == '\u2212':
@@ -69,41 +58,14 @@ func digitValue(r rune) rune {
 	return unicode.ReplacementChar
 }
 
-// foldNumber writes a run of foldNumberRune characters in ASCII, as far as its groups are one number.
-func foldNumber(run string) string {
-	run = dashedGroups.ReplaceAllStringFunc(run, func(groups string) string {
-		if realDate.MatchString(strings.Trim(groups, "()")) {
-			return groups
-		}
-		return strings.Map(func(r rune) rune {
-			if r >= utf8.RuneSelf {
-				return '-'
-			}
-			return r
-		}, groups)
-	})
-	parts := strings.FieldsFunc(run, func(r rune) bool { return strings.ContainsRune(longDashes, r) })
-	for i, part := range parts {
-		if groupedAmount.MatchString(part) {
-			continue
-		}
-		parts[i] = strings.Map(func(r rune) rune {
-			if unicode.Is(unicode.Zs, r) {
-				return ' '
-			}
-			return r
-		}, part)
-	}
-	return strings.Join(parts, "–")
-}
-
+// unicodeNumbers are the runs of six digits or more that hold a character other than ASCII.
 func unicodeNumbers(text string) []unicodeNumber {
 	var found []unicodeNumber
 	var folded strings.Builder
 	start, digits, other := -1, 0, false
 	flush := func(end int) {
 		if start >= 0 && other && digits >= 6 {
-			found = append(found, unicodeNumber{written: strings.TrimSpace(text[start:end]), folded: foldNumber(folded.String())})
+			found = append(found, unicodeNumber{written: strings.TrimSpace(text[start:end]), folded: folded.String()})
 		}
 		folded.Reset()
 		start, digits, other = -1, 0, false
@@ -127,36 +89,45 @@ func unicodeNumbers(text string) []unicodeNumber {
 			folded.WriteRune(f)
 		}
 	}
-	if start >= 0 {
-		flush(len(text))
-	}
+	flush(len(text))
 	return found
 }
 
-// figuresFrom says whether number is a real date, or every group of its digits is a figure of its own in the
-// articles: plan sizes or a known hotline with its hours, which an answer joined ("10–50–200 seats"). Short
-// groups alone ("09 87 65") are too common to say so.
-func (f *chatFilter) figuresFrom(number string) bool {
-	if realDate.MatchString(number) {
-		return true
-	}
-	if f.groups == nil {
-		f.groups = map[string]bool{}
-		for _, group := range digitGroup.FindAllString(f.text, -1) {
-			f.groups[group] = true
+// unicodePhones are the runs of text that start as a phone number, with their digits.
+func unicodePhones(text string) []unicodeNumber {
+	var phones []unicodeNumber
+	for _, number := range unicodeNumbers(text) {
+		match := phoneStart.FindStringSubmatch(number.folded)
+		if match == nil {
+			continue
 		}
-		for _, run := range unicodeNumbers(f.text) {
-			for _, group := range digitGroup.FindAllString(run.folded, -1) {
-				f.groups[group] = true
+		digits := onlyDigits(match[1])
+		if len(digits) >= 10 || match[1][0] == '0' && len(digits) >= 8 {
+			phones = append(phones, unicodeNumber{written: number.written, folded: digits})
+		}
+	}
+	return phones
+}
+
+// knownPhone says whether the known numbers hold digits, or digits are a known number and what stands beside it: its
+// hours ("0912 345 678 (24/7)"), or another known number.
+func knownPhone(digits string, known []string) bool {
+	for {
+		longest := 0
+		for _, number := range known {
+			if strings.Contains(number, digits) {
+				return true
+			}
+			if len(number) >= 6 && len(number) > longest && strings.HasPrefix(digits, number) {
+				longest = len(number)
 			}
 		}
-	}
-	long := false
-	for _, group := range digitGroup.FindAllString(number, -1) {
-		if !f.groups[group] {
+		if longest == 0 {
 			return false
 		}
-		long = long || len(group) >= 3
+		digits = digits[longest:]
+		if len(digits) < 8 || digits[0] != '0' {
+			return true // not another phone number (phoneStart)
+		}
 	}
-	return long
 }
