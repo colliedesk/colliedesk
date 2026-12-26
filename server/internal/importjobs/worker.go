@@ -112,7 +112,9 @@ func NewWorker(options WorkerOptions) *Worker {
 	if options.BaseURL == nil {
 		options.BaseURL = func(host string) string { return "https://" + host }
 	}
-	return &Worker{options: options, slots: make(chan struct{}, options.Workers), runImport: freshdesk.Run, preview: freshdesk.Preview, undo: freshdesk.Undo}
+	return &Worker{options: options, slots: make(chan struct{}, options.Workers), runImport: freshdesk.Run, preview: func(ctx context.Context, o freshdesk.Options) (*freshdesk.PreviewResult, error) {
+		return freshdesk.PreviewIn(ctx, options.DB, o)
+	}, undo: freshdesk.Undo}
 }
 
 // Run claims and runs due jobs until ctx ends, then waits for the running ones to stop. A job stopped
