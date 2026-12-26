@@ -56,13 +56,13 @@ export function RedeemPage({
   // A new team can only start a trial where sign-up is on; a buy link wins, since the buyer pays at once.
   const newTeam = !token && cloudEnabled && signupEnabled && trial && !buyer;
   const naming = !token && cloudEnabled && (signingUp || creating) && !choosing;
+  // Back on the list from the naming step, the focus goes to the list's title not to the page's body.
+  const listTitle = useRef<HTMLHeadingElement>(null);
+  useEffect(() => (creating ? () => listTitle.current?.focus() : undefined), [creating]);
   // The step changes under the person once the code is entered: the focus goes to its title, so a screen reader
   // says where they are instead of nothing (it would otherwise fall to the page's body).
   const namingTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (naming) namingTitle.current?.focus(); }, [naming]);
-  // Back on the list from the naming step, the focus goes to the list's title for the same reason.
-  const listTitle = useRef<HTMLHeadingElement>(null);
-  useEffect(() => (creating ? () => listTitle.current?.focus() : undefined), [creating]);
   return (
     <main className="redeem-page signin-split">
       <div className="signin-brand">
