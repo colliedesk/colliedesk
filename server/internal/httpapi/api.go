@@ -289,6 +289,8 @@ type API struct {
 	oauth *oauthState
 	// testMessages limits the test messages a workspace sends itself per hour.
 	testMessages *webFormLimiter
+	// forwardingChecks limits the forwarding checks a workspace sends its support mailboxes per hour.
+	forwardingChecks *webFormLimiter
 	// migrationRequests limits the Freshdesk migration requests a workspace sends per hour.
 	migrationRequests *webFormLimiter
 	// webhookTests limits the test events a workspace sends per minute; webhookSender sends them.
@@ -386,7 +388,7 @@ func Outbound(config Config) store.OutboundPolicy {
 func Channels(config Config, outbound store.OutboundPolicy, helpChat helpchat.Config, revoke ...func(*store.SealedGrant, string, string)) *channels.Registry {
 	email := channelemail.Config{TrustedAuthServID: config.Email.TrustedAuthServID,
 		HostedMailDomain: config.Email.HostedMailDomain, PlatformForwarding: config.Email.PlatformInboundSecret != "",
-		Cloud: config.Billing.Enabled(), Outbound: outbound}
+		Cloud: config.Billing.Enabled(), Outbound: outbound, ServerSender: serverSender(config)}
 	if len(revoke) > 0 {
 		email.RevokeGrant = revoke[0]
 	}
@@ -445,7 +447,7 @@ func New(pool *pgxpool.Pool, config Config) *Server {
 	}
 	api := &API{config: config, now: clock, limits: limits, exports: carry.exports, exportLinks: carry.exportLinks, webForms: carry.webForms, webFormClients: carry.webFormClients,
 		domainChecks: carry.domainChecks, providerChecks: carry.providerChecks, cursorCalls: carry.cursorCalls, problemReports: carry.problemReports, oauth: carry.oauth,
-		testMessages: carry.testMessages, migrationRequests: carry.migrationRequests, webhookTests: carry.webhookTests,
+		testMessages: carry.testMessages, forwardingChecks: carry.forwardingChecks, migrationRequests: carry.migrationRequests, webhookTests: carry.webhookTests,
 		webhookSender: webhooks.NewSender(config.AI.AllowPrivateBaseURLs, nil, nil), helpCenterPages: carry.helpCenterPages, helpCenterSearches: carry.helpCenterSearches, helpCenterVotes: carry.helpCenterVotes, helpCenterSuggestions: carry.helpCenterSuggestions, helpCenterRequests: carry.helpCenterRequests,
 		requestSuggestions: carry.requestSuggestions, requestsAvoided: carry.requestsAvoided,
 		helpCenterHostLookups: carry.helpCenterHostLookups, channelFileLookups: carry.channelFileLookups, certificateNotes: carry.certificateNotes, operatorSignIns: carry.operatorSignIns, operatorSignInIPs: carry.operatorSignInIPs, refusedLinks: carry.refusedLinks, mailImageLimits: carry.mailImageLimits, liveChecks: carry.liveChecks,
@@ -1016,6 +1018,8 @@ func Routes() []Route {
 		{http.MethodPost, "/api/v1/channels/{id}/email/test-message", auth.PermissionSession},
 		// What Gmail sent to confirm a new forwarding address, shown in the email setup.
 		{http.MethodGet, "/api/v1/channels/{id}/email/forwarding-confirmation", auth.PermissionSession},
+		// An email to the support address that must come back through the mailbox's forwarding.
+		{http.MethodPost, "/api/v1/channels/{id}/email/forwarding-check", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/roles", auth.PermissionSession},
 		{http.MethodPost, "/api/v1/roles", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/roles/{id}", auth.PermissionSession},

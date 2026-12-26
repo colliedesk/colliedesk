@@ -3653,6 +3653,50 @@ paths:
               schema: {$ref: '#/components/schemas/ForwardingConfirmation'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/channels/{id}/email/forwarding-check:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: checkEmailForwarding
+      x-permission: channels:update
+      description: >-
+        Check that the support mailbox forwards here, without waiting for a customer to write: emails a short
+        message with a code to the channel's support address, from the server's own address. When the mailbox
+        forwards it on by itself, `forwarding_check.arrived_at` of the channel's settings
+        (`GET /api/v1/channels/{id}/email`) is set, usually within a minute, and `mail_through_mailbox` becomes
+        true. The message opens no conversation. A check a person forwards by hand proves nothing and is not
+        counted. Five checks per workspace an hour (429 `rate_limited` with Retry-After after that). 404
+        `channel_not_found` when the id names no email channel of this workspace; 409 `nothing_to_forward` when
+        the support address is itself an address of this server's hosted mail domain, `address_refused` when the
+        mail server refused the support address, `sending_paused` while the workspace's sending is paused,
+        `address_changed` when the support address changed meanwhile; 502 `mail_not_sent` when the message could
+        not leave; 503 `mail_unavailable` on a server without outgoing mail (`forwarding_check.available` false).
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      responses:
+        '201':
+          description: The check left for the support address
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ForwardingCheckSent'}
+        '200':
+          description: The check an earlier request with the same Idempotency-Key sent; nothing new was sent and the hourly allowance is not used
+          content: {application/json: {schema: {$ref: '#/components/schemas/ForwardingCheckSent'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+        '429':
+          description: Five checks were sent in the last hour; Retry-After says when the next one may go.
+          headers:
+            Retry-After: {schema: {type: integer}}
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '502': {$ref: '#/components/responses/BadGateway'}
+        '503':
+          description: This server cannot send mail.
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
   /api/v1/channels/{id}/email/domain-verification:
     parameters:
       - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -22235,7 +22279,7 @@ components:
         authenticated: {type: boolean}
     EmailChannelSettings:
       type: object
-      required: [channel, inbound_url, smtp, from_policy, sending_from, hosted_address, kb_address, kb_address_drops, domain_verification, sending_pause, gmail, microsoft, mail_through_mailbox, answers_before_forwarding, mail_switch]
+      required: [channel, inbound_url, smtp, from_policy, sending_from, hosted_address, kb_address, kb_address_drops, domain_verification, sending_pause, gmail, microsoft, mail_through_mailbox, forwarding_check, answers_before_forwarding, mail_switch]
       properties:
         mail_switch: {$ref: '#/components/schemas/EmailMailSwitch'}
         mail_through_mailbox:
@@ -22243,8 +22287,10 @@ components:
           description: >-
             Whether customer mail has arrived on this channel through its support mailbox (forwarded here, or read
             from its connected Gmail inbox, under the current support address). Until it has, new customer mail may still arrive in the team's old help desk,
-            and the inbox says so. A test message, Gmail's forwarding confirmation, an answer to a `reply+…@`
-            address, dropped mail and mail under an earlier support address do not count. False without a channel.
+            and the inbox says so. A forwarding check that came back counts too: it passed the same mailbox. A test
+            message, Gmail's forwarding confirmation, an answer to a `reply+…@` address, dropped mail and mail under
+            an earlier support address do not count. False without a channel.
+        forwarding_check: {$ref: '#/components/schemas/ForwardingCheck'}
         answers_before_forwarding:
           type: string
           enum: [colliedesk, support_mailbox]
@@ -22314,6 +22360,31 @@ components:
             - {$ref: '#/components/schemas/EmailChannel'}
         inbound_url: {type: string, format: uri}
         smtp: {$ref: '#/components/schemas/SMTPStatus'}
+    ForwardingCheck:
+      type: object
+      description: >-
+        The latest forwarding check of the channel's current support address
+        (`POST /api/v1/channels/{id}/email/forwarding-check`).
+      required: [available, sent_at, arrived_at]
+      properties:
+        available:
+          type: boolean
+          description: >-
+            Whether a check can be sent: this server sends mail, and the support address is a mailbox of the
+            team's own. False without a channel.
+        sent_at: {type: [string, 'null'], format: date-time, description: When the latest check left; null when none was sent.}
+        arrived_at:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When the first mail after it came through the mailbox: the check itself, or a customer's email, which
+            proves the same. Null while none did.
+    ForwardingCheckSent:
+      type: object
+      required: [sent_to, sent_at]
+      properties:
+        sent_to: {type: string, format: email, description: The channel's support address.}
+        sent_at: {type: string, format: date-time}
     KBAddressDrop:
       type: object
       description: Mail to the knowledge base address dropped over an hourly cap, counted per sender, reason and hour (UTC).
@@ -23015,7 +23086,8 @@ components:
         reason:
           type: [string, 'null']
           description: >-
-            Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, channel_removed,
+            Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, forwarding_check (the
+            channel's forwarding check came back through its mailbox), channel_removed,
             unknown_recipient (no conversation for a reply+<token>@MAIL_FROM_DOMAIN recipient); for the knowledge base
             address: sender_not_verified (the trusted receiving server did not vouch for the From domain),
             sender_not_member, sender_not_permitted (the member's roles lack kb_articles:create), no_collection,

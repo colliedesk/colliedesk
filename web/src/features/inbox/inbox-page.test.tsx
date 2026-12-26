@@ -530,7 +530,7 @@ const mailbox = (change: { mail_through_mailbox?: boolean; answers_before_forwar
   gmail: { available: true, missing_settings: [], off_reason: null, redirect_uri: 'https://desk.example.com/gmail', connection: null, reads_inbox: false, inbox: null },
   microsoft: { available: true, missing_settings: [], off_reason: null, redirect_uri: 'https://desk.example.com/ms', admin_consent_redirect_uri: 'https://desk.example.com/ms-admin',
     admin_consent_url: null, large_attachment_bytes: 3145728, server_credentials_refused: false, connection: null },
-  mail_through_mailbox: change.mail_through_mailbox ?? false, answers_before_forwarding: change.answers_before_forwarding ?? 'colliedesk',
+  forwarding_check: { available: false, sent_at: null, arrived_at: null }, mail_through_mailbox: change.mail_through_mailbox ?? false, answers_before_forwarding: change.answers_before_forwarding ?? 'colliedesk',
   // A mailbox says itself whether its mail was the old help desk's; by default, as the workspace's import does.
   mail_switch: { imported: change.imported ?? true, mailboxes: (change.mailboxes ?? (change.mail_through_mailbox ? [] : [supportBox]))
     .map((box) => ({ ...box, old_help_desk: box.old_help_desk ?? change.imported ?? true })) },

@@ -2126,6 +2126,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channels/{id}/email/forwarding-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Check that the support mailbox forwards here, without waiting for a customer to write: emails a short message with a code to the channel's support address, from the server's own address. When the mailbox forwards it on by itself, `forwarding_check.arrived_at` of the channel's settings (`GET /api/v1/channels/{id}/email`) is set, usually within a minute, and `mail_through_mailbox` becomes true. The message opens no conversation. A check a person forwards by hand proves nothing and is not counted. Five checks per workspace an hour (429 `rate_limited` with Retry-After after that). 404 `channel_not_found` when the id names no email channel of this workspace; 409 `nothing_to_forward` when the support address is itself an address of this server's hosted mail domain, `address_refused` when the mail server refused the support address, `sending_paused` while the workspace's sending is paused, `address_changed` when the support address changed meanwhile; 502 `mail_not_sent` when the message could not leave; 503 `mail_unavailable` on a server without outgoing mail (`forwarding_check.available` false). */
+        post: operations["checkEmailForwarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels/{id}/email/domain-verification": {
         parameters: {
             query?: never;
@@ -15550,8 +15569,9 @@ export interface components {
         };
         EmailChannelSettings: {
             mail_switch: components["schemas"]["EmailMailSwitch"];
-            /** @description Whether customer mail has arrived on this channel through its support mailbox (forwarded here, or read from its connected Gmail inbox, under the current support address). Until it has, new customer mail may still arrive in the team's old help desk, and the inbox says so. A test message, Gmail's forwarding confirmation, an answer to a `reply+…@` address, dropped mail and mail under an earlier support address do not count. False without a channel. */
+            /** @description Whether customer mail has arrived on this channel through its support mailbox (forwarded here, or read from its connected Gmail inbox, under the current support address). Until it has, new customer mail may still arrive in the team's old help desk, and the inbox says so. A forwarding check that came back counts too: it passed the same mailbox. A test message, Gmail's forwarding confirmation, an answer to a `reply+…@` address, dropped mail and mail under an earlier support address do not count. False without a channel. */
             mail_through_mailbox: boolean;
+            forwarding_check: components["schemas"]["ForwardingCheck"];
             /**
              * @description Where a customer's answer to a reply goes while `mail_through_mailbox` is false. `colliedesk`: replies carry `Reply-To: reply+<token>@<server's sending domain>`, which this server receives, so the answer joins the conversation. `support_mailbox`: this server does not receive mail on its sending domain, so the answer goes to the support address and reaches Colliedesk only once that mailbox forwards here.
              * @enum {string}
@@ -15583,6 +15603,30 @@ export interface components {
             /** Format: uri */
             inbound_url: string;
             smtp: components["schemas"]["SMTPStatus"];
+        };
+        /** @description The latest forwarding check of the channel's current support address (`POST /api/v1/channels/{id}/email/forwarding-check`). */
+        ForwardingCheck: {
+            /** @description Whether a check can be sent: this server sends mail, and the support address is a mailbox of the team's own. False without a channel. */
+            available: boolean;
+            /**
+             * Format: date-time
+             * @description When the latest check left; null when none was sent.
+             */
+            sent_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the first mail after it came through the mailbox: the check itself, or a customer's email, which proves the same. Null while none did.
+             */
+            arrived_at: string | null;
+        };
+        ForwardingCheckSent: {
+            /**
+             * Format: email
+             * @description The channel's support address.
+             */
+            sent_to: string;
+            /** Format: date-time */
+            sent_at: string;
         };
         /** @description Mail to the knowledge base address dropped over an hourly cap, counted per sender, reason and hour (UTC). */
         KBAddressDrop: {
@@ -16121,7 +16165,7 @@ export interface components {
              * @enum {string}
              */
             status: "created" | "threaded" | "duplicate" | "dropped" | "held";
-            /** @description Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, channel_removed, unknown_recipient (no conversation for a reply+<token>@MAIL_FROM_DOMAIN recipient); for the knowledge base address: sender_not_verified (the trusted receiving server did not vouch for the From domain), sender_not_member, sender_not_permitted (the member's roles lack kb_articles:create), no_collection, invalid_content (the body is too long for an article), plan_limit (the plan's articles or storage are used up), sender_hourly_cap (the member's mail made as many drafts in the last hour as the server's kb_email.max_per_sender_per_hour), workspace_hourly_cap (the workspace's mail made as many drafts in the last hour as kb_email.max_per_workspace_per_hour). A drop over a cap is listed in `kb_address_drops` of the email settings. Why it was held: channel_off. */
+            /** @description Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, forwarding_check (the channel's forwarding check came back through its mailbox), channel_removed, unknown_recipient (no conversation for a reply+<token>@MAIL_FROM_DOMAIN recipient); for the knowledge base address: sender_not_verified (the trusted receiving server did not vouch for the From domain), sender_not_member, sender_not_permitted (the member's roles lack kb_articles:create), no_collection, invalid_content (the body is too long for an article), plan_limit (the plan's articles or storage are used up), sender_hourly_cap (the member's mail made as many drafts in the last hour as the server's kb_email.max_per_sender_per_hour), workspace_hourly_cap (the workspace's mail made as many drafts in the last hour as kb_email.max_per_workspace_per_hour). A drop over a cap is listed in `kb_address_drops` of the email settings. Why it was held: channel_off. */
             reason: string | null;
             /**
              * Format: uuid
@@ -22443,6 +22487,66 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    checkEmailForwarding: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The check an earlier request with the same Idempotency-Key sent; nothing new was sent and the hourly allowance is not used */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForwardingCheckSent"];
+                };
+            };
+            /** @description The check left for the support address */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForwardingCheckSent"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+            /** @description Five checks were sent in the last hour; Retry-After says when the next one may go. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            /** @description This server cannot send mail. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     verifyEmailDomainByID: {

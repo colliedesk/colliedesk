@@ -25,7 +25,8 @@ type Carry struct {
 	webForms, webFormClients            *webFormLimiter
 	domainChecks, providerChecks        *webFormLimiter
 	cursorCalls, problemReports         *webFormLimiter
-	testMessages, migrationRequests     *webFormLimiter
+	testMessages, forwardingChecks      *webFormLimiter
+	migrationRequests                   *webFormLimiter
 	webhookTests                        *webFormLimiter
 	helpCenterPages, helpCenterSearches *webFormLimiter
 	helpCenterVotes                     *webFormLimiter
@@ -78,6 +79,7 @@ func NewCarry(config Config) *Carry {
 		cursorCalls:       newWindowLimiter(cursorCallsPerMinute, webFormMaxKeys, time.Minute),
 		problemReports:    newWindowLimiter(problemReportsPerHour, webFormMaxKeys, time.Hour),
 		testMessages:      newWindowLimiter(testMessagesPerHour, webFormMaxKeys, time.Hour),
+		forwardingChecks:  newWindowLimiter(forwardingChecksPerHour, webFormMaxKeys, time.Hour),
 		migrationRequests: newWindowLimiter(migrationRequestsPerHour, webFormMaxKeys, time.Hour),
 		webhookTests:      newWindowLimiter(webhookTestsPerMinute, webFormMaxKeys, time.Minute),
 		helpCenterPages:   newWebFormLimiter(helpCenterPagesPerAddress, webFormMaxKeys), helpCenterSearches: newWebFormLimiter(helpCenterSearchesPerAddress, webFormMaxKeys),

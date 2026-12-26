@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => {
   const api = { me: vi.fn(), config: vi.fn(), updateWorkspaceSlug: vi.fn(), messages: vi.fn(), emailChannel: vi.fn() };
   const channelsApi = { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), events: vi.fn(), email: vi.fn(), emailSecret: vi.fn(),
     emailVerifyDomain: vi.fn(), emailConnectGmail: vi.fn(), emailDisconnectGmail: vi.fn(), emailConnectMicrosoft: vi.fn(), emailDisconnectMicrosoft: vi.fn(),
-    emailTestMessage: vi.fn(), emailForwardingConfirmation: vi.fn(), replayHeld: vi.fn(), discardHeld: vi.fn() };
+    emailTestMessage: vi.fn(), emailForwardingConfirmation: vi.fn(), emailForwardingCheck: vi.fn(), replayHeld: vi.fn(), discardHeld: vi.fn() };
   return { api, channelsApi, InvalidRequestError, ConflictError };
 });
 vi.mock('../../../api/client', () => ({ api: mocks.api, InvalidRequestError: mocks.InvalidRequestError, ConflictError: mocks.ConflictError }));
@@ -42,7 +42,7 @@ const connection = (provider: 'google' | 'microsoft', address: string) => ({ pro
 const settings = (address: string | null, change: Record<string, unknown> = {}) => ({
   channel: address ? emailConfig(address) : null, inbound_url: 'https://app.example.com/api/v1/channels/email/inbound',
   smtp: { configured: true, host: 'smtp.example.net', port: 587, starttls: true, authenticated: true },
-  from_policy: 'verified', sending_from: 'reply@mail.example.com', hosted_address: 'support@acme.colliedesk.test', domain_verification: 'txt', sending_pause: null,
+  from_policy: 'verified', sending_from: 'reply@mail.example.com', hosted_address: 'support@acme.colliedesk.test', domain_verification: 'txt', sending_pause: null, forwarding_check: { available: false, sent_at: null, arrived_at: null },
   gmail: { available: true, missing_settings: [], redirect_uri: 'https://app.example.com/api/v1/channels/email/gmail/callback', connection: null },
   microsoft: { available: true, missing_settings: [], redirect_uri: 'https://app.example.com/api/v1/channels/email/microsoft/callback',
     admin_consent_redirect_uri: 'https://app.example.com/api/v1/channels/email/microsoft/admin-consent', admin_consent_url: null,
@@ -281,6 +281,125 @@ test('step 2 flips to First email received when inbox activity brings a conversa
   await waitFor(() => expect(within(forward).getByRole('status')).toHaveTextContent('First email received 12:33 AM'));
   fireEvent.click(within(forward).getByRole('button', { name: 'Continue' }));
   expect(step(/Send replies from support@acme.com/)).toHaveTextContent('Step 3 of 4');
+});
+
+// Check forwarding: an email to the support address that must come back through the mailbox.
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const checked = (forwarding_check: Record<string, unknown>, change: Record<string, unknown> = {}) =>
+  settings('support@acme.com', { mail_through_mailbox: false, forwarding_check: { available: true, sent_at: null, arrived_at: null, ...forwarding_check }, ...change });
+
+test('Check forwarding is the main button of step 2 until the forwarding is proven, sends one check and then waits for it', async () => {
+  waitingChannel();
+  channelsApi.email.mockResolvedValue(checked({}));
+  channelsApi.emailForwardingCheck.mockImplementation(async () => {
+    const sent = { sent_to: 'support@acme.com', sent_at: new Date().toISOString() };
+    channelsApi.email.mockResolvedValue(checked({ sent_at: sent.sent_at }));
+    return sent;
+  });
+  show(`${MAIN}/setup`);
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  const button = within(forward).getByRole('button', { name: 'Check forwarding' });
+  expect(button).toHaveClass('primary-action');
+  expect(forward).toHaveTextContent('Emails your support address. It should come back here.');
+  // One way on: no disabled Continue beside it.
+  expect(within(forward).queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
+  expect(within(forward).getByRole('button', { name: 'Skip for now' })).toBeEnabled();
+  fireEvent.click(button);
+  await waitFor(() => expect(within(forward).getByRole('status')).toHaveTextContent(/^Check sent to support@acme\.com at .+ Waiting for it to come back, usually within a minute\.$/));
+  expect(channelsApi.emailForwardingCheck).toHaveBeenCalledTimes(1);
+  expect(channelsApi.emailForwardingCheck).toHaveBeenCalledWith(MAIN, expect.any(String));
+  expect(within(forward).queryByRole('button', { name: /Check/ })).not.toBeInTheDocument();
+});
+
+test('the check that comes back shows by itself, ticks step 2 and lets the person continue', async () => {
+  const detail = waitingChannel();
+  channelsApi.email.mockResolvedValue(checked({ sent_at: minutesAgo(0.5) }));
+  show(`${MAIN}/setup`);
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  await waitFor(() => expect(within(forward).getByRole('status')).toHaveTextContent('Waiting for it to come back'));
+  channelsApi.get.mockResolvedValue({ ...detail, status: working, last_inbound_at: null });
+  channelsApi.email.mockResolvedValue(checked({ sent_at: minutesAgo(0.5), arrived_at: minutesAgo(0) }, { mail_through_mailbox: true }));
+  await waitFor(() => expect(within(forward).getByRole('status')).toHaveTextContent(/^Forwarding works\. Mail came through your mailbox at /), { timeout: 8_000 });
+  fireEvent.click(await within(forward).findByRole('button', { name: 'Continue' }));
+  expect(step(/Send replies from support@acme.com/)).toHaveTextContent('Step 3 of 4');
+  expect(step(/Forward its mail to Colliedesk/)).toHaveTextContent('Forwarding works');
+  expect(step(/Forward its mail to Colliedesk/).querySelector('.setup-num')).toHaveTextContent('✓');
+}, 15_000);
+
+test('a check that is back offers Continue at once, before the channel itself is read again', async () => {
+  // The settings say that the check is back; the channel still reads waiting.
+  waitingChannel();
+  channelsApi.email.mockResolvedValue(checked({ sent_at: minutesAgo(1), arrived_at: minutesAgo(0) }, { mail_through_mailbox: true }));
+  show(`${MAIN}/setup`, { step: 'forward' });
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  await waitFor(() => expect(within(forward).getByRole('status')).toHaveTextContent('Forwarding works'));
+  const onward = within(forward).getByRole('button', { name: 'Continue' });
+  expect(onward).toBeEnabled();
+  expect(onward).toHaveClass('primary-action');
+  expect(within(forward).getByRole('button', { name: 'Check again' })).not.toHaveClass('primary-action');
+});
+
+test('a check not back after two minutes says where to look, what each answer means and offers another', async () => {
+  waitingChannel();
+  channelsApi.email.mockResolvedValue(checked({ sent_at: minutesAgo(3) }));
+  show(`${MAIN}/setup`);
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  await waitFor(() => expect(within(forward).getByRole('status')).toHaveTextContent(/^The check sent at .+ has not come back yet\.$/));
+  expect(forward).toHaveTextContent('Open support@acme.com and look for “Colliedesk forwarding check”, also in spam.');
+  expect(forward).toHaveTextContent('It is there: the mailbox does not forward yet. Turn forwarding on with the steps above and save.');
+  expect(forward).toHaveTextContent('It is not there: check the spelling of your support address in step 1.');
+  expect(within(forward).getByRole('button', { name: 'Check again' })).toHaveClass('primary-action');
+});
+
+test('a refused check says why beside the button', async () => {
+  waitingChannel();
+  channelsApi.email.mockResolvedValue(checked({}));
+  channelsApi.emailForwardingCheck.mockRejectedValue(new mocks.InvalidRequestError('The mail server refused support@acme.com. Check the spelling of your support address.'));
+  show(`${MAIN}/setup`);
+  fireEvent.click(await screen.findByRole('button', { name: 'Check forwarding' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The mail server refused support@acme.com.');
+  expect(screen.getByRole('button', { name: 'Check forwarding' })).toBeEnabled();
+});
+
+test('after Gmail\'s confirmation arrived, the check is still the main button and Continue stays possible', async () => {
+  waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  channelsApi.email.mockResolvedValue(checked({}));
+  show(`${MAIN}/setup`, { step: 'forward' });
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  expect(await within(forward).findByRole('button', { name: 'Check forwarding' })).toHaveClass('primary-action');
+  expect(within(forward).getByRole('button', { name: 'Continue' })).not.toHaveClass('primary-action');
+});
+
+test('the steps ask to test by hand only where the check is not offered', async () => {
+  waitingChannel();
+  channelsApi.email.mockResolvedValue(checked({ available: false }));
+  show(`${MAIN}/setup`);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Other / own server' }));
+  expect(screen.getByText('Send a message to your support address from another address to check.')).toBeInTheDocument();
+  cleanup();
+  channelsApi.email.mockResolvedValue(checked({}));
+  show(`${MAIN}/setup`);
+  fireEvent.click(await screen.findByRole('tab', { name: 'Other / own server' }));
+  expect(screen.queryByText('Send a message to your support address from another address to check.')).not.toBeInTheDocument();
+});
+
+test('mail that did not come through the mailbox does not turn a check that is out into a good answer', async () => {
+  // Proven before; an automatic reply arrived after the new check, which is lost.
+  waitingChannel({ status: working, last_inbound_at: minutesAgo(1) });
+  channelsApi.email.mockResolvedValue(checked({ sent_at: minutesAgo(5) }, { mail_through_mailbox: true }));
+  show(`${MAIN}/setup`, { step: 'forward' });
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  await waitFor(() => expect(within(forward).getByRole('status')).toHaveTextContent('has not come back yet'));
+  expect(forward).not.toHaveTextContent('First email received');
+});
+
+test('a server that cannot check keeps Continue locked until an email arrives', async () => {
+  waitingChannel();
+  channelsApi.email.mockResolvedValue(checked({ available: false }));
+  show(`${MAIN}/setup`);
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  expect(within(forward).getByRole('button', { name: 'Continue' })).toBeDisabled();
+  expect(within(forward).queryByRole('button', { name: 'Check forwarding' })).not.toBeInTheDocument();
 });
 
 test('Skip for now leaves step 2 for step 3 and is remembered; the skipped step can be opened again', async () => {

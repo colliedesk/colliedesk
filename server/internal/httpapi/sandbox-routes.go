@@ -130,6 +130,7 @@ var sandboxRoutes = map[string]sandboxRule{
 	"POST /api/v1/channels/{id}/email/domain-verification": noChannels,
 	"POST /api/v1/channels/email/test-message":             noChannels,
 	"POST /api/v1/channels/{id}/email/test-message":        noChannels,
+	"POST /api/v1/channels/{id}/email/forwarding-check":    noChannels,
 	"DELETE /api/v1/channels/email":                        noChannels,
 	"DELETE /api/v1/channels/{id}":                         noChannels,
 	"DELETE " + gmailPath:                                  nothingToStop,
