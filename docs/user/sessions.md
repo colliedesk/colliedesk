@@ -18,7 +18,8 @@ a client that sends no browser name shows **Browser session** or **Cloud sign-in
 
 A session lasts 30 days and extends while you use Colliedesk. A browser without a valid session
 shows **You are signed out** instead of the inbox. To sign in again on a revoked device, ask an admin for
-a new link.
+a new link. If you run the server yourself, select **Print a new link** on that screen: it opens the guide with
+[the command to run](../self-host/troubleshooting.md#the-sign-in-link-expired).
 
 On instances with cloud sign-in, a browser without a valid session opens the sign-in page instead.
 - After you choose **Sign out** (in the account menu, or for **This device** in Sessions), the page says

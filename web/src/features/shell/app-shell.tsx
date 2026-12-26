@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import type { Me } from '../../api/schemas';
 import { messages } from '../../messages';
 import { PanelRightIcon, PenIcon } from '../../ui/icons';
-import { lazyPart, Part } from '../../ui/lazy-part';
+import { lazyPart, Part, PartUnavailable } from '../../ui/lazy-part';
 import { BackToApp } from '../settings/back-to-app';
 import { SettingsMenuSlot } from '../settings/settings-nav-link';
 import { AccountMenu } from './account-menu';
@@ -18,10 +18,14 @@ import type { PageTitle } from './top-bar';
 
 // The palette is a chunk of its own: it starts loading when a pointer or the focus reaches the search field.
 const palettePart = lazyPart(() => import('./command-palette'));
+// Seen without a session only, and never on Colliedesk Cloud, so the first bundle does not carry it.
+const signedOutPart = lazyPart(() => import('./signed-out'));
 
 interface AppShellProps {
   me?: Me;
   signedOut?: boolean;
+  // selfHosted is true once the server is known not to be hosted: only there can the reader be the one who runs it.
+  selfHosted?: boolean;
   // appVersion is the server's version, sent with a problem report.
   appVersion?: string;
   brand?: ReactNode;
@@ -122,7 +126,7 @@ function usePalette(enabled: boolean) {
   return { field, anchor, open, close };
 }
 
-export function AppShell({ me, appVersion, signedOut = false, brand, links, footLinks, page, palette, quickStart, onNewConversation, views, groups, channels, canInvite = false,
+export function AppShell({ me, appVersion, signedOut = false, selfHosted, brand, links, footLinks, page, palette, quickStart, onNewConversation, views, groups, channels, canInvite = false,
   notice, lockedScreen, onSignOut, signOutFailed, signingOut, workspaceSwitch, settingsExit, children }: AppShellProps) {
   useDismissibleTooltips();
   const sidebar = useSidebarLayout();
@@ -138,11 +142,7 @@ export function AppShell({ me, appVersion, signedOut = false, brand, links, foot
   const sidebarNames = Boolean(session) && wide && !collapsed;
   const search = usePalette(Boolean(session && palette));
   const view = signedOut
-    ? <main className="redeem-page"><section className="redeem-panel">
-        <p role="alert" className="error-copy">{messages.signedOut}</p>
-        <p className="muted-copy">{messages.signedOutSelfHosted}</p>
-        <p><code>{messages.signedOutCommand}</code></p>
-      </section></main>
+    ? <Part part={signedOutPart} failed={<PartUnavailable />} render={({ SignedOut }) => <SignedOut selfHosted={selfHosted} />} />
     : lockedScreen ?? children;
   const toggle = <button type="button" className="sidebar-toggle" aria-label={toggleLabel} data-tip={toggleLabel} aria-expanded={!collapsed}
     onClick={() => sidebar.set({ ...sidebar.layout, collapsed: !collapsed })}><PanelRightIcon /></button>;

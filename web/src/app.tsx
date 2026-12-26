@@ -219,7 +219,7 @@ function AppLayout() {
   const onNewConversation = locked || !mayStart || !shows('conversations:read') ? undefined : () => askTheInbox('new-conversation');
   // The top bar's search: the same places and actions as the sidebar, and the inbox's own searches.
   const palette = me.data && !locked ? { ...paletteEntries(me.data, { inboxOpen, mentionsUnread, onNewConversation }), onNavigate: (href: string) => router.history.push(href) } : undefined;
-  return <SettingsNavLinkContext.Provider value={settingsRouterLink}><AppShell me={me.data} appVersion={config.data?.version} signedOut={signedOut}
+  return <SettingsNavLinkContext.Provider value={settingsRouterLink}><AppShell me={me.data} appVersion={config.data?.version} signedOut={signedOut} selfHosted={config.data && !config.data.billing.enabled && !config.data.billing.switched_off}
     page={page} views={locked ? undefined : sidebar.views} channels={locked ? undefined : sidebar.channels}
     groups={sidebar.groups && <Part part={groupPart} render={({ SidebarGroups }) => <SidebarGroups {...sidebar.groups!} />} />}
     palette={palette} onNewConversation={onNewConversation}
