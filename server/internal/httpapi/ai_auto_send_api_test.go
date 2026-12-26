@@ -120,6 +120,45 @@ func TestNewWorkspaceNeverAutoSends(t *testing.T) {
 	}
 }
 
+// A reply AI would send by itself is read by nobody first, so one with a phone number the conversation
+// does not hold is never held to be sent, however the number is written.
+func TestAMadeUpNumberIsNeverAutoSentHoweverItIsWritten(t *testing.T) {
+	d := newDraftDesk(t)
+	d.autoDraftsOn(t)
+	d.openGate(t)
+	d.autoSendOn(t)
+	yes := true
+	for _, c := range []struct {
+		number string
+		held   bool
+	}{
+		{"0912 000 111", true}, // the customer wrote it
+		{"０９１２–０００–１１１", true},
+		{"0987 654 321", false},
+		{"0987\u00a0654\u00a0321", false},
+		{"0987–654–321", false},
+		{"０９８７６５４３２１", false},
+		{"1900-2000", false},
+		{"1900-2000 – 24/7", false},
+		{"(0987)\u00a0654\u00a0321", false},
+	} {
+		conversation := create(t, d.api, d.adminA, "/api/v1/conversations", map[string]any{"contact_id": d.contactA, "subject": "Printer jam"})
+		d.alignedEmail(t, d.workspaceA, conversation, "My printer jams on tray two. Call me on 0912 000 111.", &yes)
+		draft := d.writeAutomaticDraft(t, conversation, shadowAnswer("Hi Ada, open tray two. We will call "+c.number+" if it jams again.", []string{"kb1"}, "", true))
+		held := d.autoSendOf(t, draft.ID).At != nil
+		if held != c.held {
+			t.Errorf("%q: held to be sent = %v, want %v (warnings %+v)", c.number, held, c.held, draft.Warnings)
+		}
+		if held {
+			d.dueNow(t, draft.ID)
+		}
+		d.sendDue(t)
+		if sent := outgoing(t, d, conversation); (sent == "1") != c.held {
+			t.Errorf("%q: %s replies went out", c.number, sent)
+		}
+	}
+}
+
 // Only an admin raises drafts to auto, saying yes in the same call, where the server can check senders and
 // an article is ready; and on a channel only an email channel reaches auto.
 func TestOnlyAnAdminRaisesDraftsToAutoAndMustConfirm(t *testing.T) {

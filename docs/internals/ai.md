@@ -298,7 +298,10 @@ closes its row. Only a call that would not fit with nothing running fails `ai_al
 3. **Sources come from the database.** The model answers with `source_ids` (`kb1`, `past2`) that name
    what the prompt offered; an id it was not offered is dropped, and the title, number and link come
    from the retrieval rows. Warnings list emails, numbers of six digits or more and other customers'
-   names in the draft that the conversation, subject and prompt do not hold. The articles a ready draft
+   names in the draft that the conversation, subject and prompt do not hold. Phone numbers are
+   also read as the help chat's filter reads them (`unicodePhones`, docs/internals/ai-chat.md), so one written
+   with another script's digits or Unicode separators is listed too, as the draft wrote it. Auto-answer never sends a
+   draft with a warning, so the same check guards the replies no person reads first. The articles a ready draft
    used are also rows of `ai_draft_sources`, for the article's monthly count: a containment search on
    `ai_drafts.sources` cannot use an index under row-level security (non-leakproof operator).
 4. **Refused before queueing.** `POST` answers 409 `ai_feature_off`, 402 `ai_allowance_reached` and 429
