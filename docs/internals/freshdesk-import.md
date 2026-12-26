@@ -297,9 +297,10 @@ without asking Freshdesk again.
 `status` and `report` of a switch are one: the pause saves both, and when it is written
 again without the report leaves both, so the page never heads a report with missing items "Import complete".
 
-Not bounded: the write that moves a preview to `previewed`, with the agents it read. A `previewing` claim
-does not count toward `no_progress`, so while that write is refused the job stays `previewing` and reads
-Freshdesk again each lease (#605).
+A preview's own end (`previewed`, with the Freshdesk agents it read in `import_people`) does not wait
+to try again: a `previewing` claim does not count toward `no_progress`, so a
+refused write would keep the claim and read Freshdesk again each lease, for ever. It fails at once with
+`end_failed` (`end_failures` 1), written with only the columns that end a job; the person asks again.
 
 ### Lease
 
