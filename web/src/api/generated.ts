@@ -11333,6 +11333,8 @@ export interface components {
         CloudWorkspaceChoices: {
             /** @description The verified email the workspaces were found for, so the chooser can say who is signed in. */
             email: string;
+            /** @description True when this email can start a trial workspace here, since sign-up is on and the email never had a trial. */
+            trial_available: boolean;
             workspaces: components["schemas"]["WorkspaceChoice"][];
         };
         CloudWorkspaces: {
@@ -18974,6 +18976,8 @@ export interface operations {
                     label?: string;
                     timezone?: components["schemas"]["SignInTimezone"];
                     next?: components["schemas"]["SignInNext"];
+                    /** @description True when the person came to start a trial. An email that belongs to one workspace and can still start a trial then gets the 409 with that workspace, instead of being signed in to it. */
+                    start_trial?: boolean;
                 };
             };
         };
@@ -18982,7 +18986,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description The verified email belongs to multiple workspaces */
+            /** @description The verified email belongs to multiple workspaces, or to one and could start a trial instead (`start_trial`) */
             409: {
                 headers: {
                     [name: string]: unknown;

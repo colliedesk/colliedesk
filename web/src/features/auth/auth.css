@@ -47,7 +47,8 @@ main.redeem-page .redeem-panel .warn-copy[role="status"]::before {
 }
 
 /* Cloud sign-in: the lines after the form sit under a hairline, the terms line smallest. */
-main.redeem-page .cloud-sign-in { display: grid; gap: var(--space-2); margin-top: var(--space-5); }
+main.redeem-page .cloud-sign-in { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); margin-top: var(--space-5); }
+main.redeem-page .cloud-sign-in > .link-button { justify-self: start; }
 main.redeem-page .cloud-sign-in > .muted-copy { margin: 0; color: var(--text-2); font-size: var(--fs-small); line-height: 20px; }
 main.redeem-page .cloud-sign-in > :not(.muted-copy) + .muted-copy { margin-top: var(--space-3); border-top: 1px solid var(--line); padding-top: var(--space-4); }
 main.redeem-page .cloud-sign-in > .signin-consent { color: var(--text-3); font-size: var(--fs-label); line-height: 16px; }

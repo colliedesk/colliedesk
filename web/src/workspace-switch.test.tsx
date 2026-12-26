@@ -83,7 +83,7 @@ function serve(options: { signedIn: boolean; onAppHost: boolean; workspaces?: Ch
       return (options.listHeld ?? Promise.resolve()).then(() => json(200, { workspaces: options.workspaces ?? [alpha, beta] }));
     }
     if (path === '/api/v1/auth/cloud/exchange' && options.choose && !String(init?.body ?? '').includes('workspace_slug')) {
-      return Promise.resolve(json(409, { email: 'sam@example.com', workspaces: [beta, alpha] }));
+      return Promise.resolve(json(409, { email: 'sam@example.com', workspaces: [beta, alpha], trial_available: false }));
     }
     if (path === '/api/v1/auth/cloud/exchange') return Promise.resolve(json(200, { agent: me.agent, workspace: { ...me.workspace, slug: 'alpha-desk', name: 'Alpha Desk' }, continue_url: continueURL }));
     if (path === '/api/v1/auth/logout') { signedIn = false; return Promise.resolve(new Response(null, { status: 204 })); }

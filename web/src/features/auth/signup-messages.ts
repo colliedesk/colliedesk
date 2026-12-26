@@ -5,10 +5,12 @@ export const signupMessages = {
   signingOut: 'Signing out…',
   // The page's one title once the code is entered and the email has no workspace yet (RedeemPage).
   signupHeading: 'Create your workspace',
-  signupExplanation: 'No workspace uses this email. 14-day free trial, no card.',
+  // Said before the explanation, unless the person creates a workspace beside those the email has.
+  noWorkspaceYet: 'No workspace uses this email.',
+  signupExplanation: '14-day free trial, no card.',
   startTrial: 'Start free trial',
   // A visitor who came from a website "buy" link pays right after naming the workspace, so no trial wording.
-  signupBuyingExplanation: 'No workspace uses this email. Name the workspace, then pay.',
+  signupBuyingExplanation: 'Name the workspace, then pay.',
   createWorkspaceAndPay: 'Create workspace and continue to payment',
   creatingWorkspace: 'Creating workspace…',
   signInToWorkspace: 'Sign in to your workspace',

@@ -20,6 +20,8 @@ export interface CloudSignInProps extends Pick<ClerkSessionProps, 'start' | 'onR
   buying?: boolean;
   // optionalQuestions is true when the visitor came to buy a plan or for one: sign-up then asks for the workspace name only.
   optionalQuestions?: boolean;
+  // onBackToWorkspaces returns to the list of workspaces this email has; given only while it names a new one beside them.
+  onBackToWorkspaces?: () => void;
   // findWorkspaceAt is APP_ORIGIN's sign-in page, given on a workspace's own host: an email that is not an
   // agent of this workspace is sent there to find its own.
   findWorkspaceAt?: string;
@@ -47,13 +49,13 @@ const copy = {
 
 const isNotAnAgent = (error: unknown) => error instanceof NotAnAgentError;
 
-export function CloudSignIn({ publishableKey, onSessionToken, onSignUp, buying, optionalQuestions, findWorkspaceAt, endSession, onSignupShown, start, onReady, onReveal, onFailed }: CloudSignInProps) {
+export function CloudSignIn({ publishableKey, onSessionToken, onSignUp, buying, optionalQuestions, findWorkspaceAt, endSession, onBackToWorkspaces, onSignupShown, start, onReady, onReveal, onFailed }: CloudSignInProps) {
   // A verified email of no workspace: sign up where the server offers it, else say so.
   const noWorkspace = ({ leave, getToken, signOutFailed }: RefusedIdentity) => {
     if (onSignUp) {
       const create = async (name: string, answers: Partial<SignupAnswers>) => { await onSignUp(await getToken(), name, answers); };
       return <SignupShown onShown={onSignupShown}>
-        <CloudSignup buying={buying} optionalQuestions={optionalQuestions} onCreate={create} onSignIn={leave} onUseAnotherAccount={leave} />
+        <CloudSignup buying={buying} optionalQuestions={optionalQuestions} onCreate={create} onSignIn={leave} onUseAnotherAccount={leave} onBackToWorkspaces={onBackToWorkspaces} />
         {signOutFailed && <p role="alert" className="error-copy">{messages.signOutFailed}</p>}
       </SignupShown>;
     }

@@ -407,6 +407,11 @@ and billing are both configured, so a self-hosted server never offers it. Code:
   second sign-up is 409 `trial_already_used` and the message points to sign-in. The record survives
   deleting the workspace (`ON DELETE SET NULL`), so deleting does not reset the trial. Other
   providers' aliases (a catch-all domain, `ada@corp` vs `ada@alias.corp`) are not detected.
+- **The workspace list offers a new trial only when sign-up would give it.** The exchange's 409 carries
+  `trial_available`: sign-up is on and the mailbox has no row in `cloud_signups` (`auth.Service.TrialUsed`). The
+  trial link sends `start_trial`, so an email with one workspace gets that 409 too instead of being signed
+  straight in, unless its trial is used. The network's daily limit is not in the flag: sign-up says it itself.
+  Tests: `cloud_trial_available_api_test.go`, `web/src/start-trial-with-a-workspace.test.tsx`.
 - **Three sign-ups per client address in any rolling 24 hours**, then 429 `rate_limited`. A refused
   attempt is not counted. The check, the workspace insert and the record are one privileged
   transaction under an advisory lock (the cheap refusals run once before the lock, so doomed requests do not queue on it), so a failed create burns neither the email nor an IP slot.

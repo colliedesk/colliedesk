@@ -43,7 +43,8 @@ Where each workspace has its own address (`<workspace>.colliedesk.com` on Collie
 address (`app.colliedesk.com`) takes a person with one workspace straight to it. A person with several
 workspaces is asked which one to open every time, on a page titled **Choose a workspace**. It names the
 email you signed in with and lists your workspaces by name, each with its address and your role there.
-Select one to open it. To sign in with a different email, select **Use another email**.
+Select one to open it. To sign in with a different email, select **Use another email**. If your email has
+not had a trial yet, **Create a workspace** under the list starts one, with you as its admin.
 
 ### Switch workspace
 
@@ -75,8 +76,10 @@ answers your customers. Under the form, a line links the [Terms](https://collied
 [Privacy Policy](https://colliedesk.com/privacy): continuing means you agree to them. The
 [pricing](https://colliedesk.com/pricing) is linked with the page's other links, beside the service status.
 The website's **Start free trial** link opens this page as `/sign-in?intent=trial`, titled
-**Start your free trial**; it is the same form, so someone who already has a workspace is
-simply signed in. The Team 25 card links to `/sign-in?intent=trial&plan=team25`: the trial starts as
+**Start your free trial**; it is the same form. Someone who already has a workspace, one or several, sees
+**Choose a workspace**: open one of them, or select **Create a workspace** to name a new one and start its trial.
+**Choose a workspace** under that form goes back to the list. Each mailbox gets one trial, so an email that
+already had one is not offered another; with one workspace it is simply signed in. The Team 25 card links to `/sign-in?intent=trial&plan=team25`: the trial starts as
 usual, and [Plan and billing](billing.md) then shows Team 25 first. No other `plan` value does anything.
 
 The same page asks three short questions, each with a fixed list of answers: what you want
@@ -98,7 +101,8 @@ your work email and the emailed code, name your workspace, and pay. Like the tri
 already has a workspace that the same form signs them in.
 
 - **This email already started a trial.** Each mailbox gets one trial. The form then keeps only
-  **Sign in to your workspace**, the main button, and **Use another account**; or ask us for help.
+  **Sign in to your workspace**, the main button, and **Use another account** (or **Choose a workspace**, when you
+  came from your list of workspaces); or ask us for help.
 - **Too many workspaces from this network.** At most 3 a day per network address. Try again tomorrow.
 - **This name is not available.** Some names of well-known brands are reserved. Choose another
   name, or contact us if it is your own brand.

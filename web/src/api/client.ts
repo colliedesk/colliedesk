@@ -16,7 +16,7 @@ import {
 } from './schemas';
 import { forgetSignOut, rememberSignOut } from '../lib/sign-out-intent';
 import { knowWorkspace, sessionFetch } from './session-fetch';
-import type { Message, WorkspaceChoice } from './schemas';
+import type { CloudWorkspaceChoices, Message } from './schemas';
 
 // UnauthorizedError means the browser has no valid session: never signed in, expired, or revoked.
 export class UnauthorizedError extends Error {
@@ -344,31 +344,28 @@ function messageForm(kind: string, body: string, files: File[], cc: string[], se
   return form;
 }
 
-// CloudWorkspaceChoiceError carries the verified email's workspaces when it has more than one and none was named.
+// CloudWorkspaceChoiceError carries the verified email's workspaces when it has more than one and none was named, or
+// one and the person came to start a trial they can still have.
 export class CloudWorkspaceChoiceError extends Error {
-  readonly email: string;
-  readonly workspaces: WorkspaceChoice[];
+  readonly choices: CloudWorkspaceChoices;
 
-  constructor(email: string, workspaces: WorkspaceChoice[]) {
+  constructor(choices: CloudWorkspaceChoices) {
     super('Choose a workspace');
-    this.name = 'CloudWorkspaceChoiceError';
-    this.email = email;
-    this.workspaces = workspaces;
+    this.choices = choices;
   }
 }
 
-async function exchangeCloudSession(token: string, workspaceSlug?: string, next?: string) {
+async function exchangeCloudSession(token: string, workspaceSlug?: string, next?: string, startTrial?: true) {
   // The user agent names this device in Settings → Sessions, as it does for a pairing link.
   // The browser's timezone starts a first-time agent on their own clock instead of UTC.
-  const body: RequestBody<'exchangeCloudSession'> = { label: navigator.userAgent, ...(workspaceSlug ? { workspace_slug: workspaceSlug } : {}), timezone: browserTimeZone(), ...(next ? { next } : {}) };
+  const body: RequestBody<'exchangeCloudSession'> = { label: navigator.userAgent, workspace_slug: workspaceSlug || undefined, timezone: browserTimeZone(), next: next || undefined, start_trial: startTrial };
   const response = await fetch('/api/v1/auth/cloud/exchange', {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
   });
   if (response.status === 409) {
-    const choices = cloudWorkspaceChoicesSchema.parse(await response.json());
-    throw new CloudWorkspaceChoiceError(choices.email, choices.workspaces);
+    throw new CloudWorkspaceChoiceError(cloudWorkspaceChoicesSchema.parse(await response.json()));
   }
   if (response.status === 403 && (await errorCode(response)) === 'forbidden') throw new NotAnAgentError();
   if (!response.ok) throw new Error(`API ${response.status}`);

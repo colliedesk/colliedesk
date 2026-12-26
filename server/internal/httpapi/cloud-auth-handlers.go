@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -74,6 +75,8 @@ func (a *API) exchangeCloudSession(response http.ResponseWriter, request *http.R
 		Label         string `json:"label"`
 		Timezone      string `json:"timezone"`
 		Next          string `json:"next"`
+		// StartTrial says the person came to start a trial: one workspace is then a choice beside it, not opened.
+		StartTrial bool `json:"start_trial"`
 	}
 	if request.ContentLength != 0 {
 		if err := decodeJSON(request, &input); err != nil {
@@ -97,6 +100,17 @@ func (a *API) exchangeCloudSession(response http.ResponseWriter, request *http.R
 	if label == "" {
 		label = "Cloud sign-in"
 	}
+	if input.StartTrial && input.WorkspaceSlug == "" {
+		choices, available, err := a.choicesBesideTrial(request.Context(), email)
+		if err != nil {
+			writeInternalError(response, err)
+			return
+		}
+		if available && len(choices) > 0 {
+			a.writeWorkspaceChoices(response, email, choices, true)
+			return
+		}
+	}
 	result, choices, err := a.auth.ExchangeCloud(request.Context(), email, input.WorkspaceSlug, label)
 	if errors.Is(err, auth.ErrCloudAgentNotFound) {
 		writeError(response, http.StatusForbidden, "forbidden", "This email is not an agent of the requested workspace.")
@@ -107,7 +121,12 @@ func (a *API) exchangeCloudSession(response http.ResponseWriter, request *http.R
 		return
 	}
 	if len(choices) > 0 {
-		writeJSON(response, http.StatusConflict, map[string]any{"email": email, "workspaces": a.withHosts(choices)})
+		available, err := a.trialAvailable(request.Context(), email)
+		if err != nil {
+			writeInternalError(response, err)
+			return
+		}
+		a.writeWorkspaceChoices(response, email, choices, available)
 		return
 	}
 	a.startOnBrowserTimezone(request.Context(), &result, input.Timezone)
@@ -115,6 +134,30 @@ func (a *API) exchangeCloudSession(response http.ResponseWriter, request *http.R
 		return
 	}
 	writeJSON(response, http.StatusOK, result)
+}
+
+// trialAvailable says whether sign-up would give this verified email a trial: it is on here, and the mailbox
+// never had one. The daily limit of a network is left to the sign-up itself, whose refusal says to come back.
+func (a *API) trialAvailable(ctx context.Context, email string) (bool, error) {
+	if !a.featureOn(serverconfig.FeatureSignup) {
+		return false, nil
+	}
+	used, err := a.auth.TrialUsed(ctx, email)
+	return err == nil && !used, err
+}
+
+// choicesBesideTrial lists the workspaces of a person who came to start a trial, when they can start one.
+func (a *API) choicesBesideTrial(ctx context.Context, email string) ([]auth.WorkspaceChoice, bool, error) {
+	available, err := a.trialAvailable(ctx, email)
+	if err != nil || !available {
+		return nil, false, err
+	}
+	choices, err := a.auth.CloudWorkspaces(ctx, email)
+	return choices, true, err
+}
+
+func (a *API) writeWorkspaceChoices(response http.ResponseWriter, email string, choices []auth.WorkspaceChoice, trialAvailable bool) {
+	writeJSON(response, http.StatusConflict, map[string]any{"email": email, "workspaces": a.withHosts(choices), "trial_available": trialAvailable})
 }
 
 // cloudWorkspacesPath lists the workspaces of a verified identity (listCloudWorkspaces).
