@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { ConsoleData } from './app';
 import type { Setting } from './api';
+import { ConsoleDialog } from './dialog';
 import Review from './review';
 
 afterEach(() => vi.restoreAllMocks());
@@ -26,4 +28,20 @@ test('the review takes the focus on its first field, and Escape from there close
   fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
   expect(closed).toHaveBeenCalled();
   opener.remove();
+});
+
+test('a dialog that takes the place of another starts on its button, though the first one gives its focus back as it closes', () => {
+  function Token() {
+    const [step, setStep] = useState<'closed' | 'form' | 'token'>('closed');
+    return <><button type="button" onClick={() => setStep('form')}>Create a token</button>
+      {step === 'form' && <ConsoleDialog key="form" title="Create a token" closeLabel="Close" onClose={() => setStep('closed')} footer={<button type="submit">Create</button>} onSubmit={() => setStep('token')}><input aria-label="Name" /></ConsoleDialog>}
+      {step === 'token' && <ConsoleDialog key="token" title="Your token" closeLabel="Close" onClose={() => setStep('closed')} footer={<button type="button">Stored</button>}><code>abc</code></ConsoleDialog>}</>;
+  }
+  render(<Token />);
+  const opener = screen.getByRole('button', { name: 'Create a token' });
+  opener.focus();
+  fireEvent.click(opener);
+  expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus();
+  fireEvent.submit(screen.getByRole('dialog', { name: 'Create a token' }));
+  expect(screen.getByRole('button', { name: 'Stored' })).toHaveFocus();
 });

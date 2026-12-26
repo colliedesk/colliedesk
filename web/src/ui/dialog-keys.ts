@@ -21,8 +21,10 @@ export function dialogKeys(root: RefObject<HTMLElement | null>, onClose: () => v
     const first = items[0];
     const last = items[items.length - 1];
     if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    const active = document.activeElement;
+    // The dialog itself may hold the focus (it takes it when it opens): Shift+Tab from there would leave for the page behind.
+    if (event.shiftKey && (active === first || active === root.current)) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
   };
 }
 
