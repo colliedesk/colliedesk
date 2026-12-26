@@ -40,7 +40,7 @@ is never sent late (after a pause, for example).
 | E3 | day 4 | an import finished and the help center has published articles; **drafted only** |
 | E4 | day 5 | no person signed in after day 1 |
 | E5 | day 7 | activated, and one next feature fits (below) |
-| E6 | trial end − 5 days | agent count and renewal month answered, at most 10 agents and Founding places left |
+| E6 | trial end − 5 days | agent count and renewal month answered (the month is asked in Move my data for me only), at most 10 agents and Founding places left |
 | E7 | trial end − 2 days | always (the trial-ending notice) |
 | E8 | trial end | always |
 | E9 | trial end + 7 days | always |

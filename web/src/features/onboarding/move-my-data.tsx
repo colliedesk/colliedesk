@@ -3,12 +3,15 @@ import type { FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, InvalidRequestError } from '../../api/client';
 import type { MigrationTool, SetupProgress } from '../../api/schemas';
+import { setupPlanApi } from '../../api/setup-plan';
 import { useCreateAction } from '../../api/use-create';
 import { formatMonthDay } from '../../lib/format-date';
 import { CheckCircleIcon, CircleAlertIcon, HandIcon } from '../../ui/icons';
 import { Field } from '../../ui/dialog';
 import { HelpTip } from '../../ui/help-tip';
 import { billingMessages as b } from '../settings/billing-messages';
+import { TeamAnswerFields, edited, planningAnswers } from './team-answer-fields';
+import type { AnswerEdits } from './team-answer-fields';
 import { moveMessages as m, planMessages as p } from './setup-plan-messages';
 import '../settings/purchase.css';
 
@@ -31,21 +34,26 @@ interface MoveMyDataProps {
   progress: Pick<SetupProgress, 'answers' | 'migration_request'>;
   // canRequest: the person holds billing:manage, which the request needs.
   canRequest: boolean;
+  // canAnswer: the person holds workspace:update, which saving answers about the team needs.
+  canAnswer: boolean;
   timezone: string;
   // open starts with the form open (the import step of a help desk Colliedesk moves for the team).
   open?: boolean;
 }
 
 // MoveMyData asks Colliedesk to move the team's data (POST /api/v1/billing/migration-request), from a card on the
-// plan or the import step: the help desk (from the answers), its address or name, times that suit. The request is
-// an email to support, not undone here; once sent the card says when, and the plan's import step does too.
-export function MoveMyData({ progress, canRequest, timezone, open: startOpen = false }: MoveMyDataProps) {
+// plan or the import step: the help desk (from the answers), its address or name, times that suit, and three
+// optional answers about the team, saved first because the request carries them. The request is an email to support,
+// not undone here; once sent the card says when, and the plan's import step does too.
+export function MoveMyData({ progress, canRequest, canAnswer, timezone, open: startOpen = false }: MoveMyDataProps) {
   const client = useQueryClient();
   const [open, setOpen] = useState(startOpen);
   const [tool, setTool] = useState<MigrationTool>(() => toolFrom(progress.answers.current_tool));
   const [address, setAddress] = useState('');
   const [name, setName] = useState('');
   const [times, setTimes] = useState('');
+  const [edits, setEdits] = useState<AnswerEdits>({});
+  const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<{ address?: string; name?: string; times?: string }>({});
   const [failure, setFailure] = useState<Failure>();
   const [sentTimes, setSentTimes] = useState<string>();
@@ -63,7 +71,7 @@ export function MoveMyData({ progress, canRequest, timezone, open: startOpen = f
     else if (focusOn === 'sent') sentNote.current?.focus();
     setFocusOn(undefined);
   }, [focusOn]);
-  const sending = send.pending;
+  const sending = send.pending || saving;
   const request = progress.migration_request;
 
   const submit = (event: FormEvent) => {
@@ -74,7 +82,8 @@ export function MoveMyData({ progress, canRequest, timezone, open: startOpen = f
     if (tool === 'other' && name.trim() === '') { setErrors({ name: m.toolNameMissing }); nameField.current?.focus(); return; }
     setErrors({});
     const input = { tool, times: times.trim(), ...(tool === 'freshdesk' ? { freshdesk_address: address.trim() } : {}), ...(tool === 'other' ? { tool_name: name.trim() } : {}) };
-    send.run(input).then(() => {
+    setSaving(true);
+    (Object.keys(edits).length > 0 ? setupPlanApi.setAnswers(edits) : Promise.resolve()).finally(() => setSaving(false)).then(() => send.run(input)).then(() => {
       setSentTimes(times.trim());
       setOpen(false);
       setFocusOn('sent');
@@ -109,6 +118,8 @@ export function MoveMyData({ progress, canRequest, timezone, open: startOpen = f
         {(props) => <input {...props} ref={nameField} value={name} maxLength={60} readOnly={sending} onChange={(event) => setName(event.target.value)} />}</Field>}
       <Field id={`${formID}-times`} label={b.migrationTimes} error={errors.times}>
         {(props) => <input {...props} value={times} placeholder={b.migrationTimesPlaceholder} readOnly={sending} onChange={(event) => setTimes(event.target.value)} />}</Field>
+      {canAnswer && <TeamAnswerFields id={formID} shown={planningAnswers} answers={edited(progress.answers, edits)} timezone={timezone} disabled={sending}
+        onChange={(edit) => setEdits({ ...edits, ...edit })} />}
       <p className="move-data-lead" data-quiet="consequence">{m.consequence}</p>
       {failure && <p role="alert" className="form-alert"><CircleAlertIcon /><span>
         {failure === 'rate_limited' ? m.rateLimited : <>{failure === 'mail_unavailable' ? m.mailUnavailableBefore : `${b.migrationFailed} `}<a href={`mailto:${b.supportEmail}`}>{b.supportEmail}</a>{m.mailUnavailableAfter}</>}

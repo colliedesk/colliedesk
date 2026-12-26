@@ -4479,7 +4479,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Records what the team said about itself on the About your team screens, which shape the setup plan (`GET /api/v1/workspace/setup`): how many agents, the help desk they use now, tickets a month, the month their current plan renews and what hurts most. Only the fields sent change; `null` clears an answer; an empty object records that the questions were skipped. Every answer is optional. A self-hosted workspace keeps its answers the same way. 422 `validation_failed` names each field with how to fix it. */
+        /** @description Records what the team said about itself on About your team and in Move my data for me, which shape the setup plan (`GET /api/v1/workspace/setup`): how many agents, the help desk they use now, tickets a month, the month their current plan renews and what hurts most. Only the fields sent change; `null` clears an answer; an empty object records that the questions were skipped. Every answer is optional. A self-hosted workspace keeps its answers the same way. 422 `validation_failed` names each field with how to fix it. */
         patch: operations["setOnboardingAnswers"];
         trace?: never;
     };
@@ -11788,7 +11788,7 @@ export interface components {
         OnboardingTicketsPerMonthOrNull: "under_100" | "100_500" | "500_2000" | "over_2000" | null;
         /** @enum {string|null} */
         OnboardingPainOrNull: "cost" | "slow_replies" | "too_complex" | "missing_features" | "switching_effort" | "other" | null;
-        /** @description What the team said on the About your team screens; null is a question not answered. */
+        /** @description What the team said on About your team and in Move my data for me; null is a question not answered. */
         OnboardingAnswers: {
             agent_count: number | null;
             current_tool: components["schemas"]["OnboardingCurrentToolOrNull"];

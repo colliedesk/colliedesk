@@ -663,7 +663,7 @@ const setupStepRoute = createRoute({
   getParentRoute: () => rootRoute, path: '/setup/$step', loader: ({ context: { queryClient }, params, ...navigation }) => setupLoader(navigation, queryClient, params.step),
   component: function SetupStep() { return <SetupFlow step={setupStepRoute.useParams().step} />; },
 });
-// About your team (#242): one question a screen before the plan; edit=1 when opened from the plan's Edit answers.
+// About your team (#242): one screen before the plan, at /setup/about/agents; edit=1 when opened from the plan's Edit answers.
 const setupAboutRoute = createRoute({
   getParentRoute: () => rootRoute, path: '/setup/about/$question', validateSearch: (search: Record<string, unknown>): { edit?: boolean } => (search.edit === undefined ? {} : { edit: true }),
   loader: ({ context: { queryClient }, ...navigation }) => setupLoader(navigation, queryClient),

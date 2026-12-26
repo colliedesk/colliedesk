@@ -93,7 +93,7 @@ any answer given is kept.
 Once you enter the emailed code, the page has one title, **Create your workspace**, whichever link you came
 from: the words about the code and the sign-in are gone, since that step is done. Role and source sit one under
 the other. **Use another account** goes back to the email step. **Start free trial** opens
-[About your team](setup-guide.md#about-your-team), five short questions that shape your setup plan.
+[About your team](setup-guide.md#about-your-team), two questions on one screen that shape your setup plan.
 
 The Founding link (`/sign-in?buy=founding`) is titled **Join Founding**. Under the title it repeats the offer,
 "$99 every 3 months · up to 10 agents · 30-day money-back guarantee", and says what happens: you enter
