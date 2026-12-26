@@ -50,6 +50,8 @@ interface BillingPageProps {
   onCheckAgain?: () => void;
   onManage: () => void;
   onRequestMigration: (input: { freshdesk_address: string; times: string }) => Promise<z.infer<typeof migrationRequestSchema>>;
+  // canExport: the person may export all data, so the trial's end leads them to it.
+  canExport?: boolean;
   // switchedOff: the operator switched billing off; the plan and the portal stay, nothing is offered.
   switchedOff?: boolean;
 }
@@ -57,7 +59,7 @@ interface BillingPageProps {
 const isMigrationPlan = (plan: Billing['plan']): plan is MigrationPlan => plan === 'founding' || plan === 'team25';
 
 export function BillingPage({ note, sandbox, billing, timezone, importDone, freshdeskAgents, placesLeft, checkoutReturned = false, pendingPlan, welcome = false, onWelcomeDone, checkoutFailed = false,
-  portalFailed = false, starting, preferredPlan, onCheckout, onRetryCheckout, onCheckAgain, onManage, onRequestMigration, switchedOff = false }: BillingPageProps) {
+  portalFailed = false, starting, preferredPlan, onCheckout, onRetryCheckout, onCheckAgain, onManage, onRequestMigration, canExport = false, switchedOff = false }: BillingPageProps) {
   const [requesting, setRequesting] = useState(false);
   const [welcomed, setWelcomed] = useState(false);
   const paid = isPaid(billing);
@@ -83,7 +85,7 @@ export function BillingPage({ note, sandbox, billing, timezone, importDone, fres
             ? <PaidBillingRows billing={billing} timezone={timezone} dialogOpen={dialogOpen} invite={!sandbox} onManage={onManage} onRequestMigration={() => setRequesting(true)}
               migration={migrationPlan && importDone !== undefined ? { requestedAt: billing.migration_requested_at, done: importDone } : undefined} />
             : <>
-              <TrialLine billing={billing} timezone={timezone} />
+              <TrialLine billing={billing} timezone={timezone} locksAtEnd={!confirming && !switchedOff} canExport={canExport} />
               {confirming && <PaymentConfirming plan={pendingPlan} onCheckAgain={onCheckAgain ?? (() => undefined)} />}
               {!confirming && !switchedOff && <PlanPicker sellable={billing.checkout_plans} refusals={billing.checkout_refusals} seats={billing.usage.agents + billing.usage.pending_invites}
                 freshdeskAgents={freshdeskAgents} placesLeft={placesLeft} starting={starting} preferredPlan={preferredPlan} error={checkoutError}

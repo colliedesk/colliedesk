@@ -106,6 +106,32 @@ test('with billing switched off the plan and the portal stay and nothing is offe
   expect(screen.queryByRole('article')).not.toBeInTheDocument();
 });
 
+// What the end of the trial means, on the page where the admin decides (#420).
+const trialEnd = () => document.querySelector('.billing-trial-end');
+
+test('during the trial the page says the workspace locks at its end, that nothing is deleted and where all data is exported', () => {
+  show(trialBilling, { canExport: true });
+  expect(trialEnd()).toHaveTextContent('Then the workspace locks. Nothing is deleted. Export all data: One ZIP file with all your data, in an open format.');
+  expect(screen.getByRole('link', { name: 'Export all data' })).toHaveAttribute('href', '/settings/data#export-heading');
+});
+
+test('someone who manages billing and may not export is told of the lock, and offered no page that refuses them', () => {
+  show(trialBilling);
+  expect(trialEnd()).toHaveTextContent(/^Then the workspace locks\. Nothing is deleted\.$/);
+  expect(screen.queryByRole('link', { name: 'Export all data' })).not.toBeInTheDocument();
+});
+
+test.each([
+  ['the trial is over', { ...trialBilling, plan: 'none', locked: true } as Billing, {}],
+  ['the workspace pays', founding, { importDone: false }],
+  ['a payment is being confirmed', trialBilling, { checkoutReturned: true }],
+  ['the operator switched billing off, which locks nothing', { ...trialBilling, status: 'canceled' } as Billing, { switchedOff: true }],
+])('no lock is announced when %s', (_state, billing, props) => {
+  show(billing, { canExport: true, ...props });
+  expect(screen.getByRole('heading', { level: 1, name: 'Plan and billing' })).toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent('Then the workspace locks');
+});
+
 test('a workspace whose trial ended reads Trial ended in the same line and still offers the plans', () => {
   show({ ...trialBilling, plan: 'none', locked: true });
   expect(document.querySelector('.billing-trial-line')).toHaveTextContent('Free trial·ended Nov 13, 2026');
