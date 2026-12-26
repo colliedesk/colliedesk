@@ -28,6 +28,9 @@ interface ReplyComposerProps {
   disabled?: boolean;
   // noReplies: no channel carries replies of this conversation (it was removed); private notes still go.
   noReplies?: boolean;
+  // refused: the trial would refuse a reply now. Unlike noReplies this comes and goes (a visitor leaves the live
+  // chat, a domain is verified), so the box keeps its kind and its text; only sending the reply waits.
+  refused?: boolean;
   // May return a promise: the text is kept, with the reason shown, when it rejects.
   // Called with files only when some are chosen, and with cc (after the files, which may then be empty)
   // only for a reply that copies someone. aiDraft (last) names the AI draft a reply was written from.
@@ -117,7 +120,7 @@ export const aiDraftPart = lazyPart(() => import('./ai-draft-part'));
 // A reply named a draft that was discarded, expired or replaced meanwhile: it goes without the draft.
 const draftGone = (error: unknown) => error instanceof ConflictError && error.detail?.code === 'ai_draft_not_ready';
 
-export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmentLimits, savedReplies = [], customerName, agentName, onManageSavedReplies, savedRepliesState, canManage, suggestedCc = noAddresses, onReplyDraft, onReplyEdited, latestReplyNumber, latestCustomerMessage, timezone = 'UTC', aiDraftsFor, aiDraftsOff = false, agentId, onResolve, onResolvePress, resolveTells, afterResolve, onUnsentChange, draftKey, findSent, teammates = noTeammates, liveChatFor, macroFor, helpCenter }: ReplyComposerProps) {
+export function ReplyComposer({ disabled, noReplies = false, refused = false, onSubmit, attachmentLimits, savedReplies = [], customerName, agentName, onManageSavedReplies, savedRepliesState, canManage, suggestedCc = noAddresses, onReplyDraft, onReplyEdited, latestReplyNumber, latestCustomerMessage, timezone = 'UTC', aiDraftsFor, aiDraftsOff = false, agentId, onResolve, onResolvePress, resolveTells, afterResolve, onUnsentChange, draftKey, findSent, teammates = noTeammates, liveChatFor, macroFor, helpCenter }: ReplyComposerProps) {
   // What the role holds: a reply needs messages:send, the lists under the box their own read.
   const holds = useHolds();
   const mayReply = holds('messages:send');
@@ -225,6 +228,8 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
     return () => window.removeEventListener('storage', onStorage);
   }, [draftKey, noReplies]);
   const [problem, setProblem] = useState<string>();
+  // Why the last send failed goes once the notice above says it, or once what refused it is over.
+  useEffect(() => setProblem(undefined), [refused]);
   const [sending, setSending] = useState(false);
   // Set from the press until the answer: clicks that land before the button turns disabled send nothing.
   const inFlight = useRef(false);
@@ -385,7 +390,8 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
   const resolveAfter = useRef(false);
   // A send held back by a needed field goes on from here, with what is in the box then.
   const resubmit = useRef<(resolve?: boolean, checked?: boolean) => void>(undefined);
-  const blocked = kind === 'outgoing' && noReplies;
+  // A macro's actions alone send nothing, so the trial never holds them.
+  const blocked = kind === 'outgoing' && (noReplies || (refused && body.trim() !== ''));
   const cannotSend = sending || !(body.trim() || runs) || Boolean(fileProblem) || ccHolds || blocked;
   const submit = (resolve = false, checked = false) => {
     if (!(body.trim() || runs) || inFlight.current || fileProblem || ccHolds || blocked) return;
@@ -512,7 +518,7 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
           aria-autocomplete={asksTeammates ? 'list' : undefined}
           aria-controls={mentionOpen ? mentionList : undefined} aria-activedescendant={mentionOpen && mentionOptions.length > 0 ? optionIdOf(mentionList, mentionActive) : undefined}
           onBlur={() => setMention(undefined)}
-          placeholder={kind === 'note' ? (asksTeammates ? mentionMessages.notePlaceholder : messages.notePlaceholder) : noReplies ? messages.replyNotSendable : messages.replyPlaceholder}
+          placeholder={kind === 'note' ? (asksTeammates ? mentionMessages.notePlaceholder : messages.notePlaceholder) : noReplies || refused ? messages.replyNotSendable : messages.replyPlaceholder}
           onChange={(event) => { setBody(event.target.value); setOtherTab(false); editedHere.current = true; followCaret(event.target.value, event.target.selectionStart); }} />
         {mentionOpen && mention && pickers.status === 'ready' && <pickers.module.MentionPopup box={field} at={mention} id={mentionList} options={mentionOptions}
           active={mentionActive} onActive={setMentionActive} onPick={pickMention} />}

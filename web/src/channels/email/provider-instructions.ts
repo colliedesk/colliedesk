@@ -10,6 +10,8 @@ export interface ProviderSteps {
   open?: { label: string; href: string };
   // What can stop forwarding at this provider, said before the step it affects.
   warning?: { before: number; text: string };
+  // The last step where Check forwarding is not offered.
+  withoutCheck?: string;
 }
 
 export const providerSteps: ProviderSteps[] = [
@@ -51,7 +53,7 @@ export const providerSteps: ProviderSteps[] = [
       'Open the forwarding or routing settings of your mail provider or mail server.',
       'Forward every message sent to your support address to the address above, keeping a copy in the mailbox.',
       'If your provider asks to confirm the address, its confirmation email opens a conversation in your inbox here.',
-      'Send a message to your support address from another address to check.',
     ],
+    withoutCheck: 'Send a message to your support address from another address to check.',
   },
 ];

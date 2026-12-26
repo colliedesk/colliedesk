@@ -125,10 +125,11 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   `html.WithUnsafe`: each piece of raw HTML goes through `kbhtml` instead (see "Video players"
   below), and a transformer drops links whose scheme is not http, https, mailto or tel (after
   decoding references and dropping the control characters browsers ignore). The CSP is
-  `default-src 'none'; img-src 'self'; style-src 'self'; frame-src https://www.youtube-nocookie.com
+  `default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; frame-src https://www.youtube-nocookie.com
   https://player.vimeo.com; media-src 'self'; script-src 'none'; form-action 'self'; frame-ancestors
   'none'; base-uri 'none'` (`frame-src` comes from the allowlist); table alignment is an `align`
-  attribute because a `style` attribute would be refused. Fonts are the system's.
+  attribute because a `style` attribute would be refused. Fonts are the system's, except the served serif
+  (`font-src 'self'`, below).
 - **Video players, and no other HTML.** `server/internal/kbhtml/allowlist.json` is the only raw HTML
   an article may show; the editor preview (`web/src/features/kb/kb-html.ts`) reads the same file and
   both run `testdata/cases.json`, so they cannot drift. goldmark hands raw HTML over in pieces (an
@@ -329,7 +330,7 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   the primary language's cache key is what it was. Sources link `/<lang>/a/<number>`, which moves to
   the primary page while no translation is published.
 - **The brand is a second style sheet, not inline style** (`theme.go`). `style-src 'self'` refuses
-  inline style, and the CSP stays byte for byte as it is, so `brandCSS` writes the theme as custom
+  inline style, and the CSP stays as it is, so `brandCSS` writes the theme as custom
   properties of `site.css` into `<base>/_/brand-<sha256[:16]>.css`, served after `OpenHelpCenter`,
   `immutable` like `site.css`; any other `brand-*.css` name is the help center's 404, so a cache
   never keeps an old look under a live name. The name keeps 128 bits because an admin writes every
@@ -338,9 +339,26 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   over the dark palette: with any color set, it sets every color and `color-scheme: light` (owner
   decision: brand colors are chosen for light; the `<meta name="color-scheme">` says `light` too).
   A theme without colors, fonts or custom CSS has no sheet, so an untouched help center sends what
-  it sent before. Only validated `#rrggbb` colors, the fixed font stacks (system fonts, no
-  `font-src`) and checked custom CSS (below) reach it; `TestTemplatesCarryNoBrandingScriptOrInlineStyle`
+  it sent before. Only validated `#rrggbb` colors, the fixed font stacks (system fonts, plus the
+  served Noto Serif below) and checked custom CSS (below) reach it; `TestTemplatesCarryNoBrandingScriptOrInlineStyle`
   checks it with every font.
+- **The serif heading font is served, every other font is the reader's own** (`static/fonts`,
+  `hashedFonts` in `pages.go`; owner decision 2026-11-12). On a Mac the old first choice, Iowan Old
+  Style, lacks Vietnamese letters such as ử and ợ, so a browser drew those letters from another font
+  and a heading mixed two typefaces (help.hclabs.co, 2026-11-12). The serif stacks now start with
+  Noto Serif (SIL OFL 1.1, no reserved name), subset by `static/fonts/subset.sh` to Latin, Latin Extended
+  and Vietnamese (400 and 600, about 32 and 36 KB of WOFF2) and to Cyrillic (about 8 KB each), with
+  `font-display: swap`, so text shows at once in the next font of the stack. `unicode-range` keeps the
+  Cyrillic files off a page that shows none; its digits, spaces and signs come from the Latin files.
+  A font with only part of a language's letters mixes typefaces, the bug it is there to fix, so the
+  stacks start with `var(--served-serif)`: `site.css` sets it to Noto Serif for the listed `:lang()`
+  whose every letter it has, and leaves it empty for any other language (Japanese, Chinese, Korean, Greek,
+  Arabic, ...), whose headings keep the reader's own fonts. To add a language: its letters in
+  `headingLanguages` (`fonts_test.go`), then the list in `site.css`. Each file is named by its hash like `site.css`, served
+  beside it under `immutable`, and allowed by `font-src 'self'` (the preview: `font-src <origin>/help/_/`).
+  `TestHeadingsUseOneTypefaceInEveryLanguage` reads each file's cmap and fails when a language on the
+  list lacks a letter, or when a language of the help center is in neither group. Sans stacks stay system fonts: system-ui covers Vietnamese on every
+  platform.
 - **Custom CSS is the end of the brand sheet, not a sheet of its own** (`custom-css.go`). Appended
   after the `:root` variables, it overrides them, its bytes are in the sheet's hash (a new text is a
   new immutable name, the old one the help center's 404) and it costs no extra request or route;

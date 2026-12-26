@@ -44,8 +44,8 @@ func (s *Service) SyncNow(ctx context.Context, workspaceID, id string) (Job, err
 // now loses its claim and stops at its next heartbeat; the switch then waits for the workspace's import
 // lock it still holds. A sync waiting for its key keeps waiting, as a switch. A switch whose reconcile
 // found something missing (sync_paused, phase switch, error_code switch_incomplete) runs again, or with
-// acceptIncomplete ends with that report: finished, key erased. One that stopped before its reconcile
-// (switch_paused) only runs again: there is no report of it to accept.
+// acceptIncomplete ends with that report: finished, key erased. One that stopped before its reconcile, or
+// whose end could not be recorded (switch_paused), only runs again: no recorded check is there to accept.
 func (s *Service) Switch(ctx context.Context, workspaceID, id string, acceptIncomplete bool) (Job, error) {
 	now := s.now().UTC()
 	if acceptIncomplete {
@@ -64,7 +64,7 @@ func (s *Service) Switch(ctx context.Context, workspaceID, id string, acceptInco
 	return s.waking(s.transition(ctx, workspaceID, id, func(tx pgx.Tx) (pgx.Row, error) {
 		return tx.QueryRow(ctx, `UPDATE import_jobs SET phase='switch', state=CASE WHEN state='waiting_key' THEN 'waiting_key' ELSE 'queued' END,
 				switched_at=COALESCE(switched_at, $3), claim_token=NULL, lease_until=NULL, cancel_requested_at=NULL, next_run_at=$3,
-				full_retries=0, attempts_without_progress=0, retrying_since=NULL, error_code=NULL, error_message=NULL, updated_at=$3
+				full_retries=0, attempts_without_progress=0, end_failures=0, retrying_since=NULL, error_code=NULL, error_message=NULL, updated_at=$3
 			WHERE workspace_id=$1 AND id=$2 AND kind='import' AND (options->>'keep_in_sync')::boolean
 				AND ((phase='sync' AND state IN `+syncActiveStates+`) OR (phase='switch' AND state='sync_paused'))
 			RETURNING `+jobColumns, workspaceID, id, now), nil

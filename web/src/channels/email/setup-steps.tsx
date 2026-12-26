@@ -23,6 +23,7 @@ import type { Provider, RepliesChoice } from './setup-state';
 import { setupMessages as m } from './setup-messages';
 import { useInboundSecret, useMailbox } from './email-shared';
 import { GmailConfirmation } from './forwarding-confirmation';
+import { CheckNotBack, useForwardingCheck } from './forwarding-check';
 
 // useRefetchOnActivity reloads the channel and its email settings whenever the app's inbox poll
 // (useInboxActivity) brings a new or changed conversation: the first forwarded email shows here without a
@@ -79,10 +80,17 @@ export function ForwardStep({ channel, settings, canManage, timezone, provider, 
   const shown = providerSteps.find((item) => item.id === tab) ?? providerSteps[0];
   const prefix = useId();
   const secret = useInboundSecret(channel.id, settings.channel?.secret_set === true, refresh);
-  const received = channel.status.state === 'working' || Boolean(channel.last_inbound_at);
+  const received = channel.status.state === 'working' || Boolean(channel.last_inbound_at || settings.forwarding_check.arrived_at);
   // A test message, Gmail's forwarding confirmation, dropped spam or an answer to a reply+ address makes the
   // channel working, yet no customer mail came through the mailbox (the inbox says so too).
   const noCustomerMail = received && settings.mail_through_mailbox === false;
+  // proven: mail came through the mailbox, a customer's or a check. Until then the check is the way on.
+  const proven = received && !noCustomerMail;
+  const address = settings.channel?.support_address ?? '';
+  const check = useForwardingCheck({ channel, settings, canManage, timezone });
+  const checkFirst = check.offered && !proven;
+  const checkButton = <button type="button" className={checkFirst ? 'primary-action' : 'link-action'} disabled={check.sending} onClick={check.send}>
+    {check.sending ? m.checkSending : check.state ? m.checkAgain : m.checkForwarding}</button>;
   return <div className="setup-body">
     {!received && <div className="setup-try"><p>{m.tryFirst}</p>{tryIt}</div>}
     {hosted && <div className="copy-field setup-copy">
@@ -94,7 +102,7 @@ export function ForwardStep({ channel, settings, canManage, timezone, provider, 
       {!hosted && tab !== 'other'
         ? <p className="muted-copy">{m.needsForwarder(shown.label)} <button type="button" className="link-action" onClick={() => onProvider('other')}>{m.openOther}</button>
             {' '}<HelpTip label={m.forwarder} text={m.needsForwarderWhy(shown.label)} /></p>
-        : <ol className="setup-instructions">{shown.steps.map((text, index) => <li key={text}>
+        : <ol className="setup-instructions">{[...shown.steps, ...(shown.withoutCheck && !check.offered ? [shown.withoutCheck] : [])].map((text, index) => <li key={text}>
             {shown.warning?.before === index && <p role="note" className="warning-note">{shown.warning.text}</p>}
             <span>{text}</span>
             {index === 0 && shown.open && <> <a href={shown.open.href} target="_blank" rel="noreferrer">{shown.open.label} ↗</a></>}
@@ -105,12 +113,16 @@ export function ForwardStep({ channel, settings, canManage, timezone, provider, 
       </>}
     </div>
     {(tab === 'gmail' || tab === 'workspace') && <GmailConfirmation channelID={channel.id} timezone={timezone} waiting={!received} />}
-    <p role="status" className={`setup-live ${received && !noCustomerMail ? 'setup-live-ok' : ''}`}>
-      {noCustomerMail ? m.noCustomerMailYet : received ? m.firstEmail(channel.last_inbound_at ? clockTime(channel.last_inbound_at, timezone) : '') : m.waitingFirstEmail}</p>
+    <p role="status" className={`setup-live ${check.state ? (check.state === 'arrived' ? 'setup-live-ok' : '') : proven ? 'setup-live-ok' : ''}`}>
+      {check.text ?? (noCustomerMail ? m.noCustomerMailYet : received ? m.firstEmail(channel.last_inbound_at ? clockTime(channel.last_inbound_at, timezone) : '') : m.waitingFirstEmail)}</p>
+    {check.state === 'not-back' && <CheckNotBack address={address} />}
+    {check.error && <p role="alert" className="error-copy">{check.error}</p>}
     <div className="setup-actions">
-      <button type="button" className="primary-action" disabled={!received} onClick={onContinue}>{m.continue}</button>
-      {!received && <><small className="muted-copy">{m.continueLocked}</small>
-        <button type="button" className="link-action" onClick={onSkip}>{m.skip}</button></>}
+      {checkFirst && check.state !== 'waiting' && <>{checkButton}{!check.state && <small className="muted-copy">{m.checkWhat}</small>}</>}
+      {(received || !checkFirst) && <button type="button" className={checkFirst ? undefined : 'primary-action'} disabled={!received} onClick={onContinue}>{m.continue}</button>}
+      {!received && !checkFirst && <small className="muted-copy">{m.continueLocked}</small>}
+      {!received && <button type="button" className="link-action" onClick={onSkip}>{m.skip}</button>}
+      {proven && check.offered && check.state !== 'waiting' && checkButton}
     </div>
     {hosted && canManage && <details className="email-home-fold setup-fold"><summary>{m.changeForwarding}</summary><ForwardingName /></details>}
   </div>;

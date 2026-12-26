@@ -180,6 +180,13 @@ test('About your team opens the plan for a person who may not change the workspa
   expect(router.state.location.pathname).toBe('/setup');
 });
 
+test('the address of a question asked before on a screen of its own opens the one About your team screen', async () => {
+  serve({ setup: progress() });
+  const router = open('/setup/about/renewal');
+  await title('About your team');
+  expect(router.state.location.pathname).toBe('/setup/about/renewal');
+});
+
 test('an unknown step opens the plan', async () => {
   serve({ setup: progress() });
   const router = open('/setup/nothing-here');

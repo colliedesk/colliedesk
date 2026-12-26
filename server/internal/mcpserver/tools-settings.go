@@ -98,7 +98,12 @@ type restEmailSettings struct {
 			Error   *string `json:"error"`
 		} `json:"connection"`
 	} `json:"microsoft"`
-	MailThroughMailbox      bool   `json:"mail_through_mailbox"`
+	MailThroughMailbox bool `json:"mail_through_mailbox"`
+	ForwardingCheck    struct {
+		Available bool    `json:"available"`
+		SentAt    *string `json:"sent_at"`
+		ArrivedAt *string `json:"arrived_at"`
+	} `json:"forwarding_check"`
 	AnswersBeforeForwarding string `json:"answers_before_forwarding"`
 	MailSwitch              struct {
 		Imported  bool `json:"imported"`
@@ -627,7 +632,8 @@ func kbAddressDrops(drops json.RawMessage) json.RawMessage {
 func emailChannelView(settings restEmailSettings) map[string]any {
 	view := map[string]any{"connected": settings.Channel != nil, "inbound_url": settings.InboundURL, "hosted_address": settings.HostedAddress,
 		"kb_address": settings.KBAddress, "kb_address_drops": kbAddressDrops(settings.KBAddressDrops), "smtp_configured": settings.SMTP.Configured, "sending_from": settings.SendingFrom,
-		"mail_through_mailbox": settings.MailThroughMailbox, "answers_before_forwarding": settings.AnswersBeforeForwarding}
+		"mail_through_mailbox": settings.MailThroughMailbox, "answers_before_forwarding": settings.AnswersBeforeForwarding,
+		"forwarding_check": map[string]any{"available": settings.ForwardingCheck.Available, "sent_at": settings.ForwardingCheck.SentAt, "arrived_at": settings.ForwardingCheck.ArrivedAt}}
 	mailboxes := make([]map[string]any, 0, len(settings.MailSwitch.Mailboxes))
 	for _, mailbox := range settings.MailSwitch.Mailboxes {
 		mailboxes = append(mailboxes, map[string]any{"channel_id": mailbox.ChannelID, "name": mailbox.Name, "support_address": mailbox.SupportAddress, "old_help_desk": mailbox.OldHelpDesk})
@@ -694,6 +700,16 @@ func emailTestMessageSend(c *call, arguments map[string]any) (any, error) {
 	c.notFound = "The email channel is not connected. Connect it first with colliedesk_email_channel_update."
 	var sent map[string]any
 	if err := c.send(http.MethodPost, emailChannelPath(c, arguments, "/test-message"), nil, &sent); err != nil {
+		return nil, err
+	}
+	return sent, nil
+}
+
+func emailForwardingCheckSend(c *call, arguments map[string]any) (any, error) {
+	id, _ := arguments["channel_id"].(string)
+	c.notFound = "No email channel " + id + " in this workspace. List them with colliedesk_channels_list."
+	var sent map[string]any
+	if err := c.send(http.MethodPost, "/api/v1/channels/"+url.PathEscape(id)+"/email/forwarding-check", nil, &sent); err != nil {
 		return nil, err
 	}
 	return sent, nil

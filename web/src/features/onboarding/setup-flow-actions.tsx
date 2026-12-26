@@ -12,7 +12,7 @@ export interface FlowMoves {
 
 // FlowActions are the moves between steps: Back, "I'll do this later" and the one filled button. pinned keeps
 // them at the bottom of a narrow screen, with note (a consent line) under the button. laterAction takes the place
-// of "I'll do this later" with a control of its own (About your team's Skip, which clears an answer first).
+// of "I'll do this later" with a control of its own (About your team's Skip, which records that it was seen).
 export function FlowActions({ back, later, laterAction, primary, missing, pinned = false, note }: {
   back?: string; later?: string; laterAction?: ReactNode; primary: ReactNode; missing?: { id: string; text: string }; pinned?: boolean; note?: ReactNode;
 }) {

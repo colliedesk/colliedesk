@@ -132,6 +132,7 @@ func conversationGetSpec() Spec {
 			`"missing_to_close":{"type":"array","description":"Required fields still empty: fill them in to resolve or close.","items":{"type":"string"}},` +
 			`"arrival_rules":{"type":"array","description":"Rules run as it opened."},"time_rules":{"type":"array","description":"Rules run after a wait."},` +
 			`"synced_from":{"type":"string","enum":["freshdesk"],"description":"Present while kept in sync with Freshdesk: colliedesk_reply_send is refused until the team switches; write a note."},` +
+			`"trial_reply_refusal":{"type":"object","description":"Present while the trial refuses a reply to this customer; hint says what to do."},` +
 			`"hint":{"type":"string"},"timezone":{"type":"string"},"detail":{"type":"string"}}}`,
 		run: conversationGet,
 	}

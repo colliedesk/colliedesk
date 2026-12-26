@@ -13,6 +13,8 @@ interface ReplyDraftCardProps {
   draft: AIDraft;
   // customer names who the reply goes to.
   customer?: string;
+  // The trial would refuse a reply to this customer now (the notice above says why): the draft waits.
+  refused?: boolean;
   // onSend sends the draft as a reply: undefined as it was written, an edit with the changed text and
   // only the copies and files the person kept.
   onSend: (edit?: DraftEdit) => Promise<unknown>;
@@ -43,7 +45,7 @@ function DraftFiles({ draft, kept, onToggle }: { draft: AIDraft; kept?: string[]
 
 // ReplyDraftCard is a reply an AI agent (or a person) left on this conversation. Nothing reaches the
 // customer until a person presses Send; they may edit it first, drop some of its files, or discard it.
-export function ReplyDraftCard({ draft, customer, onSend, onDiscard }: ReplyDraftCardProps) {
+export function ReplyDraftCard({ draft, customer, refused, onSend, onDiscard }: ReplyDraftCardProps) {
   const original = draft.text ?? '';
   const copies = draft.cc ?? [];
   const [editing, setEditing] = useState(false);
@@ -91,7 +93,7 @@ export function ReplyDraftCard({ draft, customer, onSend, onDiscard }: ReplyDraf
       <DraftFiles draft={draft} kept={keptFiles} onToggle={toggleFile} />
       {failed && <p role="alert" className="error-copy">{replyDraftMessages.draftSendFailed}</p>}
       <div className="button-row">
-        <button type="button" className="primary-action" disabled={busy || (editing && !text.trim())}
+        <button type="button" className="primary-action" disabled={busy || refused || (editing && !text.trim())}
           onClick={() => void run(() => onSend(changed ? edit : undefined))}>{replyDraftMessages.sendDraft}</button>
         {!editing && <button type="button" disabled={busy} onClick={() => setEditing(true)}>{messages.edit}</button>}
         <button type="button" className="danger-action" disabled={busy} onClick={() => void run(onDiscard)}>{replyDraftMessages.discardDraft}</button>

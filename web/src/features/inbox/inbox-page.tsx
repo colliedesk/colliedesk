@@ -119,6 +119,8 @@ interface InboxPageProps {
   outboundLink?: SettingsTarget;
   // noReplies: the conversation's channel was removed, so the composer sends notes only.
   noReplies?: boolean;
+  // replyRefusal: the trial would refuse a reply now; the notice above the box says why and Send reply is off.
+  replyRefusal?: Conversation['trial_reply_refusal'];
   // deliveryNotice explains a refused retry of a failed delivery.
   deliveryNotice?: string;
   filtered?: boolean;
@@ -197,7 +199,7 @@ function bulkSaid(count: number, changes: BulkConversationChanges, rows: Convers
   return told === undefined ? `${messages.bulkUpdated(count)}.${messages.bulkMayHaveTold}` : messages.customersTold(count, changes.status, told, ratings);
 }
 
-export function InboxPage({ hosted = false, workspaceId, conversations = [], selected, threadOpen = false, onBack, timeline = [], timelineRules, agents = [], tags = [], timezone = 'UTC', attachmentLimits, savedReplies, customerName, agentName, onManageSavedReplies, savedRepliesState, onSelect, query = {}, onQuery, viewsMenu, channels, savedViews, onMessage, onUpdate, onSetStatus, onSpam, noticesFailed = false, onAddTag, onRemoveTag, onCreateTag, statusCounts, dueSort, page = 1, hasNextPage = false, pageSize = 50, onPage, onRetryDelivery, outboundNotice, sendsFrom, channelLabel, rowChannelLabel = channelLabel, helpCenterLabel, outboundLink = '/settings/channels/type/email?tab=replies', noReplies, deliveryNotice, filtered, nothingOpen, loading, refreshing, timelineLoading, conversationFailed, onRetryConversation, onRetryTimeline, failed, onRetry, canManage, canManageChannels = false, outboundManage = canManageChannels, currentAgentId, onBulkUpdate, replyDrafts = [], earlierDrafts = [], shadowDrafts, earlierDraftsNext, onLoadOlderDrafts, draftConversationIds, viewers, openViewers, onReplyDraft, onReplyEdited, onSendDraft, onDiscardDraft, onRestoreDraft, contactMatches, searchSignal = 0, onTestMessage, start, defaultMailbox, onAdvance, rowsNow, onPrefetch, replyMailbox, aiDrafts, aiTriage = false, onTriageApplied, onFindSent, autofix = false, otherList, ratings = false }: InboxPageProps) {
+export function InboxPage({ hosted = false, workspaceId, conversations = [], selected, threadOpen = false, onBack, timeline = [], timelineRules, agents = [], tags = [], timezone = 'UTC', attachmentLimits, savedReplies, customerName, agentName, onManageSavedReplies, savedRepliesState, onSelect, query = {}, onQuery, viewsMenu, channels, savedViews, onMessage, onUpdate, onSetStatus, onSpam, noticesFailed = false, onAddTag, onRemoveTag, onCreateTag, statusCounts, dueSort, page = 1, hasNextPage = false, pageSize = 50, onPage, onRetryDelivery, outboundNotice, sendsFrom, channelLabel, rowChannelLabel = channelLabel, helpCenterLabel, outboundLink = '/settings/channels/type/email?tab=replies', noReplies, replyRefusal, deliveryNotice, filtered, nothingOpen, loading, refreshing, timelineLoading, conversationFailed, onRetryConversation, onRetryTimeline, failed, onRetry, canManage, canManageChannels = false, outboundManage = canManageChannels, currentAgentId, onBulkUpdate, replyDrafts = [], earlierDrafts = [], shadowDrafts, earlierDraftsNext, onLoadOlderDrafts, draftConversationIds, viewers, openViewers, onReplyDraft, onReplyEdited, onSendDraft, onDiscardDraft, onRestoreDraft, contactMatches, searchSignal = 0, onTestMessage, start, defaultMailbox, onAdvance, rowsNow, onPrefetch, replyMailbox, aiDrafts, aiTriage = false, onTriageApplied, onFindSent, autofix = false, otherList, ratings = false }: InboxPageProps) {
   // Below the three-pane width the details panel opens as a drawer instead of a column.
   // Where this browser keeps the unsent text: known once the workspace and agent load, which may be after
   // the conversation on a reload. The composer is remounted when it arrives, so it reads the kept draft.
@@ -456,18 +458,19 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
         {selected && <>
           {outboundNotice && <p role="status" className="composer-notice"><span className="composer-notice-text" title={outboundNotice}>{outboundNotice}</span>
             {outboundManage && <> <a className="link-action" href={outboundLink}>{messages.openSettings}</a></>}</p>}
+          {replyRefusal && <Part part={presenceViewPart} render={(view) => <view.TrialReplyNotice refusal={replyRefusal} settingsHref={outboundLink} />} />}
           {sendsFrom && <p className="composer-from">{sendsFrom}</p>}
           {/* A visitor in the live chat answers in the chat, not by email: the line waits until they leave (#124). */}
           {answerGoesToMailbox(replyMailbox) && <Part part={presenceViewPart} render={(view) => <view.UnlessInLiveChat conversationId={selected.id}><p className="composer-from">{messages.answerGoesToMailbox}</p></view.UnlessInLiveChat>} />}
           {deliveryNotice && <p role="alert" className="composer-notice" ref={deliveryRef}>{deliveryNotice}</p>}
           <Part part={replyDraftPart} failed={replyDrafts.length > 0 || earlierDrafts.length > 0 ? <PartUnavailable /> : null} render={({ ReplyDraftCard, EarlierDrafts }) => <>
-            {replyDrafts.map((draft) => <ReplyDraftCard key={draft.id} draft={draft} customer={customerName}
+            {replyDrafts.map((draft) => <ReplyDraftCard key={draft.id} draft={draft} customer={customerName} refused={Boolean(replyRefusal)}
               onSend={(edit) => onSendDraft?.(draft, edit) ?? Promise.resolve()} onDiscard={() => onDiscardDraft?.(draft) ?? Promise.resolve()} />)}
             {/* Its own key: the composer's falls back to the conversation id, and twins make React duplicate a node. */}
             <EarlierDrafts key={`earlier:${selected.id}`} drafts={earlierDrafts} timezone={timezone} onRestore={onRestoreDraft} nextBefore={earlierDraftsNext} onLoadOlder={onLoadOlderDrafts} />
           </>} />
           {/* One composer per conversation: its draft and refusal belong to the customer it was written for. */}
-          <ReplyComposer key={draftKey ?? selected.id} noReplies={noReplies} draftKey={draftKey} liveChatFor={selected.channel === 'help_chat' ? selected.id : undefined} onSubmit={onMessage} attachmentLimits={attachmentLimits} suggestedCc={copied}
+          <ReplyComposer key={draftKey ?? selected.id} noReplies={noReplies} refused={Boolean(replyRefusal)} draftKey={draftKey} liveChatFor={selected.channel === 'help_chat' ? selected.id : undefined} onSubmit={onMessage} attachmentLimits={attachmentLimits} suggestedCc={copied}
             latestReplyNumber={!timelineLoading ? latestReply : undefined} timezone={timezone}
             latestCustomerMessage={latestCustomerMessage}
             savedReplies={savedReplies} customerName={customerName} agentName={agentName} onManageSavedReplies={onManageSavedReplies} savedRepliesState={savedRepliesState}

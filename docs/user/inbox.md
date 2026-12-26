@@ -98,7 +98,7 @@ your own, not only the default one: "support@acme.com and billing@acme.com" when
   a teammate reads "An admin can move it." instead.
 - A [test message](email-channel.md#send-yourself-a-test-message), Gmail's forwarding confirmation,
   dropped mail and answers to a `reply+…@` address do not count. A mailbox leaves the
-  line once a customer's mail arrives through it; the line goes away when none is left.
+  line once a customer's mail arrives through it or its forwarding check comes back; the line goes away when none is left.
 - A channel still on its Colliedesk Cloud forwarding address (`…@<name>.colliedesk.com`) has no mailbox
   of yours to move: it is never named, also after you change the workspace address name.
 - On a server that cannot receive replies on its sending domain, the line has no "Replies you send here
@@ -435,6 +435,8 @@ the list's title names the view on screen.
 - A conversation an import keeps in sync with Freshdesk says **Synced from Freshdesk ticket #<number>: reply
   there until your team switches.** Its box opens on **Private note** and **Send reply** stays off until an
   admin selects **I have switched** ([Keep in sync until you switch](import-freshdesk.md#keep-in-sync-until-you-switch)).
+- On the hosted cloud trial, a conversation whose customer the trial may not email yet says why above the box, with
+  what you can do, and **Send reply** stays off; private notes work ([Who you can write to](billing.md#limits-during-the-trial)).
 - Messages support Markdown.
 - **An unsent reply is kept.** What you type stays in this browser for you and that conversation, so a
   reload, the browser's Back or a trip to Settings finds it in the box again. It is removed as soon as you

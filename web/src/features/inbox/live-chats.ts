@@ -96,6 +96,8 @@ export function startLiveChats(client: QueryClient, onWaiting: (chats: WaitingCh
       for (const chat of list.chats) {
         mergeLines(client, chat);
         const before = previous.get(chat.conversation_id);
+        // Whether a reply goes into the chat decides whether a trial takes it: the open conversation is read again.
+        if (!first && (before?.visitor.here !== chat.visitor.here || before.state !== chat.state)) void client.invalidateQueries({ queryKey: ['conversations', 'one', chat.conversation_id] });
         if (!before) started = true;
         // A delivery the chat showed (seen), an answer or an end changes the timeline's marks: an open one reloads.
         else if (before.visitor.seen_at !== chat.visitor.seen_at || before.state !== chat.state || before.answered_at !== chat.answered_at) {
@@ -107,6 +109,7 @@ export function startLiveChats(client: QueryClient, onWaiting: (chats: WaitingCh
         const line = chat.lines.find((item) => item.kind === 'incoming');
         waiting.push({ id: chat.conversation_id, contact: chat.contact.name, text: quote(line?.body ?? chat.subject) });
       }
+      for (const id of previous.keys()) if (!next.has(id)) void client.invalidateQueries({ queryKey: ['conversations', 'one', id] });
       previous = next;
       setLiveChats(list.chats, list.now);
       // A chat that started is a conversation the list may not hold yet.

@@ -78,7 +78,7 @@ anything written in a conversation):
 | `conversations_open` | `1` | Conversations with status `open` |
 | `conversations_created_7d` | `1` | Conversations created in the last 7 days |
 | `email_channel` | `false` | Whether the workspace has an email channel. On Colliedesk Cloud always `true`, because sign-up creates the hosted address; see `email_state` |
-| `email_state` | `waiting` | Whether email reaches the workspace, the same answer as the email step of its [setup guide](setup-guide.md): `working` (a customer message arrived on an email channel), `waiting` (an email channel works but nothing has arrived yet), `needs_attention` (its email channels are off or broken) or `none` (no email channel). Only the state: no address and no reason text |
+| `email_state` | `waiting` | Whether email reaches the workspace, the same answer as the email step of its [setup guide](setup-guide.md): `working` (customer mail arrived through the support address of an email channel), `waiting` (an email channel works but no customer mail has arrived yet; a test message does not count), `needs_attention` (its email channels are off or broken) or `none` (no email channel). Only the state: no address and no reason text |
 | `inbound_messages_7d` | `3` | Customer messages that arrived in the last 7 days, on any channel (messages imported from another helpdesk not counted). Only a count: no sender and no text |
 | `mailbox_connected` | `false` | Whether one of the workspace's email channels sends through a connected Gmail or Microsoft 365 mailbox (a connection whose grant failed does not count). Never the mailbox's address |
 | `web_form` | `true` | Whether the workspace has the web form on |

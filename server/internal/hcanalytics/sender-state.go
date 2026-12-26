@@ -83,14 +83,18 @@ func (s *Sender) Reload(ctx context.Context, workspaceID string) error {
 
 // ReloadIn reads the target of one help center ("" for the workspace's primary) again, after a team
 // changes its settings, so the change applies to the next page view. A help center whose own read
-// failed sends nothing until a later read succeeds.
+// failed sends nothing until a later read succeeds. A read that a later one overtook changes nothing:
+// it may hold the settings from before the save the later one followed.
 func (s *Sender) ReloadIn(ctx context.Context, workspaceID, helpCenterID string) error {
+	read := s.beginRead()
 	target, err := s.store.HelpCenterAnalyticsTargetIn(ctx, workspaceID, helpCenterID)
 	center := centerKey{workspaceID, helpCenterID}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.generation++
-	s.changed[center] = s.generation
+	if s.changed[center] > read {
+		return err
+	}
+	s.changed[center] = read
 	if err != nil || target == nil || !target.Enabled || target.Problem != "" {
 		s.replaceLocked(center, nil)
 		return err
@@ -99,13 +103,19 @@ func (s *Sender) ReloadIn(ctx context.Context, workspaceID, helpCenterID string)
 	return nil
 }
 
-// reloadAll swaps in every enabled target. A help center one ReloadIn changed after this read began
-// keeps what that Reload loaded, since this read may hold its older settings. A target the store
-// could not read keeps the one loaded; with none loaded, its problem becomes the last error.
-func (s *Sender) reloadAll(ctx context.Context) error {
+// beginRead numbers a read of the saved settings that is about to begin.
+func (s *Sender) beginRead() uint64 {
 	s.mu.Lock()
-	began := s.generation
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	s.reads++
+	return s.reads
+}
+
+// reloadAll swaps in every enabled target. A help center whose ReloadIn began after this read keeps what
+// that loaded, since this read may hold its older settings. A target the store could not read keeps the one
+// loaded; with none loaded, its problem becomes the last error.
+func (s *Sender) reloadAll(ctx context.Context) error {
+	read := s.beginRead()
 	targets, err := s.store.HelpCenterAnalyticsTargets(ctx)
 	if err != nil {
 		return err
@@ -115,7 +125,9 @@ func (s *Sender) reloadAll(ctx context.Context) error {
 	next := make(map[centerKey]*Target, len(targets))
 	for _, target := range targets {
 		if target.Problem == "" {
-			next[target.key()] = &target
+			if target.Enabled {
+				next[target.key()] = &target
+			}
 			continue
 		}
 		if loaded, ok := s.targets[target.key()]; ok {
@@ -125,9 +137,8 @@ func (s *Sender) reloadAll(ctx context.Context) error {
 		problem := target.Problem
 		s.recordLocked(target, func(r *Result) { r.Error, r.ErrorAt = problem, s.options.Now() })
 	}
-	for center, stamp := range s.changed {
-		if stamp <= began {
-			delete(s.changed, center)
+	for center, changed := range s.changed {
+		if changed < read {
 			continue
 		}
 		if loaded, ok := s.targets[center]; ok {

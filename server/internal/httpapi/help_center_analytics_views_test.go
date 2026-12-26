@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,11 +60,65 @@ func TestAReaderPageViewReachesGA4AndBotsHeadsPreviewsAndTheTeamSendNothing(t *t
 			t.Errorf("GA4 received the reader's %q: %+v", private, call)
 		}
 	}
-	if err := d.sender.Flush(context.Background()); err != nil {
-		t.Fatal(err)
+	// GA4 has the page view before the sender has GA4's answer, so the result may come a moment later.
+	var status map[string]any
+	waitFor(t, "the send to be recorded", func() bool {
+		if err := d.sender.Flush(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		status = d.settings(t, d.admin)
+		return status["last_sent_at"] != nil || status["last_error"] != nil
+	})
+	if status["last_sent_at"] == nil || status["last_error"] != nil {
+		t.Fatalf("status after a send = %v, want last_sent_at and no last_error", status)
 	}
-	if got := d.settings(t, d.admin); got["last_sent_at"] == nil || got["last_error"] != nil {
-		t.Fatalf("status after a send = %v, want last_sent_at and no last_error", got)
+}
+
+// slowRead is the real store whose next read of one help center's settings, once next is set, reads them
+// and then waits for release, like a read on a slow connection.
+type slowRead struct {
+	hcanalytics.Store
+	next          atomic.Bool
+	read, release chan struct{}
+}
+
+func (s *slowRead) HelpCenterAnalyticsTargetIn(ctx context.Context, workspaceID, helpCenterID string) (*hcanalytics.Target, error) {
+	target, err := s.Store.HelpCenterAnalyticsTargetIn(ctx, workspaceID, helpCenterID)
+	if s.next.CompareAndSwap(true, false) {
+		close(s.read)
+		<-s.release
+	}
+	return target, err
+}
+
+// A team saves its analytics on and, before that request ends, off: once the answer to the last save is
+// off, no reader's page view leaves the server, whichever request ends first.
+func TestNoPageViewIsSentAfterATeamTurnedAnalyticsOffWhileAnEarlierSaveIsStillEnding(t *testing.T) {
+	stub := newAnalyticsStub(t, false, nil)
+	slow := &slowRead{read: make(chan struct{}), release: make(chan struct{})}
+	d := newAnalyticsDeskReading(t, "analytics-two-saves", stub, hcanalytics.Options{Senders: 1}, func(saved hcanalytics.Store) hcanalytics.Store {
+		slow.Store = saved
+		return slow
+	})
+	slow.next.Store(true)
+	on := newRequest(t, http.MethodPut, "/api/v1/help-center/analytics", ga4Settings(true), d.admin, nil)
+	first := make(chan int, 1)
+	go func() { first <- serve(d.api, on).Code }()
+	<-slow.read
+	if got := d.save(t, ga4Settings(false), http.StatusOK); got["enabled"] != false {
+		t.Fatalf("saved = %v, want analytics off", got)
+	}
+	close(slow.release)
+	if code := <-first; code != http.StatusOK {
+		t.Fatalf("the first save status=%d", code)
+	}
+	if got := d.settings(t, d.admin); got["enabled"] != false {
+		t.Fatalf("settings = %v, want analytics off", got)
+	}
+	wantPage(t, visit(d.site, d.page, "192.0.2.70", "User-Agent", browserAgent), http.StatusOK, nil, nil)
+	time.Sleep(200 * time.Millisecond)
+	if calls := stub.received(); len(calls) != 0 {
+		t.Fatalf("GA4 received %d page views after the team turned analytics off: %+v", len(calls), calls)
 	}
 }
 

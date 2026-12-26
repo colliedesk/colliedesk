@@ -26,8 +26,10 @@ Customers leaving Freshdesk judge Colliedesk in their first hour. Tag `@onboardi
 - `golden path: a new team signs up on the cloud, imports Freshdesk in the app, reconcile OK, answers its first conversation by email` (`web/e2e/onboarding-golden-path.spec.ts`; after the baseline, the first AI backtest of #99: drafts were off at the import, so it is run from Results, then its report and one conversation side by side)
 - `link errors: expired, reused, revoked, mistyped, missing and another workspace's link explain themselves` (`web/e2e/onboarding-link-errors.spec.ts`)
 - `test message: a new cloud workspace sends itself a test message from the empty inbox, answers it on the trial, and the reply is delivered` (`web/e2e/onboarding-test-message.spec.ts`)
+- `check forwarding: the email to the support address comes back through the mailbox, and the step says that forwarding works` (`web/e2e/onboarding-test-message.spec.ts`)
 - `operator console: the installer's operator link signs in, the operator sets SMTP and sends a test, the change applies without a restart, history restores the previous version` (`web/e2e/onboarding-operator-console.spec.ts`)
 - `setup plan: sign-up answers shape the plan, import, invite, a saved reply and tags, the first answer, and the plan is complete` (`web/e2e/onboarding-setup-plan.spec.ts`)
+- `Move my data for me asks tickets, renewal and what hurts most, and the request to support carries them` (`web/e2e/onboarding-setup-plan.spec.ts`)
 
 Also: `tests/install-smoke.sh` (real `install.sh` with Docker against the image built from the
 commit; the printed link must sign in) and `tests/install-test.sh` (installer with stubbed Docker).
@@ -48,6 +50,8 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `the open conversation stays on screen with its reply box while an action moves it out of the list` (`web/e2e/open-conversation-stays.spec.ts`)
 - `send and resolve opens the next conversation in the same view; Undo, a kept draft, a full page and the last one` (`web/e2e/send-and-next.spec.ts`)
 - `on a phone, Send and resolve opens the next conversation, the toast sits above the reply box, and Back returns to the list` (`web/e2e/send-and-next.spec.ts`)
+- `trial: a reply that cannot go says why before it is written, a note goes, and the reply goes once the domain is verified` (`web/e2e/trial-reply-notice.spec.ts`)
+- `trial on a phone: the reason a reply cannot go, the box and its button share the screen, and the reply goes once the domain is verified` (`web/e2e/trial-reply-notice.spec.ts`)
 - `an unsent reply survives a reload and the browser Back, and is gone once sent` (`web/e2e/reply-draft-persists.spec.ts`)
 - `selects conversations with the keyboard and resolves them in one action` (`web/e2e/bulk-actions.spec.ts`)
 - `ticket fields: an admin adds a field needed to resolve, an agent is stopped at Resolve and at Send and resolve, fills it and resolves, and finds the conversation by its value` (`web/e2e/conversation-fields.spec.ts`)
@@ -65,6 +69,10 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `knowledge base list: tags set in the editor, a hidden column stays hidden after a reload, and a saved view opens its filters again` (`web/e2e/knowledge-base-list.spec.ts`)
 - `knowledge base Filters: a date group's title spans the menu and From and To share a row (1440 px)` (`web/e2e/knowledge-base-filters-layout.spec.ts`)
 - `knowledge base Filters: a date group's title spans the menu and From and To share a row (390 px)` (`web/e2e/knowledge-base-filters-layout.spec.ts`)
+- `knowledge base search: the icon sits inside the field on Articles, Media and the media picker (1280 px)` (`web/e2e/knowledge-base-search-icon.spec.ts`)
+- `knowledge base search: the icon sits inside the field on Articles, Media and the media picker (390 px)` (`web/e2e/knowledge-base-search-icon.spec.ts`)
+- `knowledge base search: a typed query does not make Articles or Media scroll sideways (700 px)` (`web/e2e/knowledge-base-search-icon.spec.ts`)
+- `knowledge base search: a typed query does not make Articles or Media scroll sideways (390 px)` (`web/e2e/knowledge-base-search-icon.spec.ts`)
 - `kb article list: at desktop width with 1, 4 and 8 columns, with bulk select and in a collection's order view, the head lines up with the cells, the title keeps the free width, the open button stays on its row` (`web/e2e/knowledge-base-list-grid.spec.ts`)
 - `kb article list: on a narrow window the head still lines up with the cells and the chosen columns give way in order` (`web/e2e/knowledge-base-list-grid.spec.ts`)
 - `kb article list: on a phone the status shows beside the title whichever column the person put first` (`web/e2e/knowledge-base-list-grid.spec.ts`)

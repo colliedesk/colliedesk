@@ -170,8 +170,8 @@ func importSwitchSpec() Spec {
 		Title: "I have switched from Freshdesk",
 		Description: `Use once the support email reaches Colliedesk: replies on the synced conversations are allowed at once, the sync stops, and a last full catch-up runs ` +
 			`with its reconcile report (sync.state switching, then switched with the key erased). When it finds something missing (sync.state switch_incomplete, the key kept): ` +
-			`call it again to try again, or with accept_incomplete true to end with that report. When the catch-up stopped before its reconcile (sync.state switch_paused, error_code says why): ` +
-			`fix that, then call it again. To start syncing again, import again with keep_in_sync.`,
+			`call it again to try again, or with accept_incomplete true to end with that report. When the catch-up stopped before its reconcile, or the server could not record its end (sync.state switch_paused, error_code says why): ` +
+			`fix that (end_failed needs no fix), then call it again. To start syncing again, import again with keep_in_sync.`,
 		REST: []string{"POST /api/v1/imports/{id}/switch"},
 		Input: `{"type":"object","additionalProperties":false,"required":["import_id"],"properties":{` + importIDProperty + `,` +
 			`"accept_incomplete":{"type":"boolean","default":false,"description":"Only after a switch whose report found something missing."}}}`,

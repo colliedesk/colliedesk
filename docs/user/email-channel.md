@@ -92,10 +92,25 @@ and the link is on Google's own address (`mail.google.com` or `mail-settings.goo
 send mail that claims to come from Google. Otherwise only the code shows; type it in Gmail instead. On
 your own server the sender check needs `EMAIL_TRUSTED_AUTHSERV_ID` ([configuring email](../self-host/email.md)).
 
-The step then reads **Waiting for first email**. Send a message to your support address from another
-address. When it arrives the step reads **First email received** with its time, without reloading the
-page (the inbox checks for new mail every 20 seconds). **Continue** unlocks only then. **Skip for now**
-is always there: the address stays **Waiting for first email** in the table until mail arrives. When you come
+The step then reads **Waiting for first email**. Select **Check forwarding**: Colliedesk emails your
+support address, and your mailbox forwards that email back. When it is back, usually within a minute, the
+step reads **Forwarding works** with the time, and **Continue** opens the next step. The check opens no
+conversation. If it is not back after two minutes, the step says so. Open your support mailbox and look for
+**Colliedesk forwarding check**, also in spam:
+
+- **It is there:** the mailbox receives email but does not forward it yet. Turn forwarding on with the steps
+  above and save, then select **Check again**.
+- **It is not there:** the email never reached the mailbox. Check the spelling of your support address in
+  step 1.
+
+Do not forward the check yourself: only the mailbox's own forwarding counts. A workspace can check five times
+an hour, and only a person who may change channels can.
+
+A customer's email proves the forwarding too: when one arrives the step reads **First email received** with its
+time, without reloading the page (the inbox checks for new mail every 20 seconds). On your own server without
+outgoing mail (SMTP and a sending domain) there is no **Check forwarding**: send a message to your support
+address from another address, and **Continue** unlocks when it arrives. **Skip for now**
+is there until mail arrives: the address stays **Waiting for first email** in the table until mail arrives. When you come
 back after answering a test message, this step is open again, because forwarding is what is left; if you skipped it, it stays folded. This goes for a test message sent from this setup, in this browser.
 Mail from the support address itself is never turned into a conversation, so test from a different
 address.
@@ -108,13 +123,13 @@ your old help desk: the customer's answer to a reply sent from Colliedesk still 
 and joins the conversation. Until mail has arrived through your support mailbox, a reply's `Reply-To` is
 the conversation's `reply+…@` address on the server's sending domain, not your support address. A test
 message, Gmail's forwarding confirmation, mail that is dropped and mail that arrived under an earlier
-support address do not count. Once forwarded mail arrives, new replies use your support address again, and answers to earlier replies still arrive. On your own server this needs the sending domain to
+support address do not count; a forwarding check that came back does. Once forwarded mail arrives, new replies use your support address again, and answers to earlier replies still arrive. On your own server this needs the sending domain to
 receive mail ([self-host email](../self-host/email.md)); otherwise replies always use your support
 address.
 
 Until then the inbox shows one line under its title that names this mailbox and every other one that
 does not forward yet ([Inbox overview](inbox.md)). Its action opens this step, also after a test message
-or other mail that is not customer mail marked it done; the step then says "Mail arrived, but no customer
+or other mail that is not customer mail arrived; the step then says "Mail arrived, but no customer
 mail through your mailbox yet." and changes to **First email received** by itself when customer mail
 arrives. On a server whose sending domain
 does not receive mail, the reply box of an email conversation also says that the customer's answer goes
@@ -606,6 +621,12 @@ Setup and forwarding:
 - `GET /api/v1/channels/{id}/email/forwarding-confirmation` reads Gmail's forwarding confirmation code
   and link, as the step shows them. MCP: `colliedesk_email_forwarding_confirmation_get`. It answers for
   the last 24 hours.
+- `POST /api/v1/channels/{id}/email/forwarding-check` sends a forwarding check; `forwarding_check` in the
+  channel's answer says when it was sent (`sent_at`) and when mail came through the mailbox after it (`arrived_at`: the check, or a
+  customer's email). `available` is
+  `false` when the server cannot send one or the support address has no mailbox to forward. MCP:
+  `colliedesk_email_forwarding_check_send`, then `colliedesk_email_channel_get`. Permission:
+  `channels:update`.
 - The MCP tool `colliedesk_email_test_message_send` sends a test message. The limit of five an hour is
   the same.
 

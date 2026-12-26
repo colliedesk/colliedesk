@@ -1,4 +1,4 @@
-import { QueryClientContext, skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { QueryClientContext, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { UpdateConversationRequest } from '../../../api/client';
 import { fieldsApi, fieldsKey, valuesKey } from '../../../api/conversation-fields';
@@ -6,6 +6,7 @@ import type { FieldValue, NamedField } from '../../../api/conversation-fields';
 import type { Conversation } from '../../../api/schemas';
 import { useHolds } from '../../../lib/permissions-context';
 import { XIcon } from '../../../ui/icons';
+import { useHeldConversation } from '../held-conversation';
 import { noticesOf } from '../status-tell';
 import { fieldMessages as m, dayText, numberOf } from './field-messages';
 import { editOf, flightOf, flushSaves, holdStatusForSaves, lastPress, lift, liftOthers, markSending, notePress, openDetails, raise, revealField, sendingFor, setEdit, setFlight, setSaver, stopOf, useFieldStore } from './field-store';
@@ -283,17 +284,17 @@ const originLength = 300;
 type OriginProps = { id: string; values?: { name: string; label?: string; value?: unknown }[] };
 
 export function OriginValues(props: OriginProps) {
-  return useContext(QueryClientContext) ? <Unmapped {...props} /> : <Values values={props.values ?? []} />;
+  return <Unmapped {...props} />;
 }
 
 // A row of the list comes without them: they are read from the conversation itself, which the inbox has fetched.
 function Unmapped({ id, values }: OriginProps) {
-  const detail = useQuery<Conversation>({ queryKey: ['conversations', 'one', id], queryFn: skipToken });
+  const detail = useHeldConversation(id);
   // The group it was in at the source (#442), while it is not the group it is in now.
-  const was = detail.data?.origin?.group as { id: string; name: string } | undefined;
+  const was = detail?.origin?.group as { id: string; name: string } | undefined;
   return <>
-    {was && was.name !== detail.data?.group?.name && <dl className="cf-origin"><div><dt>{m.groupInFreshdesk}</dt><dd>{was.name || was.id}</dd></div></dl>}
-    <Values values={detail.data?.origin?.custom_fields ?? values ?? []} />
+    {was && was.name !== detail?.group?.name && <dl className="cf-origin"><div><dt>{m.groupInFreshdesk}</dt><dd>{was.name || was.id}</dd></div></dl>}
+    <Values values={detail?.origin?.custom_fields ?? values ?? []} />
   </>;
 }
 

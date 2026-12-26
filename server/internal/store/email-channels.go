@@ -260,6 +260,8 @@ func SaveEmailChannel(ctx context.Context, tx pgx.Tx, workspaceID, channelID, su
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO email_channels(workspace_id,support_address,sender_name,channel_id,hosted_local) VALUES($1,$2,$3,$5,$6)
 		ON CONFLICT(channel_id) DO UPDATE SET sender_name=CASE WHEN $4 THEN EXCLUDED.sender_name ELSE email_channels.sender_name END,
+			forwarding_check_code=CASE WHEN email_channels.support_address=EXCLUDED.support_address THEN email_channels.forwarding_check_code END,
+			forwarding_check_sent_at=CASE WHEN email_channels.support_address=EXCLUDED.support_address THEN email_channels.forwarding_check_sent_at END,
 			support_address=EXCLUDED.support_address,updated_at=now()`,
 		workspaceID, supportAddress, sender, senderName != nil, channelID, local)
 	var pgErr *pgconn.PgError
