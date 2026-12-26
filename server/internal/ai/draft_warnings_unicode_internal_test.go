@@ -198,3 +198,16 @@ func TestADraftDoesNotWarnOfAKnownNumberBesideOtherFigures(t *testing.T) {
 		t.Errorf("a made-up number beside a known one: number warnings = %q, want one", got)
 	}
 }
+
+// The customer's number is known when they wrote it with its country code or its hours.
+func TestADraftKnowsANumberInsideALongerOne(t *testing.T) {
+	c := draftContext{subject: "Call me", threadText: "Customer: +44 (0)20 7946 0958, or 028 3822 9999 (8.00-17.30)."}
+	for _, reply := range []string{"We will call 020 7946 0958 – 24 hours at most.", "We will call 028 3822 9999 – 2 tries."} {
+		if got := numberWarnings(reply, c); len(got) != 0 {
+			t.Errorf("%q: number warnings = %q, want none", reply, got)
+		}
+	}
+	if got := numberWarnings("We will call 020 7946 0959 – 24 hours at most.", c); len(got) != 1 {
+		t.Errorf("a made-up number: number warnings = %q, want one", got)
+	}
+}

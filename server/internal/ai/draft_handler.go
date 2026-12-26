@@ -287,9 +287,12 @@ func numbersIn(text string) string {
 		for _, number := range numberPattern.FindAllString(line, -1) {
 			out.WriteString("|" + digits(number))
 		}
+		for _, match := range chatPhone.FindAllString(line, -1) {
+			out.WriteString("|" + strings.Join(phoneForms(match), "|"))
+		}
 		for _, number := range unicodeNumbers(line) {
 			for _, match := range chatPhone.FindAllString(number.folded, -1) {
-				out.WriteString("|" + digits(match))
+				out.WriteString("|" + strings.Join(phoneForms(match), "|"))
 			}
 		}
 	}
