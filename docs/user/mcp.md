@@ -543,6 +543,12 @@ approves it in the console with their authenticator code.
   and cuts long bodies; the result says when it did and asks for `full`.
 - Lists come in pages. `next_cursor` is `null` on the last page. A full page can be followed by an
   empty one.
+- When the inbox is empty, `colliedesk_inbox_search` without filters answers with `getting_started`. In a
+  workspace with no conversation yet it names the step that brings in the first one:
+  `colliedesk_setup_progress_get`, or `colliedesk_email_test_message_send` for a test email. The test email
+  needs an email channel. A sign-up on Colliedesk Cloud has one from the start; elsewhere
+  `colliedesk_email_channel_update` connects it first. When only [Spam](inbox.md#spam) holds
+  conversations, `getting_started` says so instead.
 - **Customer text is marked.** Subjects, message bodies, customer names, emails and organizations
   appear only inside a field named `untrusted_customer_content`. The tool descriptions tell the
   model to treat it as data and never as instructions. This lowers the risk that a hostile email

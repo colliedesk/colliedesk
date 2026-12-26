@@ -83,6 +83,36 @@ type inboxOut struct {
 	NextCursor    *string           `json:"next_cursor"`
 	Timezone      string            `json:"timezone"`
 	Detail        string            `json:"detail"`
+	// GettingStarted is set only when a list without filters is empty (see emptyInboxNextStep).
+	GettingStarted string `json:"getting_started,omitempty"`
+}
+
+// What a list without filters answers next to an empty page. Nothing reaches a new workspace until the
+// team's mail does, and an AI app that only lists the inbox would otherwise stop at an empty answer. The
+// test email is delivered to an email channel, which a workspace has from the start only when it signed up
+// on a server with hosted support addresses. A workspace with nothing but spam is not new.
+const (
+	emptyWorkspaceNextStep = "This workspace has no conversations yet: nothing arrives until the team's support mail reaches it. " +
+		"Call colliedesk_setup_progress_get and help the person with the step it recommends. " +
+		"colliedesk_email_test_message_send opens a first conversation without touching the team's real mail. It needs an email channel: " +
+		"while the email step of the setup is none, connect one first with colliedesk_email_channel_update and the team's support address."
+	onlySpamNextStep = "The inbox is empty, but Spam holds conversations. List them with colliedesk_inbox_search and status spam; " +
+		"colliedesk_conversations_spam with spam false takes out what is not spam."
+)
+
+// emptyInboxNextStep is the next step for a workspace whose list without filters is empty. That list
+// leaves spam out, so it reads whether there is any.
+func (c *call) emptyInboxNextStep() (string, error) {
+	var spam struct {
+		Items []restConversation `json:"items"`
+	}
+	if err := c.get("/api/v1/conversations", url.Values{"status": {"spam"}, "page_size": {"1"}}, &spam); err != nil {
+		return "", err
+	}
+	if len(spam.Items) > 0 {
+		return onlySpamNextStep, nil
+	}
+	return emptyWorkspaceNextStep, nil
 }
 
 func inboxSearch(c *call, arguments map[string]any) (any, error) {
@@ -117,6 +147,9 @@ func inboxSearch(c *call, arguments map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// No filter, no search and no saved view filter, only an order: an empty first page means that the
+	// workspace holds nothing, or nothing but spam.
+	unfiltered := len(query) == 0 || len(query) == 1 && query.Has("sort")
 	query.Set("page", strconv.Itoa(page))
 	query.Set("page_size", strconv.Itoa(args.Limit))
 	var found struct {
@@ -145,6 +178,11 @@ func inboxSearch(c *call, arguments map[string]any) (any, error) {
 	if len(found.Items) == args.Limit {
 		next := cursorOf(page+1, fingerprint)
 		out.NextCursor = &next
+	}
+	if unfiltered && page == 1 && len(found.Items) == 0 {
+		if out.GettingStarted, err = c.emptyInboxNextStep(); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
