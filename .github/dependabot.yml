@@ -9,6 +9,9 @@ updates:
     groups:
       go:
         patterns: ["*"]
+        # Its session behaviour changes between minor releases, so it is upgraded as its own change
+        # (docs/internals/mcp.md, "SDK dependency").
+        exclude-patterns: ["github.com/modelcontextprotocol/go-sdk"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
