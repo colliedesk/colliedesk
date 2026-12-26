@@ -34,7 +34,9 @@ model picks the right tools and finishes a task in few calls is measured by hand
   throw a good token away over a database outage (`TestMCPAnswers401ForEveryRefusedToken`,
   `TestMCPAnswers503WhileTheDatabaseIsDown`).
 - **Stateless.** `StreamableHTTPOptions{Stateless: true, JSONResponse: true}`: no `Mcp-Session-Id`,
-  no server state, `GET` and `DELETE` answer 405. One handler serves protocol `2025-11-25`
+  no server state, `GET` and `DELETE` answer 405. The one exception is `subscriptions/listen`, which the
+  SDK always answers as an event stream; it is not kept alive (`noKeepAlive`), so an idle one does not
+  hold up a graceful stop (`TestAListenStreamIsNotKeptAlive`). One handler serves protocol `2025-11-25`
   (`initialize`) and `2026-07-28` (`server/discover`); `TestToolsListIsTheCatalogInFixedOrderWithAnnotations`
   runs both. The SDK lists tools sorted by name, which is what makes the order fixed.
 - **Toolsets.** Every workspace tool is in exactly one toolset (`toolsets` in `toolsets.go`, which sets

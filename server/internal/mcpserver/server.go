@@ -115,7 +115,7 @@ func New(config Config) http.Handler {
 	// SDK's loopback Host check would refuse the public host name that a reverse proxy on the same
 	// machine forwards, and self-hosters run exactly that.
 	streamable := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
-		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true, MaxRequestBodyBytes: maxRequestBody})
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true, MaxRequestBodyBytes: maxRequestBody, StreamKeepAlive: noKeepAlive})
 	return requireBearer(config.Auth, config.Origin, requireToolsets(limitLarge(streamable, largeRequestSlots, largeRequestSlotsPerWorkspace, callTimeout, largeRequestReadTime)))
 }
 
@@ -192,6 +192,10 @@ func requireToolsets(next http.Handler) http.Handler {
 const operatorInstructions = `Colliedesk's operator tools run the whole server: its settings, operators and requests, not a workspace's inbox.
 Start with colliedesk_operator_whoami. You read freely; every change you ask for becomes an operator request that a person approves in the operator console with their authenticator code. Never ask for a secret's value and never send one: a request names the secrets it needs, and the approver types them.`
 
+// noKeepAlive leaves a subscriptions/listen stream silent, so an idle one ends at the proxy instead of holding up
+// a graceful stop. Every other answer is JSON and has no stream.
+const noKeepAlive = -1
+
 // NewOperator returns the handler of OperatorPath: the operator tools, for operator tokens only.
 func NewOperator(config Config) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "colliedesk-operator", Title: "Colliedesk operator", Version: config.Version},
@@ -202,7 +206,7 @@ func NewOperator(config Config) http.Handler {
 		register(server, spec, json.RawMessage(spec.Output), rest, analytics{})
 	}
 	streamable := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
-		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true})
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true, StreamKeepAlive: noKeepAlive})
 	return requireOperatorBearer(config.Operators, streamable)
 }
 
