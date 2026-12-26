@@ -1,7 +1,8 @@
-import { ClerkProvider, useAuth } from '@clerk/clerk-react';
+import { useAuth } from '@clerk/clerk-react';
 import { useEffect, useRef } from 'react';
 import { api } from '../../api/client';
 import type { WorkspaceChoice } from '../../api/schemas';
+import { KeyedClerkProvider } from '../auth/clerk-load-guard';
 
 // Why the list could not be read. Each is logged, so a report from the browser console says which step failed.
 export type WorkspacesFailure = 'not-loaded' | 'not-signed-in' | 'no-token' | 'request-failed' | 'chunk-failed';
@@ -26,7 +27,12 @@ export function warnWorkspacesFailed(reason: WorkspacesFailure, error?: unknown)
 // to. The proof is the identity provider's token: the workspace session's address is not proven, since an
 // admin can invite any address. It renders nothing.
 export function OtherWorkspaces({ publishableKey, onResult }: OtherWorkspacesProps) {
-  return <ClerkProvider publishableKey={publishableKey}><Load onResult={onResult} /></ClerkProvider>;
+  // A key the identity provider refuses is a failure of this list, not of the page the person works on.
+  const refused = (error: unknown) => {
+    warnWorkspacesFailed('not-loaded', error);
+    onResult({ status: 'failed', reason: 'not-loaded' });
+  };
+  return <KeyedClerkProvider publishableKey={publishableKey} onKeyRefused={refused}><Load onResult={onResult} /></KeyedClerkProvider>;
 }
 
 // Load asks once per mount (the dialog remounts it to try again): getToken and onResult are read through refs,

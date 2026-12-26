@@ -337,6 +337,8 @@ Traps:
   `.cl-socialButtonsBlockButton__google` and `.cl-formFieldInput`. If an upgrade renames them nothing is
   pressed, and after 5 seconds Clerk's form is shown: check them with real Clerk on an upgrade
   (`e2e/support/fake-clerk.ts` only copies them).
+- **`ClerkProvider` throws on a key it refuses**, which would replace the whole page. Every use goes through
+  `KeyedClerkProvider` (`clerk-load-guard.tsx`), which catches only that error (#602).
 - **Trying again** takes `ClerkProvider` off the page for one render first: its library keeps one instance per
   page, which a remount in the same render would get back, failed. A chunk that fails twice reloads the page.
 - The email is not stored and not put in the address.
