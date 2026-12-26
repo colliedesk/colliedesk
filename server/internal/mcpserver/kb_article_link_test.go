@@ -2,6 +2,7 @@ package mcpserver_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -38,5 +39,37 @@ func TestAnAgentLinksAnArticleOnTheConversationsHelpCenter(t *testing.T) {
 	primary := j.call("colliedesk_kb_articles_search", map[string]any{"query": "cable", "link_help_center_id": "primary"})
 	if reason := at(t, primary, "articles", 0, "link", "reason"); reason != "not_shown" {
 		t.Errorf("link.reason on the primary = %v", reason)
+	}
+}
+
+// Wherever an answer carries the article's address, its description says that this is the primary help center's and
+// how to get the one a customer can open: an agent reads the field, not only the tool.
+func TestTheArticleAddressSaysWhichHelpCenterItIsOn(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Address Desk", "admin@address-desk.example.com")
+	listed, err := e.connectTo(w.read, "?toolsets=kb").ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An article's shape is spelled out in one tool of the list and named by the others.
+	said := 0
+	for _, tool := range listed.Tools {
+		schema, err := json.Marshal(tool.OutputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(schema)
+		if strings.Contains(text, "address of the article on the help center") {
+			t.Errorf("%s: url does not say which help center it is on", tool.Name)
+		}
+		if at := strings.Index(text, "address of the article on the primary help center"); at >= 0 && strings.Contains(text[at:], "link_help_center_id") {
+			said++
+		}
+		if tool.Name == "colliedesk_kb_articles_search" && !strings.Contains(tool.Description, "link_help_center_id") {
+			t.Errorf("%s does not say how to get the address for a reply", tool.Name)
+		}
+	}
+	if said == 0 {
+		t.Fatal("no tool says that url is the primary help center's address and how to get the customer's")
 	}
 }

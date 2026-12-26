@@ -13049,7 +13049,7 @@ export interface components {
             last_change: null | components["schemas"]["KBArticleChange"];
             /**
              * Format: uri
-             * @description The public address of the article, `<help center url>/a/<number>-<slug>` (see HelpCenter.url). It is the one to put in a reply. The help center shows the article there only while the article is published and the help center is on; a new slug is a new address, and the old one still leads to the article.
+             * @description The public address of the article, `<help center url>/a/<number>-<slug>` (see HelpCenter.url), on the primary help center. A reply to a customer takes `link.url` of a list asked with `link_help_center_id` instead. The help center shows the article there only while the article is published and the help center is on; a new slug is a new address, and the old one still leads to the article.
              */
             url: string;
             /** @description Only on a list asked with link_help_center_id: how a reply points a customer of that help center to the article. */

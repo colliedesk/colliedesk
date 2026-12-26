@@ -19595,8 +19595,9 @@ components:
           type: string
           format: uri
           description: >-
-            The public address of the article, `<help center url>/a/<number>-<slug>` (see HelpCenter.url).
-            It is the one to put in a reply. The help center shows the article there only while the
+            The public address of the article, `<help center url>/a/<number>-<slug>` (see HelpCenter.url),
+            on the primary help center. A reply to a customer takes `link.url` of a list asked with
+            `link_help_center_id` instead. The help center shows the article there only while the
             article is published and the help center is on; a new slug is a new address, and the old
             one still leads to the article.
         link:

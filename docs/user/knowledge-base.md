@@ -1960,7 +1960,7 @@ it as "via Hardware"), or on your primary help center when it came in through no
 When that help center does not show the article, or is off, the list says so and choosing the article
 inserts its text. An article for **Signed-in customers** goes in as a link the customer opens after
 signing in, while that help center shows it and takes [Customer requests](help-center-requests.md);
-otherwise it goes in as its text. Conversations of a help center deleted since link on the primary.
+otherwise it goes in as its text. If that help center was deleted, the link uses the primary.
 
 The list shows only published articles. For a conversation of your primary help center it does so only
 while that help center is on: while it is off none of its articles has a public page, so the list says so instead. An admin gets **Open help center
@@ -2091,9 +2091,11 @@ or null). `visibility=` on `colliedesk_kb_articles_search` and
   that used the article, with their conversation's number and subject. Without `from` and `to` it is the
   last 30 days; with them, the days from `from` up to (not including) `to`, at most 366.
   `colliedesk_kb_article_get` carries `views_30d` and `uses_30d`.
-- Link an article in a reply: every article an agent reads or finds carries its public address in `url`
-  (also in the API). An agent links an article the same way a person does: the title and the address on
-  two lines, from a search with `status` published while the help center is on.
+- Link an article in a reply: an agent links an article the same way a person does, the title and the
+  address on two lines. The address is `link.url` of a search with `status` published and
+  `link_help_center_id`, the help center of the conversation (`primary` when it has none); also in the API.
+  When it is empty, `link.reason` says why, and the reply takes the article's text. `url`, on every
+  article an agent reads or finds, is the address on the primary help center.
 
 [Review before publishing](#review-before-publishing):
 

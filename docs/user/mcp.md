@@ -238,7 +238,7 @@ which toolset a task needs.
 | `colliedesk_kb_template_trash` | kb | Moves a template to the trash and sets the collections that started from it back to blank, or takes it back out. Restorable for 30 days, so not marked destructive | `kb_articles:update` |
 | `colliedesk_kb_template_history` | kb | Lists the versions of a template a page at a time: who, through which token, and the text | `kb_articles:read` |
 | `colliedesk_kb_template_version_restore` | kb | Makes an earlier version of a template current again, as a new version | `kb_articles:update` |
-| `colliedesk_kb_articles_search` | inbox | Lists or searches the articles, without their text, a page at a time, each with its public address (`url`) to link in a reply, or lists those in the trash | `kb_articles:read` |
+| `colliedesk_kb_articles_search` | inbox | Lists or searches the articles, without their text, a page at a time, each with its public address on the primary help center (`url`) and, with `link_help_center_id`, the address to put in a reply (`link`), or lists those in the trash | `kb_articles:read` |
 | `colliedesk_kb_articles_export` | kb | Gives the article list, with the same filters, as the CSV the list page downloads, and the link to the whole file | `kb_articles:read` |
 | `colliedesk_kb_tags_list` | kb | Lists the tags of the articles, by name, with how many articles have each | `kb_articles:read` |
 | `colliedesk_kb_article_get` | inbox | Reads one article with its whole Markdown text and its public address (`url`), also from the trash, and for a draft from a gap the conversations it was written from | `kb_articles:read` |

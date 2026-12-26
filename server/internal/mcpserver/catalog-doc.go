@@ -122,7 +122,7 @@ var toolDocs = map[string]string{
 	"colliedesk_kb_collection_update":                "Renames, reorders or moves a collection",
 	"colliedesk_kb_collection_delete":                "Moves an empty collection to the trash for 30 days",
 	"colliedesk_kb_collection_undelete":              "Takes a collection out of the trash",
-	"colliedesk_kb_articles_search":                  "Lists or searches the articles, without their text, a page at a time, each with its public address (`url`) to link in a reply, or lists those in the trash",
+	"colliedesk_kb_articles_search":                  "Lists or searches the articles, without their text, a page at a time, each with its public address on the primary help center (`url`) and, with `link_help_center_id`, the address to put in a reply (`link`), or lists those in the trash",
 	"colliedesk_kb_articles_export":                  "Gives the article list, with the same filters, as the CSV the list page downloads, and the link to the whole file",
 	"colliedesk_kb_tags_list":                        "Lists the tags of the articles, by name, with how many articles have each",
 	"colliedesk_kb_article_get":                      "Reads one article with its whole Markdown text and its public address (`url`), also from the trash, and for a draft from a gap the conversations it was written from",
