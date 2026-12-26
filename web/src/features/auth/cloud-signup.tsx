@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { SignupError } from '../../api/cloud-signup';
 import type { SignupAnswers } from '../../api/cloud-signup';
 import { messages } from '../../messages';
+import { signInMessages } from './sign-in-messages';
 import { signupMessages } from './signup-messages';
 
 interface CloudSignupProps {
@@ -11,6 +12,8 @@ interface CloudSignupProps {
   // onSignIn leaves sign-up for the sign-in of an existing workspace.
   onSignIn: () => void;
   onUseAnotherAccount: () => void;
+  // onBackToWorkspaces is given when the email already has workspaces: the way out is then their list.
+  onBackToWorkspaces?: () => void;
   // buying is true when the visitor came to buy a plan: payment follows, not a free trial.
   buying?: boolean;
   // optionalQuestions is true for a visitor who came with a plan in mind (to buy it, or to try it): the three
@@ -27,8 +30,9 @@ const answerLabels: { [Q in Question]: Record<SignupAnswers[Q], string> } = {
   goal: signupMessages.signupQuestions.goal.options, role: signupMessages.signupQuestions.role.options, source: signupMessages.signupQuestions.source.options,
 };
 
-// CloudSignup is shown when the identity provider vouched for an email that has no workspace yet.
-export function CloudSignup({ onCreate, onSignIn, onUseAnotherAccount, buying = false, optionalQuestions = false }: CloudSignupProps) {
+// CloudSignup is shown when the identity provider vouched for an email that has no workspace yet, or whose person
+// chose to create one beside those it has.
+export function CloudSignup({ onCreate, onSignIn, onUseAnotherAccount, onBackToWorkspaces, buying = false, optionalQuestions = false }: CloudSignupProps) {
   const [name, setName] = useState('');
   const [answers, setAnswers] = useState<Partial<SignupAnswers>>({});
   const [pending, setPending] = useState(false);
@@ -70,15 +74,15 @@ export function CloudSignup({ onCreate, onSignIn, onUseAnotherAccount, buying = 
       {/* The page around the form carries its title (RedeemPage, signingUp). After a used trial nothing here can be
           answered any more: the form keeps only the refusal and the ways on. */}
       {!usedTrial && <>
-        <p className="muted-copy">{buying ? signupMessages.signupBuyingExplanation : signupMessages.signupExplanation}</p>
+        <p className="muted-copy">{!onBackToWorkspaces && `${signupMessages.noWorkspaceYet} `}{buying ? signupMessages.signupBuyingExplanation : signupMessages.signupExplanation}</p>
         <label className="field"><span>{messages.workspaceName}</span>
           <input value={name} autoComplete="organization" maxLength={nameLength.max * 2} onChange={(event) => setName(event.target.value)} /></label>
         {optionalQuestions ? <details className="signup-optional"><summary>{signupMessages.signupOptional}</summary>{questionFields}</details> : questionFields}
       </>}
       {message && <p ref={alert} id={alertID} role="alert" tabIndex={-1} className="error-copy">{message}</p>}
-      {usedTrial ? <button type="button" className="primary-action" onClick={onSignIn}>{signupMessages.signInToWorkspace}</button>
+      {usedTrial ? <button type="button" className="primary-action" onClick={onBackToWorkspaces ?? onSignIn}>{signupMessages.signInToWorkspace}</button>
         : <button type="submit" className="primary-action" disabled={pending}>{pending ? signupMessages.creatingWorkspace : buying ? signupMessages.createWorkspaceAndPay : signupMessages.startTrial}</button>}
-      <button type="button" className="link-button" onClick={onUseAnotherAccount}>{signupMessages.useAnotherAccount}</button>
+      <button type="button" className="link-button" onClick={onBackToWorkspaces ?? onUseAnotherAccount}>{onBackToWorkspaces ? signInMessages.chooseWorkspace : signupMessages.useAnotherAccount}</button>
     </form>
   );
 }

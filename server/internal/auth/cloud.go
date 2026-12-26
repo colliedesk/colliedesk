@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/colliedesk/colliedesk/server/internal/database"
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -86,6 +87,23 @@ func (s *Service) CloudWorkspaces(ctx context.Context, email string) ([]Workspac
 		return nil, err
 	}
 	return workspaceChoices(agents), nil
+}
+
+// TrialUsed says whether the mailbox of the verified cloud email already had its one trial: the lookup sign-up
+// refuses a second one with. An address sign-up cannot use counts as used, since it would be refused too.
+func (s *Service) TrialUsed(ctx context.Context, email string) (bool, error) {
+	key, err := domain.TrialEmailKey(email)
+	if err != nil {
+		return true, nil
+	}
+	var used bool
+	err = s.db.Privileged(ctx, database.PrivilegeCloudIdentity, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cloud_signups WHERE email_hash=$1)`, s.keyedHash(key)).Scan(&used)
+	})
+	if err != nil {
+		return false, fmt.Errorf("check a used trial: %w", err)
+	}
+	return used, nil
 }
 
 func workspaceChoices(agents []cloudAgent) []WorkspaceChoice {

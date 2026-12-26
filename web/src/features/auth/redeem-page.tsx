@@ -24,6 +24,10 @@ interface RedeemPageProps {
   cloudSignIn?: ReactNode;
   workspaces?: WorkspaceChoice[];
   onSelectWorkspace?: (slug: string) => void;
+  // onCreateWorkspace names a new workspace instead of opening one; given only when the email can start a trial.
+  onCreateWorkspace?: () => void;
+  // creating is true once the person chose that: the page is then on the naming step, not on the list.
+  creating?: boolean;
   // signedInEmail is the verified email the workspaces were found for; onUseAnotherEmail ends that sign-in and
   // returns to the email step. openingWorkspace is the slug whose sign-in is on its way.
   signedInEmail?: string;
@@ -45,16 +49,20 @@ interface RedeemPageProps {
 export function RedeemPage({
   token, pending, failed, planLimited = false, onRedeem, cloudEnabled = false, signupEnabled = false, cloudSignIn, workspaces = [], onSelectWorkspace,
   signedInEmail, onUseAnotherEmail, openingWorkspace, buying, signedOut = false, trial = false, hostedCloud = false, signingUp = false,
+  onCreateWorkspace, creating = false,
 }: RedeemPageProps) {
-  const choosing = !token && cloudEnabled && workspaces.length > 0;
+  const choosing = !token && cloudEnabled && workspaces.length > 0 && !creating;
   const buyer = !token && cloudEnabled && buying !== undefined;
   // A new team can only start a trial where sign-up is on; a buy link wins, since the buyer pays at once.
   const newTeam = !token && cloudEnabled && signupEnabled && trial && !buyer;
-  const naming = !token && cloudEnabled && signingUp && !choosing;
+  const naming = !token && cloudEnabled && (signingUp || creating) && !choosing;
   // The step changes under the person once the code is entered: the focus goes to its title, so a screen reader
   // says where they are instead of nothing (it would otherwise fall to the page's body).
   const namingTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (naming) namingTitle.current?.focus(); }, [naming]);
+  // Back on the list from the naming step, the focus goes to the list's title for the same reason.
+  const listTitle = useRef<HTMLHeadingElement>(null);
+  useEffect(() => (creating ? () => listTitle.current?.focus() : undefined), [creating]);
   return (
     <main className="redeem-page signin-split">
       <div className="signin-brand">
@@ -72,7 +80,7 @@ export function RedeemPage({
         {signedOut && <p role="alert" className="muted-copy">{signInMessages.signedOutCloud}</p>}
         {choosing ? <>
           {/* The person is already identified: the page names the email and offers another, and asks for nothing. */}
-          <h1>{signInMessages.chooseWorkspace}</h1>
+          <h1 ref={listTitle} tabIndex={-1}>{signInMessages.chooseWorkspace}</h1>
           {signedInEmail && <p>{`${messages.signedInWith(signedInEmail)}. `}
             <button type="button" className="link-action" onClick={onUseAnotherEmail} disabled={pending}>{signInMessages.useAnotherEmail}</button></p>}
         </> : naming ? <>
@@ -91,7 +99,7 @@ export function RedeemPage({
         {!token && cloudEnabled && <div className="cloud-sign-in">
           {choosing ? <>
             <Part part={chooserPart} failed={<PartUnavailable />} render={({ WorkspaceChooser }) =>
-              <WorkspaceChooser workspaces={workspaces} opening={openingWorkspace} pending={pending} onSelect={onSelectWorkspace} />} />
+              <WorkspaceChooser workspaces={workspaces} opening={openingWorkspace} pending={pending} onSelect={onSelectWorkspace} onCreate={onCreateWorkspace} />} />
             {/* The sign-in that opens the chosen workspace runs out of sight under the list. */}
             {openingWorkspace && <div hidden>{cloudSignIn}</div>}
           </> : cloudSignIn}

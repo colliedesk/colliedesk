@@ -44,7 +44,8 @@ const (
 	// PrivilegeLinkToken resolves the workspace of a pairing or invite link from its token hash.
 	PrivilegeLinkToken Privilege = "link-token"
 	// PrivilegeCloudIdentity lists the workspaces where a verified cloud email is an agent, with that
-	// agent's role names there; only slugs, names, ids and role names leave the transaction.
+	// agent's role names there, and says whether that email already had its trial (cloud_signups); only slugs,
+	// names, ids, role names and that yes or no leave the transaction.
 	PrivilegeCloudIdentity Privilege = "cloud-identity"
 	// PrivilegeReplyToken resolves the workspace of inbound mail from the reply token in its address.
 	PrivilegeReplyToken Privilege = "reply-token"

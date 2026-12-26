@@ -65,6 +65,9 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
   const [opening, setOpening] = useState<string | undefined>(undefined);
   const [round, setRound] = useState(0);
   const [anotherEmail, setAnotherEmail] = useState(false);
+  // Whether the chooser's email can still start a trial, and whether it is naming that new workspace now.
+  const [trialAvailable, setTrialAvailable] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [cloudPending, setCloudPending] = useState(false);
   const [cloudFailed, setCloudFailed] = useState(false);
   // True while the cloud sign-in shows the form that names a new workspace (its code is already entered).
@@ -83,14 +86,17 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
   const exchange = useCallback(async (sessionToken: string) => {
     // A token means the sign-in for another email is done: a later remount (a workspace chosen) keeps it.
     setAnotherEmail(false);
+    // The email has workspaces and the person wants a new one: the sign-in goes on to the form that names it.
+    if (creating) throw new NotAnAgentError();
     setCloudPending(true);
     setCloudFailed(false);
     try {
-      await goAfterSignIn(await api.exchangeCloudSession(sessionToken, workspaceSlug, next));
+      await goAfterSignIn(await api.exchangeCloudSession(sessionToken, workspaceSlug, next, trial || undefined));
     } catch (error) {
       if (error instanceof CloudWorkspaceChoiceError) {
-        setWorkspaces(error.workspaces);
-        setChooserEmail(error.email);
+        setWorkspaces(error.choices.workspaces);
+        setChooserEmail(error.choices.email);
+        setTrialAvailable(error.choices.trial_available);
       } else {
         // A workspace that could not be opened from the chooser leaves it for the sign-in's own failure.
         setOpening(undefined);
@@ -101,7 +107,7 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
     } finally {
       setCloudPending(false);
     }
-  }, [goAfterSignIn, next, workspaceSlug]);
+  }, [creating, goAfterSignIn, next, trial, workspaceSlug]);
   // A new team opens the setup flow, also when the sign-up continues on the workspace's own host.
   const signUp = useCallback(async (sessionToken: string, workspaceName: string, answers: Partial<SignupAnswers>) => {
     await goAfterSignIn(await api.signUpCloud(sessionToken, workspaceName, answers, signUpNext), '/setup/about/agents');
@@ -124,9 +130,9 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
   return <RedeemPage token={token} cloudEnabled={cloudEnabled} hostedCloud={hostedCloud} signupEnabled={cloudEnabled && config.data?.signup.enabled === true} workspaces={workspaces}
     buying={buying} trial={trial} signingUp={signingUp} signedOut={signedOut && cloudEnabled} pending={redeem.isPending || cloudPending} failed={redeem.isError || cloudFailed} planLimited={redeem.error instanceof PlanLimitError}
     onRedeem={() => redeem.mutate()} onSelectWorkspace={(slug) => { setOpening(slug); setWorkspaceSlug(slug); }}
-    signedInEmail={chooserEmail} openingWorkspace={opening}
+    signedInEmail={chooserEmail} openingWorkspace={opening} creating={creating} onCreateWorkspace={trialAvailable ? () => setCreating(true) : undefined}
     onUseAnotherEmail={() => { setWorkspaces([]); setChooserEmail(undefined); setWorkspaceSlug(undefined); setAnotherEmail(true); setRound((count) => count + 1); }}
-    cloudSignIn={cloudEnabled && <CloudSignInStart key={`${workspaceSlug ?? 'default'}-${round}`} quick={hostedCloud} workspace={workspaceSlug} anotherEmail={anotherEmail}
+    cloudSignIn={cloudEnabled && <CloudSignInStart key={`${workspaceSlug ?? 'default'}-${round}-${creating}`} quick={hostedCloud && !creating} workspace={workspaceSlug} anotherEmail={anotherEmail}
       publishableKey={cloudConfig.publishable_key ?? ''} onSessionToken={exchange}
-      onSignUp={config.data?.signup.enabled && !findWorkspaceAt ? signUp : undefined} findWorkspaceAt={findWorkspaceAt} buying={buying !== undefined} optionalQuestions={buying !== undefined || planIntent !== undefined} endSession={signedOut || anotherEmail} onSignupShown={setSigningUp} />} />;
+      onSignUp={config.data?.signup.enabled && !findWorkspaceAt ? signUp : undefined} findWorkspaceAt={findWorkspaceAt} buying={buying !== undefined} optionalQuestions={buying !== undefined || planIntent !== undefined} endSession={(signedOut || anotherEmail) && !creating} onBackToWorkspaces={creating ? () => setCreating(false) : undefined} onSignupShown={setSigningUp} />} />;
 }

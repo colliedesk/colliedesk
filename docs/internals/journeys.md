@@ -23,6 +23,8 @@ Customers leaving Freshdesk judge Colliedesk in their first hour. Tag `@onboardi
 - `in-app freshdesk sync: changes made in Freshdesk come over, replies wait for I have switched, then the switch ends with reconcile OK` (`web/e2e/onboarding-in-app-import.spec.ts`)
 - `cloud sign-in: a verified identity of an existing agent gets a Colliedesk session; every other token is refused` (`web/e2e/onboarding-cloud-sign-in.spec.ts`)
 - `cloud signup: a verified identity starts a trial, the same email cannot start a second one, the expired trial is locked and still exports` (`web/e2e/onboarding-cloud-signup.spec.ts`)
+- `start free trial: a person with two workspaces opens one or creates a new one, and is offered no second trial` (`web/e2e/onboarding-second-workspace.spec.ts`)
+- `start free trial: a person with one workspace opens it or creates a new one, and is offered no second trial` (`web/e2e/onboarding-second-workspace.spec.ts`)
 - `golden path: a new team signs up on the cloud, imports Freshdesk in the app, reconcile OK, answers its first conversation by email` (`web/e2e/onboarding-golden-path.spec.ts`; after the baseline, the first AI backtest of #99: drafts were off at the import, so it is run from Results, then its report and one conversation side by side)
 - `link errors: expired, reused, revoked, mistyped, missing and another workspace's link explain themselves` (`web/e2e/onboarding-link-errors.spec.ts`)
 - `test message: a new cloud workspace sends itself a test message from the empty inbox, answers it on the trial, and the reply is delivered` (`web/e2e/onboarding-test-message.spec.ts`)
