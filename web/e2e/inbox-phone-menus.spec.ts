@@ -45,33 +45,39 @@ async function expectMenuReachesItsEnd(page: Page, menu: Locator, last: Locator)
   await expect.poll(() => reachable(last), { message: 'the last choice can be reached' }).toBe(true);
 }
 
-for (const conversations of [0, 1]) {
-  test(`with ${conversations === 0 ? 'no conversations' : 'one conversation'} on a phone, every choice of Filter, Views and Status can be reached, and a view saved`, { tag: '@journey' }, async ({ page }) => {
-    await newInbox(page, conversations);
-    const header = page.getByRole('search', { name: 'Inbox' });
+async function useEveryMenu(page: Page, conversations: number): Promise<void> {
+  await newInbox(page, conversations);
+  const header = page.getByRole('search', { name: 'Inbox' });
 
-    await header.locator('summary').filter({ hasText: 'Filter' }).click();
-    const filter = header.getByRole('group', { name: 'Filter', exact: true });
-    const channel = filter.getByRole('group', { name: 'Channel', exact: true });
-    await expectMenuReachesItsEnd(page, filter, channel.getByRole('checkbox').last());
-    await channel.getByText('Imported', { exact: true }).click();
-    await expect(page).toHaveURL(/channel=imported/);
-    await page.keyboard.press('Escape');
+  await header.locator('summary').filter({ hasText: 'Filter' }).click();
+  const filter = header.getByRole('group', { name: 'Filter', exact: true });
+  const channel = filter.getByRole('group', { name: 'Channel', exact: true });
+  await expectMenuReachesItsEnd(page, filter, channel.getByRole('checkbox').last());
+  await channel.getByText('Imported', { exact: true }).click();
+  await expect(page).toHaveURL(/channel=imported/);
+  await page.keyboard.press('Escape');
 
-    await header.locator('summary').filter({ hasText: 'Views' }).click();
-    const views = header.getByRole('group', { name: 'Views' });
-    await views.getByLabel('View name').fill('Imported mail');
-    await expectMenuReachesItsEnd(page, views, views.locator('summary').filter({ hasText: 'Recently deleted' }));
-    await views.getByRole('button', { name: 'Save view' }).click();
-    await expect(views.getByRole('button', { name: 'Imported mail', exact: true })).toBeVisible();
-    await header.locator('summary').filter({ hasText: 'Views' }).click();
-    await expect(views).toBeHidden();
+  await header.locator('summary').filter({ hasText: 'Views' }).click();
+  const views = header.getByRole('group', { name: 'Views' });
+  await views.getByLabel('View name').fill('Imported mail');
+  await expectMenuReachesItsEnd(page, views, views.locator('summary').filter({ hasText: 'Recently deleted' }));
+  await views.getByRole('button', { name: 'Save view' }).click();
+  await expect(views.getByRole('button', { name: 'Imported mail', exact: true })).toBeVisible();
+  await header.locator('summary').filter({ hasText: 'Views' }).click();
+  await expect(views).toBeHidden();
 
-    await header.getByRole('button', { name: /^Status: / }).click();
-    const status = page.locator('.status-menu');
-    await expectMenuReachesItsEnd(page, status, status.getByRole('menuitemradio').last());
+  await header.getByRole('button', { name: /^Status: / }).click();
+  const status = page.locator('.status-menu');
+  await expectMenuReachesItsEnd(page, status, status.getByRole('menuitemradio').last());
 
-    // The menus reach past the list, never past the screen's side.
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  });
+  // The menus reach past the list, never past the screen's side.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 }
+
+test('with no conversations on a phone, every choice of Filter, Views and Status can be reached, and a view saved', { tag: '@journey' }, async ({ page }) => {
+  await useEveryMenu(page, 0);
+});
+
+test('with one conversation on a phone, every choice of Filter, Views and Status can be reached, and a view saved', { tag: '@journey' }, async ({ page }) => {
+  await useEveryMenu(page, 1);
+});
