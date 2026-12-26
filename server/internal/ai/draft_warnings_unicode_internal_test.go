@@ -59,7 +59,7 @@ func TestADraftWarnsOfAMadeUpNumberInUnicodeForms(t *testing.T) {
 // A made-up hotline in brackets is listed like one without them.
 func TestADraftWarnsOfAMadeUpHotlineInBrackets(t *testing.T) {
 	c := draftContext{subject: "Refund", threadText: "Customer: where is my refund?"}
-	for _, reply := range []string{"Call (1900-2000) for a refund.", "Call (1900\u20112000) for a refund."} {
+	for _, reply := range []string{"Call (1900-2000) for a refund.", "Call (0987)\u00a0654\u00a0321 for a refund."} {
 		if got := numberWarnings(reply, c); len(got) != 1 {
 			t.Errorf("%q: number warnings = %q, want one", reply, got)
 		}
@@ -132,8 +132,8 @@ func TestADraftDoesNotWarnOfANumberAProcedureOrALookupHoldsInAnotherForm(t *test
 			t.Errorf("%q: number warnings = %q, want none", reply, got)
 		}
 	}
-	if got := numberWarnings("Your parcel is ４４０１２２１０９９.", c); len(got) != 1 {
-		t.Errorf("a parcel no lookup answered: number warnings = %q, want one", got)
+	if got := numberWarnings("Call the refund line on ０２８ ３８２２ ９９９０.", c); len(got) != 1 {
+		t.Errorf("a line the procedure does not name: number warnings = %q, want one", got)
 	}
 }
 

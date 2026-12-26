@@ -151,8 +151,9 @@ The draft arrives as plain text with:
 3. **Looked up**: what your other systems were asked and what they answered, when
    [lookups](#look-up-customer-data-in-your-other-systems) are set up.
 4. **Check before sending**: an email address, a number of six digits or more, or another customer's
-   name that is in the draft but not in this conversation. A number counts however its digits and
-   separators are written (fullwidth or Arabic-Indic digits, no-break spaces, long dashes), and one the
+   name that is in the draft but not in this conversation. A phone number that starts
+   with 0 or + counts however its digits and separators are written (fullwidth or Arabic-Indic digits,
+   no-break spaces, long dashes), and a number the
    conversation holds in another form is not listed. A model can copy one from a past ticket or
    be told to add one by a message; read them before you send. A word in an alphabet the conversation
    does not use (a model slipping into another language) is listed too, and so is a masked detail

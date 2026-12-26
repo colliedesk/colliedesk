@@ -278,11 +278,15 @@ func digits(text string) string {
 
 func lineEnd(r rune) bool { return strings.ContainsRune("\n\r\v\f", r) }
 
-// unicodeDigits are the numbers of text that numberPattern cannot read (unicode-numbers.go), as their ASCII
-// digits, each after a "|".
-func unicodeDigits(text string) string {
+// numbersIn are the numbers text gives, one by one, as their ASCII digits, however they are written
+// (unicode-numbers.go), each after a "|". Each line is read on its own: amounts a customer lists one per line do
+// not make up a number.
+func numbersIn(text string) string {
 	var out strings.Builder
 	for _, line := range strings.FieldsFunc(text, lineEnd) {
+		for _, number := range numberPattern.FindAllString(line, -1) {
+			out.WriteString("|" + digits(number))
+		}
 		for _, number := range unicodeNumbers(line) {
 			for _, match := range chatPhone.FindAllString(number.folded, -1) {
 				out.WriteString("|" + digits(match))
@@ -292,38 +296,22 @@ func unicodeDigits(text string) string {
 	return out.String()
 }
 
-// unknownNumbers are the numbers of six digits or more in reply whose digits known does not hold, as reply
-// writes them: those in ASCII, and those written with other digits or separators.
+// unknownNumbers are the numbers in reply whose digits known does not hold, as reply writes them: those of six
+// digits or more in ASCII, and phone numbers written with other digits or separators.
 func unknownNumbers(reply, known string) []string {
 	var found []string
-	unknown := func(number string) bool {
-		d := digits(number)
-		return len(d) >= 6 && !strings.Contains(known, d)
-	}
-	// A match may hold brackets: "0987 (654) 321" is one number, "0912 345 678 (9" a number and its hours. So
-	// the whole is judged only when no part of it is long enough to be a number.
-	unknownPart := func(match string) bool {
-		whole := true
-		for _, part := range strings.FieldsFunc(match, func(r rune) bool { return r == '(' || r == ')' }) {
-			if len(digits(part)) >= 6 {
-				if unknown(part) {
-					return true
-				}
-				whole = false
-			}
-		}
-		return whole && unknown(match)
-	}
+	each := strings.Split(known, "|")
 	for _, line := range strings.FieldsFunc(reply, lineEnd) {
-		for _, number := range unicodeNumbers(line) {
-			if slices.ContainsFunc(chatPhone.FindAllString(number.folded, -1), unknownPart) {
-				found = append(found, number.written)
+		for _, phone := range unicodePhones(line) {
+			if !knownPhone(phone.folded, each) {
+				found = append(found, phone.written)
 			}
 		}
 	}
 	for _, number := range numberPattern.FindAllString(reply, -1) {
 		number = strings.TrimSpace(number)
-		if unknown(number) && !slices.ContainsFunc(found, func(whole string) bool { return strings.Contains(whole, number) }) {
+		if d := digits(number); len(d) >= 6 && !strings.Contains(known, d) &&
+			!slices.ContainsFunc(found, func(whole string) bool { return strings.Contains(whole, number) }) {
 			found = append(found, number)
 		}
 	}
@@ -402,14 +390,14 @@ func draftWarnings(reply string, c draftContext) []DraftWarning {
 		known += "\n" + strings.ToLower(c.procedure.steps+"\n"+c.procedure.handOffWhen)
 	}
 	// Each line is read on its own: amounts a customer lists one per line do not make up a number.
-	knownDigits := digits(known) + unicodeDigits(known)
+	knownDigits := digits(known) + numbersIn(known)
 	// A number a lookup answered has a source. An address or a link from there still has none: the
 	// other system's text does not vouch for where a customer should write or click.
 	for _, answer := range c.looked {
 		for _, number := range numberPattern.FindAllString(answer, -1) {
 			knownDigits += "|" + digits(number)
 		}
-		knownDigits += unicodeDigits(answer)
+		knownDigits += numbersIn(answer)
 	}
 	// The contact's own address goes out whole first: emailPattern cuts "o'jane@…" down to "jane@…".
 	for _, email := range emailPattern.FindAllString(withoutAddress(reply, c.provenEmail), -1) {
