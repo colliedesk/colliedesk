@@ -2,6 +2,8 @@
 export const signupMessages = {
   cloudSigningIn: 'Signing in…',
   retryCloudSignIn: 'Try cloud sign-in again',
+  // Clerk refused the server's publishable key (missing or malformed): the visitor cannot fix it.
+  cloudSignInNotSetUp: 'Sign-in is not set up correctly on this server. Ask the person who runs it.',
   signingOut: 'Signing out…',
   // The page's one title once the code is entered and the email has no workspace yet (RedeemPage).
   signupHeading: 'Create your workspace',

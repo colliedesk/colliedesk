@@ -55,6 +55,41 @@ test('after a Founding link, "Log in" in the same tab opens a sign-in, not Join 
   expect(await page.evaluate(() => window.sessionStorage.getItem('colliedesk.checkout-intent'))).toBeNull();
 });
 
+// #602: a live Clerk session (or a return from Google) loads Clerk with the page. An ad blocker or a network that
+// cannot reach Clerk then left the loading shape there for good.
+test('when Clerk is needed at once and cannot load, the page stays and the form says so, with a retry', async ({ page }) => {
+  // Clerk waits 15 seconds for its script before it gives up: the page's clock moves past them.
+  await page.clock.install();
+  await keyedForClerk(page);
+  await page.context().addCookies([{ name: '__client_uat', value: '1766600000', url: baseURL }]);
+  let scriptRequests = 0;
+  await page.route(`https://${clerkHost}/**`, (route) => { scriptRequests += 1; return route.abort('blockedbyclient'); });
+  await page.goto(`${baseURL}/sign-in?intent=trial`);
+
+  const notLoaded = page.getByRole('alert').filter({ hasText: 'Sign-in could not load.' });
+  await expect.poll(() => scriptRequests).toBeGreaterThan(0);
+  await expect(notLoaded).toHaveCount(0);
+  await page.clock.fastForward(16_000);
+  await expect(notLoaded).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Start your free trial' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Service status' })).toBeVisible();
+
+  const before = scriptRequests;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(() => scriptRequests).toBeGreaterThan(before);
+  await page.clock.fastForward(16_000);
+  await expect(notLoaded).toBeVisible();
+});
+
+// The e2e server's key names no Clerk host, so Clerk's library throws as soon as the form is touched (#602).
+test('a key Clerk refuses says sign-in is not set up in the form\'s place, and the page around it stays', async ({ page }) => {
+  await page.goto(`${baseURL}/sign-in?intent=trial`);
+  await page.getByRole('textbox', { name: 'Email address' }).focus();
+  await expect(page.getByRole('alert')).toHaveText('Sign-in is not set up correctly on this server. Ask the person who runs it.');
+  await expect(page.getByRole('heading', { level: 1, name: 'Start your free trial' })).toBeVisible();
+  await expect(page.getByText('Something went wrong')).toHaveCount(0);
+});
+
 // On a touch screen, a tablet too, every link beside the form is a 44px target, the one-word ones (Pricing, Terms)
 // included, and the lines they sit in keep their height and their words.
 for (const viewport of [{ width: 1024, height: 768 }, { width: 768, height: 1024 }, { width: 390, height: 844 }]) {

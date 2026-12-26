@@ -1,14 +1,15 @@
-import { ClerkProvider } from '@clerk/clerk-react';
 import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { NotAnAgentError } from '../../api/cloud-signup';
 import type { SignupAnswers } from '../../api/cloud-signup';
 import { messages } from '../../messages';
 import { signupMessages } from './signup-messages';
+import { ClerkLoadGuard } from './clerk-load-guard';
 import { ClerkSession } from './clerk-session';
 import type { ClerkSessionProps, RefusedIdentity } from './clerk-session';
 import { CloudSignup } from './cloud-signup';
 import { SignInLoading } from './sign-in-loading';
+import { signInMessages } from './sign-in-messages';
 
 export interface CloudSignInProps extends Pick<ClerkSessionProps, 'start' | 'onReady' | 'onReveal' | 'onFailed'> {
   publishableKey: string;
@@ -45,6 +46,8 @@ const copy = {
   signingIn: signupMessages.cloudSigningIn, retry: signupMessages.retryCloudSignIn,
 };
 
+const loadCopy = { notLoaded: signInMessages.signInNotLoaded, notSetUp: signupMessages.cloudSignInNotSetUp, retry: messages.tryAgain };
+
 const isNotAnAgent = (error: unknown) => error instanceof NotAnAgentError;
 
 export function CloudSignIn({ publishableKey, onSessionToken, onSignUp, buying, optionalQuestions, findWorkspaceAt, endSession, onSignupShown, start, onReady, onReveal, onFailed }: CloudSignInProps) {
@@ -64,8 +67,10 @@ export function CloudSignIn({ publishableKey, onSessionToken, onSignUp, buying, 
       {signOutFailed && <p role="alert" className="error-copy">{messages.signOutFailed}</p>}
     </div>;
   };
-  return <ClerkProvider publishableKey={publishableKey}>
+  // The page's own form (it passes onFailed) says itself that Clerk could not load, and keeps the typed email. A key
+  // Clerk refuses is said in its place at once: nothing that form offers can work.
+  return <ClerkLoadGuard publishableKey={publishableKey} copy={loadCopy} saysNotLoaded={!onFailed} onKeyRefused={() => onReveal?.(false)}>
     <ClerkSession copy={copy} onSessionToken={onSessionToken} isRefused={isNotAnAgent} refused={noWorkspace} endSession={endSession} placeholder={<SignInLoading />}
       start={start} onReady={onReady} onReveal={onReveal} onFailed={onFailed} />
-  </ClerkProvider>;
+  </ClerkLoadGuard>;
 }

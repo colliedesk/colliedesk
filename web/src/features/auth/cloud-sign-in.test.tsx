@@ -5,16 +5,29 @@ import { clerkAppearance, clerkFrontendHost, narrowViewport } from './clerk-appe
 import { CloudSignIn } from './cloud-sign-in';
 import { answerSignupQuestions } from './test-signup-answers';
 
-const clerk = vi.hoisted(() => ({ getToken: vi.fn(), signOut: vi.fn(), signedIn: true, loaded: true, signInProps: vi.fn() }));
+const clerk = vi.hoisted(() => ({ getToken: vi.fn(), signOut: vi.fn(), signedIn: true, loaded: true, signInProps: vi.fn(), status: 'ready' }));
 
 vi.mock('@clerk/clerk-react', () => ({
   ClerkProvider: ({ children }: { children: React.ReactNode }) => children,
   SignIn: (props: Record<string, unknown>) => { clerk.signInProps(props); return <div>Clerk widget</div>; },
   useAuth: () => ({ getToken: clerk.getToken, isLoaded: clerk.loaded, isSignedIn: clerk.signedIn }),
-  useClerk: () => ({ signOut: clerk.signOut }),
+  useClerk: () => ({ signOut: clerk.signOut, status: clerk.status }),
 }));
 
-beforeEach(() => { vi.clearAllMocks(); clerk.signedIn = true; clerk.loaded = true; });
+beforeEach(() => { vi.clearAllMocks(); clerk.signedIn = true; clerk.loaded = true; clerk.status = 'ready'; });
+
+test('Clerk that failed to start says sign-in could not load, and Try again shows the form once Clerk loads', async () => {
+  Object.assign(clerk, { signedIn: false, loaded: false, status: 'error' });
+  render(<CloudSignIn publishableKey="pk_test_example" onSessionToken={vi.fn()} />);
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in could not load. Check your connection or ad blocker, then try again.');
+  expect(screen.queryByText('Clerk widget')).not.toBeInTheDocument();
+
+  Object.assign(clerk, { loaded: true, status: 'ready' });
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('Clerk widget')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
 
 test('offers a retry when Clerk cannot provide a session token', async () => {
   clerk.getToken.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce('session-token');

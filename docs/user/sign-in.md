@@ -32,7 +32,13 @@ in at once, also on a phone. After **Continue** you see Clerk's page for the cod
 goes to Google. If Clerk asks for anything else, such as a check that you are a person, it shows in the
 same place. If the sign-in service cannot be loaded, the page says so: check your connection or ad blocker,
 then select **Try again** (or **Try Google again**). Your email stays in the field. While your Clerk
-session in this browser is still valid, the page signs you in by itself, without a new code.
+session in this browser is still valid, the page signs you in by itself, without a new code. If the
+service cannot be loaded for that, or on a server that shows Clerk's own form, the page says so in the
+same way after about 15 seconds, with **Try again**.
+
+If the page says **Sign-in is not set up correctly on this server**, the server's sign-in key
+(`CLERK_PUBLISHABLE_KEY`) is not a valid one. Trying again does not help: tell the person who runs the
+server. A pairing or invite link still signs you in.
 
 Signing in does not by itself add you to a workspace. Your verified primary email must belong to an
 agent in at least one workspace. If it belongs to several workspaces, choose the workspace after
