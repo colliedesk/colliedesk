@@ -74,7 +74,8 @@ Decisions and traps only. Code: `server/internal/email` (parse, compose, SMTP, c
   outside the hosted domain, which is mail to a platform reply address. A channel without a journal
   counts a customer message from before it. The channel's shown state is not used: a test message
   turns it `working`. The setup plan's email step, the trial emails and the snapshot's `email_state`
-  (`store.EmailSetupState`) follow this rule too, so a tested channel without customer mail stays `waiting` there. Without `MAIL_FROM_DOMAIN` or without `MAIL_FROM_INBOUND_SECRET`
+  (`store.EmailSetupState`) follow this rule too, so a tested channel without customer
+  mail stays `waiting` there. Without `MAIL_FROM_DOMAIN` or without `MAIL_FROM_INBOUND_SECRET`
   (`Options.ReceivesPlatformReplies`) the support plus address is used, as before: nothing would
   receive the answer.
   Limits: journal entries from before `direct` existed are marked by migration

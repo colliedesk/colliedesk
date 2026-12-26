@@ -43,8 +43,8 @@ export function EmailSetup({ channel, named = false, step, canManage, timezone, 
   // A link may name the step to open (the inbox's Move your mail opens forwarding), done or not; coming back
   // from a provider's sign-in opens the replies step first.
   const linked = steps.find((item) => item === step);
-  // A test message sent before any forwarding marks step 2 done, yet no customer mail comes through the mailbox:
-  // forwarding is what is left first, unless the person skipped it.
+  // After a test message sent before any forwarding, no customer mail comes through the mailbox yet: forwarding is
+  // what is left first, unless the person skipped it.
   const customerMailMissing = data?.mail_through_mailbox === false;
   const left = customerMailMissing && conversation && !memory.skipped?.includes('forward') ? 'forward' : nextStep(states) ?? null;
   useEffect(() => {
@@ -58,7 +58,7 @@ export function EmailSetup({ channel, named = false, step, canManage, timezone, 
     remember({ skipped: [...new Set([...(memory.skipped ?? []), step])] });
     advance(step);
   };
-  // Also after a test message marked step 2 done: it updates once customer mail comes through the mailbox.
+  // Also after a test message arrived: step 2 updates once customer mail comes through the mailbox.
   useRefetchOnActivity(id ?? '', Boolean(id) && open === 'forward' && (states.forward !== 'done' || customerMailMissing));
   const refresh = () => Promise.all(['email-channel', 'channel', 'channels'].map((key) => client.invalidateQueries({ queryKey: key === 'channel' ? [key, id] : [key] })));
   const address = data?.channel?.support_address;
