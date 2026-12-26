@@ -43,7 +43,7 @@ async function startsFromTheTrialLink(browser: Browser, teams: string[]) {
   await create.click();
   await page.getByLabel('Workspace name').fill(`Second ${suffix}`);
   await page.getByRole('button', { name: 'Start free trial' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'How many people answer support?' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'About your team' })).toBeVisible();
   expect(((await (await page.request.get(`${baseURL}/api/v1/auth/me`)).json()) as { workspace: { name: string } }).workspace.name).toBe(`Second ${suffix}`);
   await page.context().close();
 
