@@ -6,6 +6,7 @@ import { selfHostGuide } from '../../lib/self-host-guide';
 import { HelpTip } from '../../ui/help-tip';
 import { aiMessages as m } from './ai-messages';
 import { InfoIcon, PlusIcon, ServerIcon } from './ai-icons';
+import { canAddProvider, NoKeysText } from './ai-no-keys';
 import { Meter } from './ai-meter';
 import { AutoMovedNotice } from './ai-feature-levels';
 import { FeatureRow } from './ai-feature-row';
@@ -24,6 +25,7 @@ export function Features(props: AIPageProps & SheetActions & { settings: AISetti
   const [asking, setAsking] = useState<AISlotName>();
   const instant = useInstantSave();
   const server = settings.server;
+  const canAdd = canAddProvider(settings);
   const nothing = !server && settings.providers.length === 0;
   const models = (slot: AISlotName) => server?.models[slot]?.[0] ?? '';
   const shown = settings.slots.filter((slot) => slot.slot !== 'intake' || props.chatChannels);
@@ -55,8 +57,8 @@ export function Features(props: AIPageProps & SheetActions & { settings: AISetti
     </div>}
     {settings.allowance && settings.allowance.used_micro_usd >= settings.allowance.limit_micro_usd && settings.slots.some((slot) => slot.source === 'server' && slot.enabled)
       && <div className="notice notice-danger" role="alert">
-        <span><strong>{m.allowanceUsedHeading(server?.label ?? '')}</strong> {m.allowanceUsedBody(formatDay(settings.allowance.resets_at, 'UTC'))}</span>
-        {isAdmin && <div className="notice-actions"><button type="button" className="primary-action" onClick={props.onOpenAdd}>{m.addProvider}</button></div>}
+        <span><strong>{m.allowanceUsedHeading(server?.label ?? '')}</strong> {m.allowanceUsedBody(formatDay(settings.allowance.resets_at, 'UTC'))} {canAdd ? m.allowanceUsedOwn : <NoKeysText />}</span>
+        {isAdmin && canAdd && <div className="notice-actions"><button type="button" className="primary-action" onClick={props.onOpenAdd}>{m.addProvider}</button></div>}
       </div>}
     {props.showConsent && server && isAdmin && <section className="panel ai-consent" aria-labelledby="ai-consent-heading">
       <div><h2 id="ai-consent-heading">{m.consentHeading(props.workspaceName)}</h2>
@@ -73,9 +75,9 @@ export function Features(props: AIPageProps & SheetActions & { settings: AISetti
       {settings.allowance && <Meter allowance={settings.allowance} />}
     </section>}
     {nothing && <div className="notice" role="status">
-      <span><strong>{m.noProviderYet}</strong> {m.noProviderBody} <HelpTip label={m.noProviderYet} text={m.noProviderWhy} /></span>
+      <span><strong>{m.noProviderYet}</strong> {settings.can_store_keys ? m.noProviderBody : <NoKeysText />} <HelpTip label={m.noProviderYet} text={m.noProviderWhy} /></span>
       <div className="notice-actions">
-        {isAdmin && <button type="button" className="primary-action ai-add-inline" onClick={props.onOpenAdd}><PlusIcon />{m.addProvider}</button>}
+        {isAdmin && canAdd && <button type="button" className={`${settings.can_store_keys ? 'primary-action ' : ''}ai-add-inline`} onClick={props.onOpenAdd}><PlusIcon />{m.addProvider}</button>}
         <a className="button" href={selfHostGuide('environment-variables.md', 'ai-provider')} target="_blank" rel="noopener noreferrer">{m.setupGuide}</a>
       </div>
     </div>}

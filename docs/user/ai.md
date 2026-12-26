@@ -28,7 +28,8 @@ you agreed to it moments before, and the history records the change; once the **
 switch asks again. Pictures and the customer's profile have their own switches (below). The rest of the row opens the
 feature's settings in a panel beside the list: its provider and model, its automatic runs, its **Default for
 channels** and the channels that differ. Choices in the panel save at once; **Done** closes it. Without a
-provider yet, one notice offers **Add provider** and the setup guide. A switch that is off has its reason in
+provider yet, one notice offers **Add provider** and the setup guide. When the server cannot store API keys,
+the notice says so instead, with the guide for whoever runs the server. A switch that is off has its reason in
 the lock beside it: no provider yet, no provider picked for that feature (open its row and pick one), or you
 are not an admin. On a phone the tabs (Features, Providers, AI chat, Usage, History) scroll
 sideways, with a fade at the edge that hides some.
@@ -56,6 +57,11 @@ Each feature (**Triage suggestions**, **Reply drafts**, and **Chat intake** for 
 3. **None.** The feature stays off.
 
 ## Add your own provider
+
+On your own server, a key can be added once the server has the key ring that encrypts it
+([`MAILBOX_TOKEN_KEYS`](../self-host/environment-variables.md#variables)). Until then the Providers tab says
+"This server cannot store API keys yet." and **Add provider** and **Change key** are off. If the operator lets
+workspaces use private addresses, **Add provider** stays on for a model server that needs no key.
 
 In **Settings → AI & agents → Providers**, admins choose **Add provider**:
 
