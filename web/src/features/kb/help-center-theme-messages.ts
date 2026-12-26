@@ -2,6 +2,8 @@ import type { ColorField, SocialKey } from './theme-api';
 
 // The strings of the help center's brand settings. They live apart from kbMessages so the article pages
 // and the reply box pickers, which share kbMessages, do not carry them.
+const notInPreview = (reason: string) => `Not in the preview yet: ${reason}`;
+
 export const themeMessages = {
   heading: 'Brand',
   intro: 'Logo, colors, fonts and links of the public pages.',
@@ -86,7 +88,8 @@ export const themeMessages = {
     + 'Nothing may load from elsewhere: url(), @import and @font-face are refused. The contrast checks above do not cover it, so check the preview.',
   customCSSGuide: 'https://colliedesk.com/docs/knowledge-base#custom-css',
   learnMore: 'Learn more',
-  customCSSPending: (reason: string) => `Not in the preview yet: ${reason}`,
+  customCSSPending: notInPreview,
+  notInPreview,
   customCSSSize: (bytes: number, max: number) => `${bytes.toLocaleString('en-US')} of ${max.toLocaleString('en-US')} bytes`,
   previewCustomCSS: 'The preview keeps the last custom CSS it could show.',
   save: 'Save brand',
@@ -105,7 +108,13 @@ export const themeMessages = {
   phoneWidth: 'Phone',
   previewLoading: 'Loading the preview…',
   previewUpdating: 'Updating…',
-  previewFailed: 'The preview could not be shown.',
+  previewServerFailed: 'The preview could not be shown: the server did not send it.',
+  previewRefused: 'The preview could not be shown: a setting is not accepted. The field marked in the form says why.',
+  // For someone who sees the saved brand without the form.
+  previewRefusedSaved: 'The preview could not be shown: a saved setting is not accepted. An admin can change it here.',
+  // The page and the server name different addresses, or run different versions (a tab open since before an update).
+  previewMismatch: 'The preview could not be shown: it does not match this page. If Retry does not help, reload the page; changes you have not saved are lost.',
+  retry: 'Retry',
   // The header's and footer's links and the social accounts.
   footer: 'Footer',
   linkLists: {

@@ -1341,7 +1341,10 @@ article. The setting saves when you select it; Agents without `help_center:updat
 
 An admin sets the help center's brand in **Knowledge base → Settings → Brand**. Every page
 shows it on the next visit (see [what visitors see](#what-visitors-see)). Agents who are not admins
-see the saved brand and its preview, without the controls. A brand has:
+see the saved brand and its preview, without the controls. When the preview cannot be shown, it says
+why: the server did not send it (press **Retry**), it does not match this page, for example after an
+update (press **Retry**, then reload the page), or a setting is not accepted (an admin sees why at the
+field). A brand has:
 
 - **Logo** and **favicon**: images of the [media library](#media-library), outside its trash, with
   the logo's text for screen readers (empty uses the title). An image the help center uses is kept

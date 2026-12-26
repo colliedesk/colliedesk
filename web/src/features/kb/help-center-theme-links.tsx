@@ -43,16 +43,17 @@ export function socialReady(key: SocialKey, value: string): boolean {
 
 // linksInput is what Save sends: a row with neither label nor address is left out, a row with one of them
 // goes so the server names what is missing. The preview takes only the rows it can show.
+const sends = (row: LinkRow, forPreview: boolean) => (forPreview ? linkReady(row) : row.label.trim() !== '' || row.url.trim() !== '');
 export const linksInput = (rows: LinkRow[], forPreview: boolean): ThemeLink[] => rows
-  .filter((row) => (forPreview ? linkReady(row) : row.label.trim() !== '' || row.url.trim() !== ''))
+  .filter((row) => sends(row, forPreview))
   .map((row) => ({ label: row.label.trim(), url: row.url.trim() }));
-// sentPlaces are the places in the form of the rows Save sends, in order; refusedFields gives the server's
+// sentPlaces are the places in the form of the rows Save (or the preview) sends, in order; refusedFields gives the server's
 // messages, which count only the rows sent (header_links.0 is the first one sent), the places of the form.
-const sentPlaces = (rows: LinkRow[]) => rows.flatMap((row, index) => (row.label.trim() !== '' || row.url.trim() !== '' ? [index] : []));
-export function refusedFields(fields: Record<string, string>, lists: Record<LinkListField, LinkRow[]>): Record<string, string> {
+const sentPlaces = (rows: LinkRow[], forPreview: boolean) => rows.flatMap((row, index) => (sends(row, forPreview) ? [index] : []));
+export function refusedFields(fields: Record<string, string>, lists: Record<LinkListField, LinkRow[]>, forPreview = false): Record<string, string> {
   return Object.fromEntries(Object.entries(fields).map(([key, message]) => {
     const match = /^(header_links|footer_links)\.(\d+)\.(.+)$/.exec(key);
-    const place = match ? sentPlaces(lists[match[1] as LinkListField])[Number(match[2])] : undefined;
+    const place = match ? sentPlaces(lists[match[1] as LinkListField], forPreview)[Number(match[2])] : undefined;
     return [match && place !== undefined ? `${match[1]}.${place}.${match[3]}` : key, message];
   }));
 }
