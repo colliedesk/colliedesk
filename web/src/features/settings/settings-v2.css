@@ -131,6 +131,8 @@
 .settings-v2 .billing-trial-line strong { font-weight: 600; }
 /* Paid rows: a 200px label in ink, the value, then the row's one action; 56px rows. */
 .settings-v2 .billing-row { grid-template-columns: 12.5rem minmax(0, 1fr) auto; gap: var(--space-2) var(--space-4); min-height: 56px; padding: var(--space-3) var(--space-4); }
+/* On a phone the action goes under the value: beside a 200px label it made the page wider than the screen. */
+@media (max-width: 44rem) { .settings-v2 .billing-row { grid-template-columns: minmax(0, 1fr); } }
 .settings-v2 .billing-row dt { color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; }
 .settings-v2 .billing-value { color: var(--text-2); font-size: var(--fs-ui); }
 .settings-v2 .billing-value strong { color: var(--text-1); font-weight: 500; }
