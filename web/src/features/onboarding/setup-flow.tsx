@@ -75,7 +75,7 @@ export function SetupFlowRoute({ step, about, edit = false, navigate }: SetupFlo
   </SetupFlowFrame>;
   if (!steps || !known || !me.data || !setup.data) return <SetupFlowFrame me={me.data} busy>{step === undefined && <PlanLoading />}</SetupFlowFrame>;
   if (step === undefined) return <SetupFlowFrame me={me.data}><SetupPlan progress={setup.data} me={me.data} heading={heading} navigate={navigate} /></SetupFlowFrame>;
-  if (asking) return <SetupFlowFrame me={me.data}><AboutTeam progress={setup.data} edit={edit} navigate={navigate} heading={heading} /></SetupFlowFrame>;
+  if (asking) return <SetupFlowFrame me={me.data}><AboutTeam progress={setup.data} edit={edit} timezone={me.data.timezone} navigate={navigate} heading={heading} /></SetupFlowFrame>;
   if (step === 'done') return <SetupFlowFrame me={me.data}><SetupSummary steps={steps}
     dismissed={visibleSteps(setup.data, me.data).filter((item) => item.status === 'dismissed')} progress={setup.data} heading={heading} canChange={can(me.data, 'workspace:update')} /></SetupFlowFrame>;
 

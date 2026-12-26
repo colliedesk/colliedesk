@@ -14,8 +14,8 @@ Right after a new team signs up on Colliedesk Cloud, `/setup/about/agents` asks 
 | What do you use for support today? | Freshdesk, Help Scout, Zendesk, Only an email inbox, Something else |
 
 One answer is enough. **See your plan** saves what you answered; **Skip** goes straight to the plan. **Edit
-answers** on the plan opens the screen again with your answers filled in; empty the number to clear it. A
-self-hosted workspace has the same screen at `/setup/about/agents`; nothing opens it on its own there.
+answers** on the plan opens the screen again with every answer you gave, also those below; empty the number or pick
+**No answer** to clear one. A self-hosted workspace has the same screen at `/setup/about/agents`; nothing opens it on its own there.
 
 Tickets a month, the month your current plan renews and what hurts most are asked, all optional, when you ask us
 to [move your data](#move-my-data-for-me).

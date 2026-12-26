@@ -254,7 +254,7 @@ test('a person without billing:manage is told to ask an admin, with no form', ()
 
 const about = (answers = noAnswers, edit = false) => {
   const navigate = vi.fn();
-  const view = wrap(<AboutTeam progress={setupProgress({}, { answers })} edit={edit} navigate={navigate} heading={createRef()} />);
+  const view = wrap(<AboutTeam progress={setupProgress({}, { answers })} edit={edit} timezone="UTC" navigate={navigate} heading={createRef()} />);
   return { navigate, ...view };
 };
 
@@ -329,6 +329,42 @@ test('Edit answers starts from the answers given, sends what changed and clears 
   expect(calls).toEqual([{ path: '/api/v1/workspace/onboarding', method: 'PATCH', body: { agent_count: null } }]);
 });
 
+test('text the number box cannot read is refused instead of dropped', () => {
+  const calls = serve();
+  about({ ...noAnswers, agent_count: 5 }, true);
+  const box = screen.getByLabelText('Number of people');
+  // "2-3" in a number box: the browser reports an empty value and badInput.
+  Object.defineProperty(box, 'validity', { value: { badInput: true } });
+  fireEvent.change(box, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save and go back to your plan' }));
+  expect(box).toHaveAccessibleDescription('Enter a number from 1 to 1000.');
+  expect(calls).toEqual([]);
+});
+
+test('an answer that arrives from elsewhere while About your team is open is shown and never cleared by saving another', async () => {
+  const calls = serve({ 'PATCH /api/v1/workspace/onboarding': () => json(200, noAnswers) });
+  const { rerender, client } = about();
+  rerender(<QueryClientProvider client={client}><AboutTeam progress={setupProgress({}, { answers: { ...noAnswers, agent_count: 5 } })} edit={false} timezone="UTC" navigate={vi.fn()} heading={createRef()} /></QueryClientProvider>);
+  expect(screen.getByLabelText('Number of people')).toHaveValue(5);
+  fireEvent.click(screen.getByRole('radio', { name: 'Zendesk' }));
+  fireEvent.click(screen.getByRole('button', { name: 'See your plan' }));
+  await waitFor(() => expect(calls.map((call) => call.body)).toEqual([{ current_tool: 'zendesk' }]));
+});
+
+test('Edit answers shows every answer given, also those asked in Move my data, and each can be cleared', async () => {
+  const calls = serve({ 'PATCH /api/v1/workspace/onboarding': () => json(200, noAnswers) });
+  about({ ...noAnswers, current_tool: 'zendesk', renewal_month: '2027-03' }, true);
+  expect(screen.getByLabelText(optional.renewal)).toHaveDisplayValue('March');
+  // Not answered: still asked in Move my data only.
+  expect(screen.queryByLabelText(optional.tickets)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(optional.pain)).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(optional.renewal), { target: { value: '' } });
+  expect(screen.getByLabelText(optional.renewal)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('radio', { name: 'No answer' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save and go back to your plan' }));
+  await waitFor(() => expect(calls.map((call) => call.body)).toEqual([{ current_tool: null, renewal_month: null }]));
+});
+
 const optional = { tickets: 'Tickets a month (optional)', renewal: 'Month your current plan renews (optional)', pain: 'What hurts most today (optional)' };
 
 test('Move my data asks tickets, renewal and what hurts most, and saves them before the request that carries them', async () => {
@@ -355,6 +391,17 @@ test('Move my data sends only the request when the three questions are left out,
   unmount();
   wrap(<MoveMyData progress={progress} canRequest canAnswer={false} timezone="UTC" open />);
   for (const label of Object.values(optional)) expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+});
+
+test('answers that arrive from elsewhere while the plan is open are kept by the move request', async () => {
+  const sent = { tool: 'zendesk', tool_name: null, freshdesk_address: null, times: '', requested_at: '2026-12-02T09:00:00Z' };
+  const calls = serve({ 'PATCH /api/v1/workspace/onboarding': () => json(200, noAnswers), 'POST /api/v1/billing/migration-request': () => json(201, sent) });
+  const card = (answers: typeof noAnswers) => <MoveMyData progress={{ answers: { ...answers, current_tool: 'zendesk' }, migration_request: null }} canRequest canAnswer timezone="UTC" open />;
+  const { rerender, client } = wrap(card(noAnswers));
+  rerender(<QueryClientProvider client={client}>{card({ ...noAnswers, tickets_per_month: '100_500', renewal_month: '2027-03', pain: 'cost' })}</QueryClientProvider>);
+  expect(screen.getByLabelText(optional.tickets)).toHaveValue('100_500');
+  fireEvent.click(screen.getByRole('button', { name: 'Send to Colliedesk' }));
+  await waitFor(() => expect(calls.map((call) => call.method)).toEqual(['POST']));
 });
 
 test('answers that could not be saved stop the request with the reason, and Try again sends both', async () => {

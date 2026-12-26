@@ -36,12 +36,15 @@ export const planMessages = {
   inviteMany: (n: number) => `Invite your ${n} teammates`,
 };
 
+const noAnswer = 'No answer';
+
 // The questions of About your team, and the three that Move my data for me asks: tickets, renewal and pains.
 export const aboutMessages = {
   title: 'About your team',
   lead: 'Your setup plan follows these two answers.',
   people: 'How many people answer support?',
   tool: 'What do you use for support today?',
+  noAnswer,
   skip: 'Skip',
   seePlan: 'See your plan',
   save: 'Save and go back to your plan',
@@ -73,7 +76,7 @@ export const moveMessages = {
   tickets: 'Tickets a month (optional)',
   renewal: 'Month your current plan renews (optional)',
   pain: 'What hurts most today (optional)',
-  noAnswer: 'No answer',
+  noAnswer,
   toolName: 'Name of your help desk',
   toolNameMissing: 'Enter the name of your help desk.',
   consequence: 'We email you within one working day.',

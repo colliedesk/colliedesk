@@ -31,9 +31,13 @@ test('setup plan: sign-up answers shape the plan, import, invite, a saved reply 
     await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
     const seePlan = page.getByRole('button', { name: 'See your plan' });
     await expect(seePlan).toBeDisabled();
+    // "2-3" typed in the box is refused, not dropped: a browser reads it as an empty number.
+    await page.getByRole('radio', { name: 'Freshdesk' }).check();
+    await page.getByLabel('Number of people').pressSequentially('2-3');
+    await seePlan.click();
+    await expect(page.getByText('Enter a number from 1 to 1000.')).toBeVisible();
     await page.getByText('2–3', { exact: true }).click();
     await expect(page.getByLabel('Number of people')).toHaveValue('2');
-    await page.getByRole('radio', { name: 'Freshdesk' }).check();
     await seePlan.click();
 
     // The plan says the answers back, in order: email, the import from Freshdesk, one teammate, then the rest.
@@ -163,9 +167,15 @@ test('Move my data for me asks tickets, renewal and what hurts most, and the req
   await card.getByLabel('Month your current plan renews (optional)').selectOption({ label: 'December' });
   await card.getByLabel('What hurts most today (optional)').selectOption({ label: 'The price' });
   await card.getByRole('button', { name: 'Send to Colliedesk' }).click();
-  await expect(card.getByRole('status')).toContainText('Requested on');
+  // The request answers once the mail left, which waits for the relay, like the reply above.
+  await expect(card.getByRole('status')).toContainText('Requested on', { timeout: 30_000 });
   // Saved as the team's answers: the plan says them back, and what hurts most is kept to the request.
   await expect(page.getByText(/^Moving from Zendesk, 100–500 tickets a month, renewal in December( \d{4})?\.$/)).toBeVisible();
   const { answers } = await (await page.request.get(`${baseURL}/api/v1/workspace/setup`)).json() as { answers: Record<string, unknown> };
   expect(answers).toMatchObject({ agent_count: null, current_tool: 'zendesk', tickets_per_month: '100_500', pain: 'cost' });
+  // The request is sent, and the answers can still be corrected from the plan.
+  await page.getByRole('link', { name: 'Edit answers' }).click();
+  await page.getByLabel('Month your current plan renews (optional)').selectOption({ label: 'No answer' });
+  await page.getByRole('button', { name: 'Save and go back to your plan' }).click();
+  await expect(page.getByText('Moving from Zendesk, 100–500 tickets a month.')).toBeVisible();
 });
