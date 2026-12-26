@@ -69,7 +69,9 @@ export function resultsRows(input: RowsInput): Row[] {
     const prose = [m.needs(minSample, what.full), m.needs(minSample, what.short)].find(fits) ?? '';
     return <>{noValue}{line(<>{prose}{count(side, metric, m.soFar(have))}{also && <> · {count(side, also.metric, also.text)}</>}</>)}</>;
   };
-  const availableCell = () => available ? <>{noValue}{line(m.availableLine(day(available, timezone), day(after.window!.resolved_created.from, timezone)))}</> : null;
+  const needed = after.window && day(after.window.resolved_created.from, timezone);
+  const starts = after.snapshot?.history_since && day(after.snapshot.history_since, timezone);
+  const availableCell = () => available && needed ? <>{noValue}{line(m.availableLine(day(available, timezone), needed, starts))}</> : null;
 
   const firstResponse = (side: Side) => {
     const value = side.window?.first_response;
@@ -129,6 +131,9 @@ export function resultsRows(input: RowsInput): Row[] {
     return spans.map(({ label, span }) => m.windowNote(spans.length > 1 ? label : null, range(span.from, span.to, timezone))).join(' ');
   };
 
+  // resolveNote ends the tip of a number that is not there yet with the history it waits for.
+  const resolveNote = available && needed && starts ? `${note(true)} ${m.availableWhy(needed, starts)}` : note(true);
+
   const b = before.window;
   const a = after.window;
   // A weekly rate is compared only when both sides saw a full week.
@@ -138,9 +143,9 @@ export function resultsRows(input: RowsInput): Row[] {
   return [
     { name: m.firstResponse.name, how: m.firstResponse.how, note: '', resolved: false, before: firstResponse(before), after: firstResponse(after),
       change: comparable && b?.first_response.median_seconds != null && a?.first_response.median_seconds != null ? timeChange(b.first_response.median_seconds, a.first_response.median_seconds) : undefined },
-    { name: m.resolution.name, how: m.resolution.how, note: note(true), resolved: true, before: resolution(before), after: resolution(after),
+    { name: m.resolution.name, how: m.resolution.how, note: resolveNote, resolved: true, before: resolution(before), after: resolution(after),
       change: comparable && !available && !oldImport && b?.resolution?.median_seconds != null && a?.resolution?.median_seconds != null ? timeChange(b.resolution.median_seconds, a.resolution.median_seconds) : undefined },
-    { name: m.reopened.name, how: m.reopened.how, note: note(true), resolved: true, before: reopened(before), after: reopened(after) },
+    { name: m.reopened.name, how: m.reopened.how, note: resolveNote, resolved: true, before: reopened(before), after: reopened(after) },
     { name: m.volume.name, how: m.volume.how, note: '', resolved: false, before: volume(before), after: volume(after),
       change: comparable && bWeekly !== undefined && aWeekly !== undefined ? volumeChange(bWeekly, aWeekly) : undefined },
     { name: m.handle.name, how: m.handle.how, note: note(true), resolved: true, before: handle(before), after: handle(after) },

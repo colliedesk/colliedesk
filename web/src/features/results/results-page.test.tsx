@@ -168,7 +168,7 @@ describe('ResultsPage', () => {
     early.current!.history_since = '2026-10-02T00:00:00Z';
     renderPage({ results: early });
     // The window needs status history from Sep 16 (its first day, 7 days before the resolve window opens); history starts Oct 2.
-    expect(screen.getAllByText('From Nov 8 · needs resolve history since Sep 16').length).toBe(2);
+    expect(screen.getAllByText('Shows from Nov 8 · status history starts Oct 2').length).toBe(2);
     expect(screen.getByText(/the comparison appears on Nov 8/)).toBeVisible();
     expect(screen.getByText(/Colliedesk has recorded when conversations are resolved since Oct 2/)).toBeVisible();
     expect(screen.queryByText(/start on Nov 8/)).toBeNull();
@@ -277,9 +277,46 @@ describe('ResultsPage', () => {
   it('does not announce a comparison that is not coming when nothing was imported', () => {
     const fresh = results({ baseline: null, baseline_state: 'none', hours_saved: { '30d': null, '7d': null } });
     fresh.current!.windows['30d'] = window({ available_on: '2026-12-21T00:00:00Z', resolution: null, reopened: null });
+    fresh.current!.history_since = '2026-11-14T00:00:00Z';
     renderPage({ results: fresh });
     expect(screen.queryByText(/not compared yet/)).toBeNull();
-    expect(screen.getAllByText('From Dec 21 · needs resolve history since Sep 16').length).toBe(2);
+    expect(screen.getAllByText('Shows from Dec 21 · status history starts Nov 14').length).toBe(2);
+  });
+
+  it('a resolve number that is not there yet says the day it shows, and its tip says what history it needs and since when there is some', () => {
+    // The workspace of the report: created Nov 2, viewed Nov 16, nothing imported.
+    const young = results({ baseline: null, baseline_state: 'none', hours_saved: { '30d': null, '7d': null } });
+    const span = { resolved_created: { from: '2026-10-10T12:00:00Z', to: '2026-11-09T12:00:00Z' }, available_on: '2026-12-09T09:00:00Z', resolution: null, reopened: null };
+    young.current!.windows['30d'] = window(span);
+    young.current!.history_since = '2026-11-02T09:00:00Z';
+    renderPage({ results: young });
+    for (const name of ['Time to resolve', 'Reopened within 7 days']) {
+      const row = screen.getByRole('region', { name });
+      const shown = within(row).getByText('Shows from Dec 9 · status history starts Nov 2');
+      expect(shown).toBeVisible();
+      expect(shown.textContent!.length).toBeLessThanOrEqual(60);
+      expect(within(row).getByRole('button', { name: `About ${name}` }))
+        .toHaveAccessibleDescription(/Needs status history back to Oct 10; this workspace has it since Nov 2\.$/);
+    }
+    expect(screen.queryByText(/resolve history/)).toBeNull();
+    // Handle time waits for something else, so its tip says nothing about status history.
+    expect(screen.getByRole('button', { name: 'About Handle time' })).not.toHaveAccessibleDescription(/status history/);
+  });
+
+  it('a share page, whose numbers do not say when status history starts, says how far back it must reach', () => {
+    const young = results({ baseline: null, baseline_state: 'none', hours_saved: { '30d': null, '7d': null } });
+    young.current!.windows['30d'] = window({ available_on: '2026-12-21T00:00:00Z', resolution: null, reopened: null });
+    delete young.current!.history_since;
+    renderPage({ results: young, isAdmin: false, shared: { workspace: 'Acme' } });
+    const lines = screen.getAllByText('Shows from Dec 21 · needs status history back to Sep 16');
+    expect(lines).toHaveLength(2);
+    expect(lines[0].textContent!.length).toBeLessThanOrEqual(60);
+    expect(screen.queryByText(/this workspace has it since/)).toBeNull();
+  });
+
+  it('a resolve number that is there says nothing about status history', () => {
+    renderPage();
+    expect(screen.getByRole('button', { name: 'About Time to resolve' })).not.toHaveAccessibleDescription(/status history/);
   });
 
   it('shows the count, not a bold weekly rate, while less than a week of conversations exists', () => {
