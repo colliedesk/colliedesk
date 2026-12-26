@@ -2897,7 +2897,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Rename the workspace slug. On the hosted cloud the slug is the subdomain of the forwarding address (`hosted_address`), so mail sent to the old address is rejected from this moment. A slug is 1 to 63 lowercase letters, digits or inner hyphens and not a reserved name such as `app`, `www` or `mail`. */
+        /** @description Rename the workspace slug. On the hosted cloud the slug is the subdomain of the forwarding address (`hosted_address`), so mail sent to the old address is rejected from this moment. An address a workspace had stays its own: another workspace that asks for it gets 409 `slug_taken`, and the workspace may go back to it. A slug is 1 to 63 lowercase letters, digits or inner hyphens and not a reserved name such as `app`, `www` or `mail`. */
         patch: operations["updateWorkspaceSlug"];
         trace?: never;
     };
