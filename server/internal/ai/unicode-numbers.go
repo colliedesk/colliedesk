@@ -109,8 +109,25 @@ func unicodePhones(text string) []unicodeNumber {
 	return phones
 }
 
-// knownPhone says whether the known numbers hold digits, or digits are a known number and what stands beside it: its
-// hours ("0912 345 678 (24/7)"), or another known number.
+// besidePhone separates a number from its hours or from another number in one chatPhone match.
+var besidePhone = regexp.MustCompile(`[()\n]|\s-\s`)
+
+// phoneForms are the digits of a chatPhone match as a whole, and of each number in it.
+func phoneForms(match string) []string {
+	forms := []string{onlyDigits(match)}
+	if parts := besidePhone.Split(match, -1); len(parts) > 1 {
+		for _, part := range parts {
+			if digits := onlyDigits(part); len(digits) >= 8 {
+				forms = append(forms, digits)
+			}
+		}
+	}
+	return forms
+}
+
+// knownPhone says whether the known numbers (phoneForms) hold digits, or digits start with a known number, with or
+// without its country code, and go on with what stands beside it: its hours ("0912 345 678 (24/7)") or another
+// known number.
 func knownPhone(digits string, known []string) bool {
 	for {
 		longest := 0
@@ -118,8 +135,10 @@ func knownPhone(digits string, known []string) bool {
 			if strings.Contains(number, digits) {
 				return true
 			}
-			if len(number) >= 6 && len(number) > longest && strings.HasPrefix(digits, number) {
-				longest = len(number)
+			for n := min(len(number), len(digits)); n >= 8 && n > longest; n-- {
+				if strings.HasSuffix(number, digits[:n]) {
+					longest = n
+				}
 			}
 		}
 		if longest == 0 {

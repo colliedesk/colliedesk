@@ -160,6 +160,28 @@ func TestANumberTheArticlesWriteWithUnicodeIsKnown(t *testing.T) {
 	}
 }
 
+// Articles write a number with its country code, its hours or another number beside it. An answer that gives the number
+// alone, with hours of its own after a long dash, is still about that number.
+func TestANumberInsideALongerOneOfTheArticlesIsKnown(t *testing.T) {
+	for article, answers := range map[string][]string{
+		"Hotline: +84 (0)28 3822 9999.":          {"Call 028 3822 9999 – 24/7.", "Call 028\u00a03822\u00a09999\u00a0(24/7)."},
+		"Phone: +44 (0)20 7946 0958.":            {"Call 020 7946 0958 – 9.00–17.30, Monday to Friday.", "Call 020 7946 0958 – 24 hours a day."},
+		"Hotline: 028 3822 9999 (8.00-17.30).":   {"Call 028 3822 9999 – 24/7."},
+		"Hotline: 028 3822 9999 (8:00-17:30).":   {"Call 028 3822 9999 – 24/7."},
+		"Hotline 0912 345 678 - 028 3822 9999.":  {"Call 0912 345 678 – 24/7.", "Call 028 3822 9999 – 0912 345 678."},
+		"Sales 0912 345 678\nHelp 028 3822 9999": {"Call 028 3822 9999 – 0912 345 678."},
+		"0912 345 678\n028 3822 9999\n(8.00-17)": {"Call 0912 345 678 – 24/7.", "Call 028 3822 9999 – 24/7."},
+	} {
+		f := newChatFilter(article)
+		shown(t, f, answers)
+		for _, number := range []string{"028 3822 9998 – 24/7", "+84–28–3822–9998", "0912 345 679 – 24/7", "020 7946 0959 – 24/7"} {
+			if out, hidden := stream(f, "Call "+number+".", 5); !hidden {
+				t.Errorf("%q: the made-up %q was shown: %q", article, number, out)
+			}
+		}
+	}
+}
+
 // shown fails when an answer the end user should read whole is hidden or changed.
 func shown(t *testing.T, f *chatFilter, answers []string) {
 	t.Helper()
@@ -190,4 +212,13 @@ func TestAPartOfAKnownNumberDoesNotVouchForTheRest(t *testing.T) {
 			t.Errorf("%q was shown: %q", number, out)
 		}
 	}
+}
+
+// phoneDigits are the digits of each phone number in text.
+func phoneDigits(text string) []string {
+	var digits []string
+	for _, match := range phoneMatches(text) {
+		digits = append(digits, onlyDigits(match))
+	}
+	return digits
 }
