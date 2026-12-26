@@ -48,7 +48,7 @@ func TestRetryAfterIsBounded(t *testing.T) {
 		"NaN": 0, "-3": 0, "soon": 0, "": 0,
 		time.Now().Add(1000 * time.Hour).UTC().Format(http.TimeFormat): maxRetryAfter,
 	} {
-		if got := retryAfter(http.Header{"Retry-After": []string{value}}); got != want {
+		if got := RetryAfter(http.Header{"Retry-After": []string{value}}); got != want {
 			t.Fatalf("Retry-After %q = %v, want %v", value, got, want)
 		}
 	}

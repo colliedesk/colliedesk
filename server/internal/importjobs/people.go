@@ -195,6 +195,11 @@ func claimRelinks(ctx context.Context, db *database.DB, limit int) ([]pendingLin
 // import of this account wrote (its ledger) change; timestamps stay as Freshdesk had them.
 func applyLink(ctx context.Context, db *database.DB, p pendingLink) error {
 	return db.InWorkspace(ctx, p.workspaceID, func(tx pgx.Tx) error {
+		// The import's work, not a change people made: no webhook hears of it and no status history
+		// counts it as ours.
+		if err := store.MarkImportWrites(ctx, tx); err != nil {
+			return err
+		}
 		var linked, from *string
 		err := tx.QueryRow(ctx, `SELECT linked_agent_id::text, relink_from::text FROM import_people
 			WHERE workspace_id=$1 AND source=$2 AND external_id=$3 AND relink_pending FOR UPDATE SKIP LOCKED`, p.workspaceID, p.source, p.externalID).Scan(&linked, &from)

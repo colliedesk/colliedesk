@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/colliedesk/colliedesk/server/internal/database/databasetest"
 	"github.com/colliedesk/colliedesk/server/internal/freshdesk"
 	"github.com/colliedesk/colliedesk/server/internal/importjobs"
 )
@@ -425,5 +426,29 @@ func TestUnlinkingOneOfTwoPeopleOfAnAgentKeepsTheGroup(t *testing.T) {
 	tick(t, w)
 	if got := e.groupMembers(t, group); got != "carol@acme.example:import,dave@acme.example:person,waiting:bob@old.example" {
 		t.Fatalf("members = %q", got)
+	}
+}
+
+// Linking an imported person moves their imported tickets to them, and unlinking takes them back:
+// the import's work, which no webhook hears of.
+func TestImportsSendNoWebhooks(t *testing.T) {
+	e := newEnv(t, true)
+	job := e.previewWithAgents(t)
+	e.seedImported(t)
+	databasetest.AddWebhook(t, e.pool, e.a.id)
+	w := e.worker(t, e.keys)
+	if _, err := e.service.Link(context.Background(), e.a.id, job.ID, "102", e.a.agentID); err != nil {
+		t.Fatal(err)
+	}
+	tick(t, w)
+	if _, assigned, _ := e.authors(t); assigned != 1 {
+		t.Fatalf("the link moved %d tickets, want 1", assigned)
+	}
+	if _, err := e.service.Unlink(context.Background(), e.a.id, job.ID, "102"); err != nil {
+		t.Fatal(err)
+	}
+	tick(t, w)
+	if n := databasetest.QueuedWebhooks(t, e.pool, e.a.id); n != 0 {
+		t.Fatalf("linking and unlinking queued %d deliveries", n)
 	}
 }

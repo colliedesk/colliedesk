@@ -77,6 +77,11 @@ its name. AI triage on **Auto** runs after the rules on arrival and only fills w
 Rules on arrival do not run on mail from a sender marked as spam: those conversations open in Spam as
 before.
 
+## Tell another system
+
+A rule does not call other systems. To tell one when a conversation changes, including a change a rule
+made, add a [webhook](webhooks.md).
+
 ## Where rules run
 
 Rules on arrival run on every new conversation a customer opens: email (also mail held while the channel was off and

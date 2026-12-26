@@ -139,6 +139,14 @@ BEGIN
     IF to_regclass('ai_lookup_servers') IS NOT NULL THEN
         UPDATE ai_lookup_servers SET enabled = false WHERE workspace_id = '$wid';
     END IF;
+    -- A webhook comes back turned off, also one removed after the backup, and what waited is not sent:
+    -- an admin checks the address and turns it on before anything reaches another system.
+    IF to_regclass('webhooks') IS NOT NULL THEN
+        UPDATE webhooks SET enabled = false, off_reason = 'restored', off_at = now(), updated_at = now()
+            WHERE workspace_id = '$wid' AND enabled;
+        UPDATE webhook_deliveries SET status = 'not_sent', reason = 'restored', locked_until = NULL, claim_token = NULL
+            WHERE workspace_id = '$wid' AND status = 'queued';
+    END IF;
     -- A procedure comes back not live: an admin turns it on again before AI follows it.
     IF to_regclass('ai_procedures') IS NOT NULL THEN
         UPDATE ai_procedures SET live_version = NULL WHERE workspace_id = '$wid';

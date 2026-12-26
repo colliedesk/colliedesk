@@ -25,6 +25,7 @@ export const settingsMessages = {
   showLessText: 'Show less',
   confirmDelete: 'Delete',
   conversationFields: conversationFieldsTitle,
+  webhooks: 'Webhooks',
   fieldsLead: 'Extra details on every conversation, like order number.',
   followProgress: 'Follow progress',
   tabBuiltIn: 'Built-in AI',

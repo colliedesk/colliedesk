@@ -68,6 +68,16 @@ func Control(allow map[string]bool) func(network, address string, c syscall.RawC
 	}
 }
 
+// CheckURL says why an address a workspace typed may not be dialled: it names a private or loopback
+// address or localhost (blocked), or is not https (insecure). It catches what is plain in the address
+// before anything is saved; Control checks the address again at every connection, after DNS.
+func CheckURL(parsed *url.URL) (blocked, insecure bool) {
+	host := parsed.Hostname()
+	ip := net.ParseIP(host)
+	blocked = (ip != nil && Blocked(ip)) || strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".localhost")
+	return blocked, parsed.Scheme != "https"
+}
+
 // PublicOrigin says whether origin (a server's APP_ORIGIN) is an address a person on the internet can open:
 // http or https, a host that is not localhost (nor a .localhost name) and not an address Blocked lists.
 // The default http://localhost:8080 of a server nobody configured is not one.

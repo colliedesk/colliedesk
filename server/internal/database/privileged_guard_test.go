@@ -100,6 +100,8 @@ var privilegedCallSites = []string{
 	"internal/store/status-notices.go: PrivilegeStatusNoticeClaim",
 	"internal/store/time-rules-run.go: PrivilegeTimeRuleClaim",
 	"internal/store/trial-offers.go: PrivilegeTrialOffer",
+	"internal/store/webhook-deliveries.go: PrivilegeWebhookClaim",
+	"internal/store/webhook-deliveries.go: PrivilegeWebhookPrune",
 	"internal/telemetry/usage.go: PrivilegeTelemetry",
 	"internal/trialreminder/trialreminder.go: PrivilegeTrialReminder",
 }

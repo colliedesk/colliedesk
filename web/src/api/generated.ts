@@ -3389,6 +3389,120 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The addresses this workspace sends conversation events to, oldest first. The signing secret is never here: it is answered only by the call that makes or rotates it. Needs `workspace:update`, because an address often holds a key. */
+        get: operations["listWebhooks"];
+        put?: never;
+        /** @description Adds an address and the events it receives. The answer holds the signing secret once; it cannot be read again (rotate it if it is lost). At most 10 webhooks. The address must be public: on the hosted cloud it is https on port 443 or 1024 and up, without a user, password or fragment. A server without a secret key cannot keep a signing secret (409 `no_secret_store`). Refused in a sandbox (409 `sandbox_refused`). Also takes `conversations:read` and `messages:read`: the address is told about conversations. */
+        post: operations["createWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Deletes the webhook with its delivery log, for good. To pause it, turn it off instead. */
+        delete: operations["deleteWebhook"];
+        options?: never;
+        head?: never;
+        /** @description Changes a webhook: its name, address, events, whether customer text is included, and whether it is on. Send the `updated_at` you last read: if someone saved it since, nothing changes and the answer is 409 `changed_elsewhere`. Turning it off marks what still waits as `not_sent` (reason `turned_off`) and records no new events; turn it on again with `enabled: true`. With `include_message` off, what waits, retries and "send again" go without the customer's words. Also takes `conversations:read` and `messages:read`. */
+        patch: operations["updateWebhook"];
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Makes a new signing secret and shows it once. For 24 hours deliveries are signed with both the old and the new secret, so a receiver can change its copy without missing one; a secret replaced by an earlier rotation keeps signing until its own 24 hours end. There is no route that reads a secret. Refused in a sandbox (409 `sandbox_refused`). */
+        post: operations["rotateWebhookSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends one `webhook.test` event with sample data to the webhook's address, waits for the answer (at most 10 seconds) and returns the delivery. It is tried once, never again by itself. Works on a webhook that is off. At most 10 a minute for a workspace (429 `rate_limited`). Refused in a sandbox (409 `sandbox_refused`). */
+        post: operations["testWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The delivery log, newest event first, 30 a page, kept for 30 days: what was sent, each try with its answer code or what went wrong, and when the next try is. The receiver's answer body is never kept. The bodies name conversations and can hold what customers wrote, so it also takes `conversations:read` and `messages:read`. */
+        get: operations["listWebhookDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/deliveries/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Queues deliveries to be sent again, with the same `webhook-id` and the same body: the ones named (at most 100), or with `all_failed` every `failed` and `not_sent` one except tests (`webhook.test`; name a test delivery to send it again). A named one that waits for its next try is tried now. Send one of the two. A webhook that is off answers 409 `webhook_off`. Refused in a sandbox (409 `sandbox_refused`). A body queued with what the customer wrote goes without it once `include_message` is off. Also takes `conversations:read` and `messages:read`. */
+        post: operations["resendWebhookDeliveries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks/polar": {
         parameters: {
             query?: never;
@@ -16616,6 +16730,202 @@ export interface components {
             code: string;
             message: string;
         };
+        /**
+         * @description conversation.created: a conversation was opened (one that started in Spam: when it first leaves Spam). conversation.assigned: its assignee changed, removing one included. conversation.status_changed: its status changed (resolved, reopened, spam). conversation.customer_replied: its customer wrote after the first message.
+         * @enum {string}
+         */
+        WebhookEventType: "conversation.created" | "conversation.assigned" | "conversation.status_changed" | "conversation.customer_replied";
+        WebhookList: {
+            items: components["schemas"]["Webhook"][];
+            /** @description The most webhooks a workspace may have. */
+            limit: number;
+            /** @description false: the server has no secret key, so no webhook can be made until its operator adds one. */
+            can_store_secrets: boolean;
+        };
+        Webhook: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            url: string;
+            events: components["schemas"]["WebhookEventType"][];
+            /** @description Also send what the customer wrote (conversation.customer_replied only, plain text). */
+            include_message: boolean;
+            enabled: boolean;
+            /**
+             * @description person: turned off by the team. failing: nothing succeeded for 3 days. gone: the address answered 410. restored: the workspace was restored from a backup.
+             * @enum {string|null}
+             */
+            off_reason: "person" | "failing" | "gone" | "restored" | null;
+            /** Format: date-time */
+            off_at: string | null;
+            /** Format: date-time */
+            last_success_at: string | null;
+            /**
+             * Format: date-time
+             * @description The first failure since the last success.
+             */
+            failing_since: string | null;
+            /** @description Deliveries that wait to be sent. */
+            waiting: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WebhookCreate: {
+            name: string;
+            url: string;
+            events: components["schemas"]["WebhookEventType"][];
+            /**
+             * @description Also send the text the customer wrote. It is customer data leaving Colliedesk. The subject is always sent, and the subject of a chat is the start of the customer's first message.
+             * @default false
+             */
+            include_message: boolean;
+        };
+        WebhookChange: {
+            /** Format: date-time */
+            updated_at: string;
+            name?: string;
+            url?: string;
+            events?: components["schemas"]["WebhookEventType"][];
+            include_message?: boolean;
+            enabled?: boolean;
+        };
+        /**
+         * @description queued: waits for its first or next try. sent: answered 2xx. failed: every try failed, or the address answered 410. not_sent: it never got a try that counts (turned off, workspace locked, too old).
+         * @enum {string}
+         */
+        WebhookDeliveryStatus: "queued" | "sent" | "failed" | "not_sent";
+        WebhookAttempt: {
+            /** Format: date-time */
+            at: string;
+            /** @description The HTTP status the address answered; null when it did not answer. */
+            code: number | null;
+            /**
+             * @description What went wrong when there is no 2xx answer to read a code from.
+             * @enum {string|null}
+             */
+            error: "timeout" | "unreachable" | "blocked_address" | "tls" | "redirect" | "internal" | null;
+            ms: number;
+        };
+        WebhookDelivery: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The `webhook-id` header and the body's `id`; the same on every try and every resend.
+             */
+            event_id: string;
+            /** @description A WebhookEventType, or webhook.test. */
+            type: string;
+            conversation: null | {
+                /** Format: uuid */
+                id: string;
+                /** @description The conversation's code, such as #12. */
+                ref: string;
+            };
+            status: components["schemas"]["WebhookDeliveryStatus"];
+            /**
+             * @description Why it failed or was not sent.
+             * @enum {string|null}
+             */
+            reason: "exhausted" | "gone" | "turned_off" | "workspace_locked" | "expired" | "restored" | null;
+            attempts: number;
+            log: components["schemas"]["WebhookAttempt"][];
+            /** Format: date-time */
+            next_attempt_at: string | null;
+            /** @description The exact bytes sent (JSON, see WebhookEvent); null before the first try. */
+            body: string | null;
+            /**
+             * Format: date-time
+             * @description When the change happened.
+             */
+            created_at: string;
+        };
+        /** @description The body of a delivery, version 1. It is public: fields are only ever added. It is signed as Standard Webhooks (headers webhook-id, webhook-timestamp, webhook-signature). Delivery is at least once and may arrive out of order: use `id` to drop repeats and `created_at` to order them. */
+        WebhookEvent: {
+            /** Format: uuid */
+            id: string;
+            /** @description A WebhookEventType, or webhook.test. */
+            type: string;
+            /** @enum {integer} */
+            version: 1;
+            /**
+             * Format: date-time
+             * @description When the change happened.
+             */
+            created_at: string;
+            workspace: {
+                /** Format: uuid */
+                id: string;
+                slug: string;
+                name: string;
+            };
+            data: {
+                conversation: components["schemas"]["WebhookConversation"];
+                /** @description Only on conversation.assigned (assignee) and conversation.status_changed (status): what changed. */
+                changes?: {
+                    assignee?: {
+                        from: null | components["schemas"]["WebhookPerson"];
+                        to: null | components["schemas"]["WebhookPerson"];
+                    };
+                    status?: {
+                        from: components["schemas"]["ConversationStatus"];
+                        to: components["schemas"]["ConversationStatus"];
+                        /** @description Who changed it, as StatusChange.by: agent, token, customer, rule, auto_close and so on. Skip your own changes to avoid a loop. */
+                        by: string;
+                    };
+                };
+                /** @description Only on conversation.customer_replied. body and truncated only when the webhook includes what the customer wrote. */
+                message?: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: date-time */
+                    created_at: string;
+                    /** @description Plain text, at most 64 KB. */
+                    body?: string;
+                    truncated?: boolean;
+                };
+            };
+        };
+        WebhookPerson: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        WebhookConversation: {
+            /** Format: uuid */
+            id: string;
+            ref: string;
+            subject: string;
+            status: components["schemas"]["ConversationStatus"];
+            priority: components["schemas"]["Priority"];
+            channel: components["schemas"]["ConversationChannel"];
+            tags: string[];
+            assignee: null | {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                email: string;
+            };
+            /** @description The group of the conversation, also an archived one. */
+            group: null | {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            contact: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                email: string | null;
+                organization: string | null;
+            };
+            /** Format: uri */
+            url: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
         Error: {
             error: {
                 code: string;
@@ -25029,6 +25339,326 @@ export interface operations {
                 };
             };
             500: components["responses"]["InternalError"];
+        };
+    };
+    listWebhooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Webhooks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createWebhook: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookCreate"];
+            };
+        };
+        responses: {
+            /** @description The webhook an earlier request with the same Idempotency-Key made, without its secret (shown once); nothing new was made */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        webhook: components["schemas"]["Webhook"];
+                    };
+                };
+            };
+            /** @description The webhook and its signing secret, shown once */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        webhook: components["schemas"]["Webhook"];
+                        /** @description `whsec_` and base64. Shown only here. */
+                        secret: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `webhook_limit`, `no_secret_store` or `sandbox_refused`; nothing was made */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    deleteWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookChange"];
+            };
+        };
+        responses: {
+            /** @description The changed webhook */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    rotateWebhookSecret: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An earlier request with the same Idempotency-Key rotated it; the secret is not shown again and nothing new was made */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        old_secret_until: string;
+                    };
+                };
+            };
+            /** @description The new secret, shown once */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        secret: string;
+                        /**
+                         * Format: date-time
+                         * @description Until then deliveries carry a signature of the old secret too.
+                         */
+                        old_secret_until: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    testWebhook: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What an earlier request with the same Idempotency-Key answered; nothing was sent again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        delivery: components["schemas"]["WebhookDelivery"];
+                    };
+                };
+            };
+            /** @description What the address answered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        delivery: components["schemas"]["WebhookDelivery"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+            /** @description `rate_limited`, with `Retry-After` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listWebhookDeliveries: {
+        parameters: {
+            query?: {
+                /** @description Only these statuses, comma separated (status=failed,not_sent); left out, all. */
+                status?: components["schemas"]["WebhookDeliveryStatus"][];
+                page?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of deliveries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WebhookDelivery"][];
+                        page: number;
+                        has_more: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    resendWebhookDeliveries: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    delivery_ids?: string[];
+                    /** @enum {boolean} */
+                    all_failed?: true;
+                };
+            };
+        };
+        responses: {
+            /** @description What an earlier request with the same Idempotency-Key answered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        queued: number;
+                    };
+                };
+            };
+            /** @description How many were queued */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        queued: number;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
         };
     };
     receivePolarWebhook: {

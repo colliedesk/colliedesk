@@ -46,6 +46,8 @@ var waysOut = map[string]string{
 	"cmd/collie/billing.go":               "an alert to the operator about payments; a sandbox has none",
 	"httpapi/operator-config-handlers.go": "the operator's own test email, about no workspace",
 	"aiprovider/http.go":                  "calls the workspace's own AI provider (the included AI is off in a sandbox on Cloud); reaches no customer",
+	"ai/service.go":                       "the client of the same AI provider calls",
+	"webhooks/sender.go":                  "sends to a workspace's webhooks: a sandbox has none, refused by sandboxRoutes and by the database",
 	"channels/pipeline/fetch.go":          "fetches the files of what a channel received; a sandbox has no connected channel and receives nothing",
 	"channels/zalo/zalo.go":               "needs a Zalo channel, which a sandbox refuses to connect; its replies go through the outbox",
 	"google/google.go":                    "needs a connected Gmail mailbox, which a sandbox refuses; replies go through the outbox",
@@ -81,6 +83,8 @@ var dialingSelectors = map[string][]string{
 	"net":   {"Dialer", "Dial", "DialTimeout", "DialTCP", "DialUDP"},
 	"tls":   {"Dial", "DialWithDialer", "Dialer"},
 	"smtp":  {"Dial", "SendMail", "NewClient"},
+	// The guarded client of addresses a workspace names: it opens connections like any other.
+	"aiprovider": {"NewHTTPClient"},
 }
 
 func TestEveryWayOutOfTheServerIsKnownToTheSandbox(t *testing.T) {
@@ -105,6 +109,7 @@ func TestEveryWayOutOfTheServerIsKnownToTheSandbox(t *testing.T) {
 			packages := map[string]bool{
 				"email": imported["github.com/colliedesk/colliedesk/server/internal/email"],
 				"http":  imported["net/http"], "net": imported["net"], "tls": imported["crypto/tls"], "smtp": imported["net/smtp"],
+				"aiprovider": imported["github.com/colliedesk/colliedesk/server/internal/aiprovider"],
 			}
 			name := strings.TrimPrefix(strings.TrimPrefix(filepath.ToSlash(path), "../../"), "../")
 			ast.Inspect(file, func(node ast.Node) bool {
