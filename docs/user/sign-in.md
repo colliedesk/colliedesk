@@ -10,8 +10,8 @@ no account in the workspace, and 15 minutes when it signs in an account that alr
 stores only a hash of the link,
 so nobody, including us, can read it back later. If a link is invalid, expired or already used,
 ask your admin for a new one; where cloud sign-in is on, the page also shows the sign-in form, for someone who
-already has access. If the page says the link could not be opened just now, the link was not refused: check your
-connection and try again. An invite link names its workspace, who invited you and your roles before
+already has access. If the page says the link could not be opened just now, the link was not refused, the
+connection or the server failed: check your connection and try again. An invite link names its workspace, who invited you and your roles before
 you join, and says which of these happened when it no longer works ([Invite your team](invites.md)).
 
 Opening a link signs that browser in for 30 days; using Colliedesk extends it. A link for another

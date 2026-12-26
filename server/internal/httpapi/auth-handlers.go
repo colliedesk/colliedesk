@@ -56,8 +56,13 @@ func (a *API) redeem(response http.ResponseWriter, request *http.Request) {
 		writeError(response, http.StatusUnauthorized, "invalid_link", "This invite link no longer works. Ask an admin to invite you again.")
 		return
 	}
-	if err != nil {
+	if errors.Is(err, auth.ErrLinkRefused) {
 		a.refuseLink(response, request, err)
+		return
+	}
+	// The link was not refused and stays as good as it was: the client may send it again.
+	if err != nil {
+		writeInternalError(response, err)
 		return
 	}
 	// A person who joins takes over the imported replies and tickets of the Freshdesk agent with

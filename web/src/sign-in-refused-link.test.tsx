@@ -73,6 +73,14 @@ test('a call that never reached the server is not a refusal: the link stays usab
   expect(await screen.findByText(refused)).toBeInTheDocument();
 });
 
+test('a server failure is not a refusal: the button and the token in the address stay', async () => {
+  const router = open('/sign-in?token=good', { config: cloud, redeem: () => json(500, { error: { code: 'internal_error', message: 'The request could not be completed. Try again.' } }) });
+  await press('Continue to Colliedesk');
+  expect(await screen.findByRole('alert')).toHaveTextContent('This link could not be opened just now. Check your connection, then try again.');
+  expect(screen.getByRole('button', { name: 'Continue to Colliedesk' })).toBeEnabled();
+  expect(router.state.location.search).toEqual({ token: 'good' });
+});
+
 test('a server that asks to wait says so in its own words, and the link stays', async () => {
   open('/sign-in?token=good', { redeem: () => json(429, { error: { code: 'rate_limited', message: 'Too many links that do not exist were tried from this network. Try again in a minute.' } }) });
   await press('Continue to Colliedesk');
