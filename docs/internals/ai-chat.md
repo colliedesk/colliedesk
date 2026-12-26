@@ -177,6 +177,16 @@ leaves still gets the answer stored and metered, and reads it back with `GET …
   part before it) that the articles the AI read do not hold replaces its whole sentence with
   `[contact details hidden — not in the articles]`. The 20 answers of the eval keep every word
   (`TestRealAnswersFromTheArticlesAreNeverHidden`).
+- **Numbers written with Unicode** (`unicode-numbers.go`): the answer and the articles are read a second
+  time with digits of any script, Unicode spaces and dashes, and fullwidth `＋（）．` written in ASCII, and
+  characters that do not show taken out. The same rule then applies, so `０９１２–３４５–６７８` is `0912-345-678`.
+  Three forms stay as they are, because text uses them for other things: two groups with a long dash
+  (`2024–2026`), a dated or spaced long dash (`2026–11–15`, `0912 345 678 – 24/7`), and an amount in
+  thousands (`100 000` with a no-break space). What this second reading finds is also let through when it is
+  a real date, or when each of its groups is a figure of the articles (`10–50–200 seats`). A made-up number
+  in one of those forms is shown, as are a long dash mixed with other separators (`0987–65 43`), digits in
+  symbols (`①`, `¹`, keycaps), other separators (`•`, `/`, `~`) and numbers in words: reading them hides
+  true answers, such as a list that puts `1️⃣` before the hotline.
 - **Citations**: `[#number]` of the articles the prompt held, in the order first cited, are the
   sources; none makes the turn `no_source`. A knowledge base with no article answers `no_source`
   without a call.
