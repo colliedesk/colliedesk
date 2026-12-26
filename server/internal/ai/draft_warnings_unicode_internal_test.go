@@ -177,3 +177,24 @@ func TestAmountsOnSeparateLinesDoNotVouchForANumber(t *testing.T) {
 		t.Errorf("a number the customer gave is listed: %v", got)
 	}
 }
+
+// A number the conversation holds is not listed for the hours, dates or list items around it, also when one
+// of those is written with a Unicode character.
+func TestADraftDoesNotWarnOfAKnownNumberBesideOtherFigures(t *testing.T) {
+	c := draftContext{subject: "Order 4401221088", threadText: "Customer: call me on 0912 345 678 or 0912–345–678."}
+	for _, reply := range []string{
+		"Call 0912 345 678 (9–17).",
+		"Order 4401221088 (15–11–2026).",
+		"Order 4401221088 (2\u00a0items)",
+		"We will call 0912–345–678.\n\n2. Open tray two.",
+		"1. We have order 4401221088.\n2.\u00a0We call 0912 345 678.\n3.\u00a0Open the tray.",
+	} {
+		if got := numberWarnings(reply, c); len(got) != 0 {
+			t.Errorf("%q: number warnings = %q, want none", reply, got)
+		}
+	}
+	// A made-up number in the brackets is still listed.
+	if got := numberWarnings("Call 0912 345 678 (０９８７ ６５４ ３２１).", c); len(got) != 1 {
+		t.Errorf("a made-up number beside a known one: number warnings = %q, want one", got)
+	}
+}

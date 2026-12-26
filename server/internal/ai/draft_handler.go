@@ -276,11 +276,13 @@ func digits(text string) string {
 	}, text)
 }
 
+func lineEnd(r rune) bool { return strings.ContainsRune("\n\r\v\f", r) }
+
 // unicodeDigits are the numbers of text that numberPattern cannot read (unicode-numbers.go), as their ASCII
 // digits, each after a "|".
 func unicodeDigits(text string) string {
 	var out strings.Builder
-	for _, line := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("\n\r\v\f", r) }) {
+	for _, line := range strings.FieldsFunc(text, lineEnd) {
 		for _, number := range unicodeNumbers(line) {
 			for _, match := range chatPhone.FindAllString(number.folded, -1) {
 				out.WriteString("|" + digits(match))
@@ -298,9 +300,25 @@ func unknownNumbers(reply, known string) []string {
 		d := digits(number)
 		return len(d) >= 6 && !strings.Contains(known, d)
 	}
-	for _, number := range unicodeNumbers(reply) {
-		if slices.ContainsFunc(chatPhone.FindAllString(number.folded, -1), unknown) {
-			found = append(found, number.written)
+	// A match may hold brackets: "0987 (654) 321" is one number, "0912 345 678 (9" a number and its hours. So
+	// the whole is judged only when no part of it is long enough to be a number.
+	unknownPart := func(match string) bool {
+		whole := true
+		for _, part := range strings.FieldsFunc(match, func(r rune) bool { return r == '(' || r == ')' }) {
+			if len(digits(part)) >= 6 {
+				if unknown(part) {
+					return true
+				}
+				whole = false
+			}
+		}
+		return whole && unknown(match)
+	}
+	for _, line := range strings.FieldsFunc(reply, lineEnd) {
+		for _, number := range unicodeNumbers(line) {
+			if slices.ContainsFunc(chatPhone.FindAllString(number.folded, -1), unknownPart) {
+				found = append(found, number.written)
+			}
 		}
 	}
 	for _, number := range numberPattern.FindAllString(reply, -1) {
