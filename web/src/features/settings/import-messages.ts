@@ -97,7 +97,7 @@ export const importMessages = {
   alreadyIn: (n: number) => `${n.toLocaleString('en')} conversations from this account are in your inbox. Fix the cause and start a new import to finish: nothing is copied twice. Undo removes them.`,
   retrying: (when: string) => `Freshdesk did not answer. The import tries again at ${when}.`,
   retryingFailures: (when: string) => `Some items failed. The import tries them again at ${when}.`,
-  retryingEnd: (kind: 'import' | 'undo', when: string) => `The server could not record the end of the ${kind}. It tries again at ${when}.`,
+  retryingEnd: (when: string) => `The server could not record the end of the import. It tries again at ${when}.`,
   waitingOtherImport: (when: string) => `Another import or undo is running in this workspace. This one starts at ${when}.`,
   stopImport: 'Stop import',
   stopping: 'Stopping… What was imported stays.',

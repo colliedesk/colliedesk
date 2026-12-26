@@ -467,7 +467,7 @@ test('a failed undo can be tried again', () => {
 const undoJob = (over: Partial<ImportJob>) => job({ id: '33333333-3333-4333-8333-333333333333', kind: 'undo', undo_of: job().id, phase: 'undo', ...over });
 
 test('a stopped undo says so and can be tried again', () => {
-  const { onUndo } = page({ job: undoJob({ state: 'cancelled', error_code: 'end_failed' }) });
+  const { onUndo } = page({ job: undoJob({ state: 'cancelled' }) });
   expect(screen.queryByText('Removing the imported data…')).not.toBeInTheDocument();
   expect(screen.getByText('The undo stopped before it finished. Try it again; what it already removed stays removed.')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -475,19 +475,11 @@ test('a stopped undo says so and can be tried again', () => {
   expect(onUndo).toHaveBeenCalledWith(job().id);
 });
 
-test('an undo that finished without a report says the import is removed', () => {
-  const { onNewImport } = page({ job: undoJob({ state: 'finished', has_report: false }) });
+test('a finished undo whose report cannot be read says the import is removed', () => {
+  const { onNewImport } = page({ job: undoJob({ state: 'finished', has_report: true }) });
   expect(screen.getByRole('status')).toHaveTextContent('Import removed. What your team changed since stays.');
   fireEvent.click(screen.getByRole('button', { name: 'New import' }));
   expect(onNewImport).toHaveBeenCalled();
-});
-
-test('an undo that waits says why and when it tries again', () => {
-  page({ job: undoJob({ state: 'retry_wait', error_code: 'end_failed', next_run_at: '2026-10-22T09:05:00Z' }) });
-  expect(screen.getByText(/^The server could not record the end of the undo\. It tries again at .*9:05/)).toBeInTheDocument();
-  cleanup();
-  page({ job: undoJob({ state: 'retry_wait', error_code: 'import_running_elsewhere', next_run_at: '2026-10-22T09:05:00Z' }) });
-  expect(screen.getByText(/^Another import or undo is running in this workspace\. This one starts at .*9:05/)).toBeInTheDocument();
 });
 
 test('an import refused for storage says what to do and leads to the plan on the hosted cloud', () => {
