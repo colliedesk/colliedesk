@@ -2,16 +2,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ArticleLinkPicker } from './article-link-picker';
-import { article, json, serve, summary } from './kb.test.fixture';
+import { article, json, linked, serve, summary } from './kb.test.fixture';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
 const center = { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 3, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true, feedback_conversations: false, url: 'https://desk.example.com/help/acme' };
-const reset = summary(7, 'Reset your password', 'published');
-const internal = { ...summary(8, 'Refund rules', 'published'), id: '88888888-8888-4888-8888-888888888888', effective_visibility: 'agents' as const };
-const botOnly = { ...summary(9, 'Plan limits', 'published'), id: '99999999-9999-4999-8999-999999999999', visibility: 'help_chat' as const, effective_visibility: 'help_chat' as const };
-const members = { ...summary(10, 'Distributor credit notes', 'published'), id: '10101010-1010-4010-8010-101010101010', visibility: 'signed_in' as const, effective_visibility: 'signed_in' as const };
-const lockedOut = { ...summary(11, 'Partner price list', 'published'), id: '11111111-1111-4011-8011-111111111111', visibility: 'signed_in' as const, effective_visibility: 'signed_in' as const,
+const reset = linked(summary(7, 'Reset your password', 'published'));
+const internal = { ...linked(summary(8, 'Refund rules', 'published'), 'restricted'), id: '88888888-8888-4888-8888-888888888888', effective_visibility: 'agents' as const };
+const botOnly = { ...linked(summary(9, 'Plan limits', 'published'), 'restricted'), id: '99999999-9999-4999-8999-999999999999', visibility: 'help_chat' as const, effective_visibility: 'help_chat' as const };
+const members = { ...linked(summary(10, 'Distributor credit notes', 'published')), id: '10101010-1010-4010-8010-101010101010', visibility: 'signed_in' as const, effective_visibility: 'signed_in' as const };
+const lockedOut = { ...linked(summary(11, 'Partner price list', 'published'), 'no_sign_in'), id: '11111111-1111-4011-8011-111111111111', visibility: 'signed_in' as const, effective_visibility: 'signed_in' as const,
   visibility_warning: 'Nobody can sign in to Acme help yet: turn on Customer requests.' };
 const handlers = {
   'GET /api/v1/help-center': () => json(200, center),
@@ -51,11 +51,11 @@ test('in a reply, an article for signed-in customers links when someone can sign
     [`GET /api/v1/kb/articles/${lockedOut.id}`]: () => json(200, article({ ...lockedOut, body_md: 'Prices for partners.' })) });
   const onInsert = vi.fn();
   open({ onInsert });
-  const linked = await screen.findByRole('option', { name: 'Distributor credit notes' });
-  expect(linked).toHaveAccessibleDescription('Signed-in customers Links to a page the customer reads after signing in.');
+  const link = await screen.findByRole('option', { name: 'Distributor credit notes' });
+  expect(link).toHaveAccessibleDescription('Signed-in customers Links to a page the customer reads after signing in.');
   const text = screen.getByRole('option', { name: 'Partner price list' });
   expect(text).toHaveAccessibleDescription('Signed-in customers Inserts its text: this customer can’t sign in to read it.');
-  fireEvent.click(linked);
+  fireEvent.click(link);
   expect(onInsert).toHaveBeenLastCalledWith(`Distributor credit notes\n${members.url}`);
   fireEvent.click(text);
   await waitFor(() => expect(onInsert).toHaveBeenLastCalledWith('Prices for partners.'));
@@ -69,8 +69,9 @@ test('an article that links another leaves out the ones for signed-in customers'
 });
 
 test('an article for signed-in customers links only while the help center its address is on lets customers sign in', async () => {
-  serve({ ...handlers, 'GET /api/v1/help-center': () => json(200, { ...center, request_form: false }),
-    'GET /api/v1/kb/articles': () => json(200, { items: [members], next_cursor: null }) });
+  // Another help center it is on takes requests, so it carries no warning; the one of this conversation does not.
+  serve({ ...handlers, 'GET /api/v1/help-center': () => json(200, { ...center, request_form: true }),
+    'GET /api/v1/kb/articles': () => json(200, { items: [linked(members, 'no_sign_in')], next_cursor: null }) });
   open({ onInsert: vi.fn() });
   expect(await screen.findByRole('option', { name: 'Distributor credit notes' })).toHaveAccessibleDescription('Signed-in customers Inserts its text: this customer can’t sign in to read it.');
 });

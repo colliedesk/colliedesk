@@ -5,7 +5,7 @@ import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { noActions } from '../../lib/on-send';
 import { AttachmentsTooLargeError, AttachmentStorageError } from '../../api/attachments-error';
 import { OutboundRefusedError } from '../../api/outbound-error';
-import { json, serve, summary } from '../kb/kb.test.fixture';
+import { json, linked, serve, summary } from '../kb/kb.test.fixture';
 import { ReplyConflictError } from '../../api/client';
 import { presenceViewPart } from './presence-part';
 import { ReplyComposer, replyPickersPart } from './reply-composer';
@@ -550,7 +550,7 @@ function withQueries(node: ReactNode) {
 test('Articles links a published article at the cursor as its title and address on two lines, plain text for the mail', async () => {
   serve({
     'GET /api/v1/help-center': () => json(200, { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true, feedback_conversations: false, url: 'https://desk.example.com/help/acme' }),
-    'GET /api/v1/kb/articles': () => json(200, { items: [summary(7, 'Reset your password', 'published')], next_cursor: null }),
+    'GET /api/v1/kb/articles': () => json(200, { items: [linked(summary(7, 'Reset your password', 'published'))], next_cursor: null }),
   });
   const onSubmit = vi.fn();
   render(withQueries(<ReplyComposer onSubmit={onSubmit} />));
@@ -589,7 +589,7 @@ test('Escape closes the articles, leaves the draft alone and returns to the box;
 test('in the middle of a line the article gets lines of its own, so no word sticks to its address', async () => {
   serve({
     'GET /api/v1/help-center': () => json(200, { enabled: true, title: '', locale: 'en', require_approval: false, content_version: 1, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true, feedback_conversations: false, url: 'https://desk.example.com/help/acme' }),
-    'GET /api/v1/kb/articles': () => json(200, { items: [summary(7, 'Reset your password', 'published')], next_cursor: null }),
+    'GET /api/v1/kb/articles': () => json(200, { items: [linked(summary(7, 'Reset your password', 'published'))], next_cursor: null }),
   });
   render(withQueries(<ReplyComposer />));
   const body = screen.getByLabelText('Message body') as HTMLTextAreaElement;

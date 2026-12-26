@@ -111,6 +111,21 @@ type TrashedKBCollection struct {
 	PurgesAt  time.Time         `json:"purges_at"`
 }
 
+// KBArticleLink is an article's address on one help center, or the reason a customer cannot open it there.
+type KBArticleLink struct {
+	URL    *string `json:"url"`
+	Reason *string `json:"reason"`
+}
+
+// Reasons an article has no link on a help center (KBArticleLink), the first that holds.
+const (
+	KBNoLinkRestricted    = "restricted"
+	KBNoLinkNotPublished  = "not_published"
+	KBNoLinkHelpCenterOff = "help_center_off"
+	KBNoLinkNotShown      = "not_shown"
+	KBNoLinkNoSignIn      = "no_sign_in"
+)
+
 // KBArticleSummary is an article without its text, as lists show it.
 type KBArticleSummary struct {
 	ID           string `json:"id"`
@@ -132,6 +147,8 @@ type KBArticleSummary struct {
 	LastChange *KBArticleChange `json:"last_change"`
 	// URL is the public address on the help center; the API fills it in, the store does not know it.
 	URL string `json:"url"`
+	// Link is how a reply points a customer of one help center to the article; only on a list asked for it.
+	Link *KBArticleLink `json:"link,omitempty"`
 	// HasDraft is set while a published article has unpublished changes (KBArticle.Draft).
 	HasDraft bool `json:"has_draft"`
 	// Visibility is who the article itself is for (KBVisibilities); EffectiveVisibility is the most

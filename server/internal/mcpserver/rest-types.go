@@ -87,9 +87,11 @@ type restConversation struct {
 	AssigneeID *string                   `json:"assignee_id"`
 	Tags       []restTag                 `json:"tags"`
 	Group      *domain.ConversationGroup `json:"group"`
-	Channel    string                    `json:"channel"`
-	CreatedAt  time.Time                 `json:"created_at"`
-	UpdatedAt  time.Time                 `json:"updated_at"`
+	// HelpCenter is the help center it came in through; nil for none.
+	HelpCenter *domain.ConversationHelpCenter `json:"help_center"`
+	Channel    string                         `json:"channel"`
+	CreatedAt  time.Time                      `json:"created_at"`
+	UpdatedAt  time.Time                      `json:"updated_at"`
 	// LatestReplyNumber is the number of the newest reply, for seen_reply_number.
 	LatestReplyNumber int `json:"latest_reply_number"`
 	// DisplayRef is the code customers see and type back.

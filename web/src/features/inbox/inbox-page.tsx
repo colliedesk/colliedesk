@@ -480,7 +480,7 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
             afterResolve={afterResolve} onUnsentChange={setUnsent} onResolvePress={resolvePressed}
             resolveTells={noticesOf(selected)?.includes('resolved') ? selected.channel_ref?.name ?? messages.theChannel : undefined}
             aiDraftsFor={aiDrafts ? selected.id : undefined} aiDraftsOff={aiDrafts === false} agentId={currentAgentId}
-            findSent={onFindSent ? (key) => onFindSent(selected.id, key) : undefined} teammates={teammates} macroFor={selected.id} />
+            findSent={onFindSent ? (key) => onFindSent(selected.id, key) : undefined} teammates={teammates} macroFor={selected.id} helpCenter={selected.help_center} />
         </>}
       </div>
       {selected && <DetailsPanel autofix={autofix} conversation={selected} timezone={timezone} agents={agents} tags={tags} onUpdate={updateFromDetails} aiTriage={aiTriage} onTriageApplied={onTriageApplied} currentAgentId={currentAgentId} canManage={canManage} onTriageWaiting={setTriageWaiting}

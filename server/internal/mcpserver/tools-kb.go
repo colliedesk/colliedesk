@@ -81,6 +81,7 @@ type restKBArticle struct {
 	Position      int                   `json:"position"`
 	Title         string                `json:"title"`
 	Slug          string                `json:"slug"`
+	Link          *domain.KBArticleLink `json:"link"`
 	Status        string                `json:"status"`
 	PublishedAt   *string               `json:"published_at"`
 	UpdatedAt     string                `json:"updated_at"`
@@ -137,27 +138,28 @@ type kbAuthorChange struct {
 }
 
 type kbArticleRowOut struct {
-	ID            string               `json:"id"`
-	Number        int64                `json:"number"`
-	CollectionID  string               `json:"collection_id"`
-	CollectionIDs []string             `json:"collection_ids"`
-	Position      int                  `json:"position"`
-	Status        string               `json:"status"`
-	Slug          string               `json:"slug"`
-	PublishedAt   *string              `json:"published_at"`
-	UpdatedAt     string               `json:"updated_at"`
-	LastChange    *savedReplyChangeOut `json:"last_change"`
-	URL           string               `json:"url"`
-	TeamText      kbTitle              `json:"team_text"`
-	HasDraft      bool                 `json:"has_draft"`
-	DeletedAt     string               `json:"deleted_at,omitempty"`
-	DeletedBy     *string              `json:"deleted_by,omitempty"`
-	PurgesAt      string               `json:"purges_at,omitempty"`
-	Tags          []string             `json:"tags"`
-	Author        *kbAuthorOut         `json:"author"`
-	Languages     []kbLanguageOut      `json:"languages"`
-	Votes         *domain.KBVoteTally  `json:"votes,omitempty"`
-	OpenConflicts int                  `json:"open_conflicts"`
+	ID            string                `json:"id"`
+	Number        int64                 `json:"number"`
+	CollectionID  string                `json:"collection_id"`
+	CollectionIDs []string              `json:"collection_ids"`
+	Position      int                   `json:"position"`
+	Status        string                `json:"status"`
+	Slug          string                `json:"slug"`
+	PublishedAt   *string               `json:"published_at"`
+	UpdatedAt     string                `json:"updated_at"`
+	LastChange    *savedReplyChangeOut  `json:"last_change"`
+	URL           string                `json:"url"`
+	Link          *domain.KBArticleLink `json:"link,omitempty"`
+	TeamText      kbTitle               `json:"team_text"`
+	HasDraft      bool                  `json:"has_draft"`
+	DeletedAt     string                `json:"deleted_at,omitempty"`
+	DeletedBy     *string               `json:"deleted_by,omitempty"`
+	PurgesAt      string                `json:"purges_at,omitempty"`
+	Tags          []string              `json:"tags"`
+	Author        *kbAuthorOut          `json:"author"`
+	Languages     []kbLanguageOut       `json:"languages"`
+	Votes         *domain.KBVoteTally   `json:"votes,omitempty"`
+	OpenConflicts int                   `json:"open_conflicts"`
 	kbVisibilityOut
 }
 
@@ -185,7 +187,7 @@ func kbCollectionIDs(article restKBArticle) []string {
 
 func kbArticleRow(article restKBArticle) kbArticleRowOut {
 	out := kbArticleRowOut{ID: article.ID, Number: article.Number, CollectionID: article.CollectionID, CollectionIDs: kbCollectionIDs(article), Position: article.Position, Status: article.Status, Slug: article.Slug,
-		PublishedAt: article.PublishedAt, UpdatedAt: article.UpdatedAt, LastChange: changeOut(article.LastChange), URL: article.URL, TeamText: kbTitle{article.Title}, HasDraft: article.HasDraft, PurgesAt: article.PurgesAt,
+		PublishedAt: article.PublishedAt, UpdatedAt: article.UpdatedAt, LastChange: changeOut(article.LastChange), URL: article.URL, Link: article.Link, TeamText: kbTitle{article.Title}, HasDraft: article.HasDraft, PurgesAt: article.PurgesAt,
 		Tags: kbTags(article.Tags), Author: article.Author, Languages: article.Languages, Votes: article.Votes, OpenConflicts: article.OpenConflicts, kbVisibilityOut: article.kbVisibilityOut}
 	if out.Languages == nil {
 		out.Languages = []kbLanguageOut{}
@@ -406,8 +408,9 @@ func kbArticlesSearch(c *call, arguments map[string]any) (any, error) {
 		return kbArticlesTrash(c, arguments)
 	}
 	args, err := decodeArguments[struct {
-		Limit  int    `json:"limit"`
-		Cursor string `json:"cursor"`
+		Limit            int    `json:"limit"`
+		Cursor           string `json:"cursor"`
+		LinkHelpCenterID string `json:"link_help_center_id"`
 		kbArticleListArguments
 	}](arguments)
 	if err != nil {
@@ -419,6 +422,9 @@ func kbArticlesSearch(c *call, arguments map[string]any) (any, error) {
 	}
 	if args.Limit > 0 {
 		query.Set("limit", strconv.Itoa(args.Limit))
+	}
+	if args.LinkHelpCenterID != "" {
+		query.Set("link_help_center_id", args.LinkHelpCenterID)
 	}
 	return kbArticlePage(c, "/api/v1/kb/articles", query)
 }

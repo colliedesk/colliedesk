@@ -36,5 +36,8 @@ export const visibilityMessages = {
   // A reply to someone who can sign in on the help center links an article for signed-in customers; else its text.
   linkSignedIn: 'Links to a page the customer reads after signing in.',
   insertSignedIn: 'Inserts its text: this customer can’t sign in to read it.',
+  // The conversation's help center (the primary when it came through none) does not show the article, or is off.
+  insertNotShown: 'Inserts its text: not on this conversation’s help center.',
+  insertCenterOff: 'Inserts its text: this conversation’s help center is off.',
   insertFailed: 'Its text could not be read. Try again.',
 } as const;

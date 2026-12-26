@@ -13086,9 +13086,22 @@ export interface components {
             last_change: null | components["schemas"]["KBArticleChange"];
             /**
              * Format: uri
-             * @description The public address of the article, `<help center url>/a/<number>-<slug>` (see HelpCenter.url). It is the one to put in a reply. The help center shows the article there only while the article is published and the help center is on; a new slug is a new address, and the old one still leads to the article.
+             * @description The public address of the article, `<help center url>/a/<number>-<slug>` (see HelpCenter.url), on the primary help center. A reply to a customer takes `link.url` of a list asked with `link_help_center_id` instead. The help center shows the article there only while the article is published and the help center is on; a new slug is a new address, and the old one still leads to the article.
              */
             url: string;
+            /** @description Only on a list asked with link_help_center_id: how a reply points a customer of that help center to the article. */
+            link?: {
+                /**
+                 * Format: uri
+                 * @description Its address on that help center, which the customer can open (after signing in, for an article for signed-in customers); null when there is none.
+                 */
+                url: string | null;
+                /**
+                 * @description Why url is null: only help chat or the team sees the article (restricted), it is a draft, the help center is off (or is served below a primary that is off), none of its collections is shown there (not_shown), or it is for signed-in customers and that help center takes no Customer requests, so nobody can sign in. Put its text in the reply instead. Null with a url.
+                 * @enum {string|null}
+                 */
+                reason: "restricted" | "not_published" | "help_center_off" | "not_shown" | "no_sign_in" | null;
+            };
             /** @description The article is published and has unpublished changes (GET /api/v1/kb/articles/{id} returns them as draft). */
             has_draft: boolean;
             /** @description Its own visibility, as set on the article. */
@@ -31011,6 +31024,8 @@ export interface operations {
                 state?: components["parameters"]["KBListState"];
                 /** @description The order without `q`; ignored with `q`. */
                 sort?: components["parameters"]["KBListSort"];
+                /** @description Adds `link` to every article: its address on this help center, for a reply to a customer of it (`help_center` of the conversation; primary when that is null). It filters nothing. One deleted since counts as the primary; an id the workspace never had answers 404. */
+                link_help_center_id?: string;
                 limit?: number;
                 /** @description The next_cursor of the previous page. */
                 cursor?: string;
@@ -31036,6 +31051,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     createKBArticle: {

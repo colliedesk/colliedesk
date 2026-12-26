@@ -358,6 +358,9 @@ func (a *API) listKBArticles(response http.ResponseWriter, request *http.Request
 		addressKBArticle(home, &items[index])
 		ids[index] = items[index].ID
 	}
+	if on := query.Get("link_help_center_id"); on != "" && !a.linkKBArticles(response, request, on, ids, items) {
+		return
+	}
 	votes, err := a.store.KBArticleVoteTotals(request.Context(), principal(request).Workspace.ID, ids)
 	if err != nil {
 		writeKBError(response, err)
@@ -368,6 +371,44 @@ func (a *API) listKBArticles(response http.ResponseWriter, request *http.Request
 		items[index].Votes = &tally
 	}
 	writeJSON(response, http.StatusOK, map[string]any{"items": items, "next_cursor": optionalString(next)})
+}
+
+// linkKBArticles fills in how a reply to a customer of help center on (an id, or primary) points to each
+// article: its address there, or why there is none. On a failure it answers and reports false.
+func (a *API) linkKBArticles(response http.ResponseWriter, request *http.Request, on string, ids []string, items []domain.KBArticleSummary) bool {
+	if on != store.PrimaryHelpCenterKey && !uuidShape.MatchString(on) {
+		writeError(response, http.StatusBadRequest, "invalid_request", "link_help_center_id is a help center's id (GET /api/v1/help-centers), or primary.")
+		return false
+	}
+	center, err := a.store.KBLinkCenter(request.Context(), principal(request).Workspace.ID, on, ids)
+	if err != nil {
+		writeKBError(response, err)
+		return false
+	}
+	home := helpcenter.HelpCenterAddress(a.config.Origin, a.config.HelpCenterDomain, center.Site)
+	for index := range items {
+		item := &items[index]
+		reason := ""
+		switch {
+		case item.EffectiveVisibility != domain.KBVisibleEveryone && item.EffectiveVisibility != domain.KBVisibleSignedIn:
+			reason = domain.KBNoLinkRestricted
+		case item.Status != "published":
+			reason = domain.KBNoLinkNotPublished
+		case !center.Open:
+			reason = domain.KBNoLinkHelpCenterOff
+		case !center.Shown[item.ID]:
+			reason = domain.KBNoLinkNotShown
+		case item.EffectiveVisibility == domain.KBVisibleSignedIn && !center.Site.RequestForm:
+			reason = domain.KBNoLinkNoSignIn
+		}
+		if reason != "" {
+			item.Link = &domain.KBArticleLink{Reason: &reason}
+			continue
+		}
+		address := home + helpcenter.ArticlePath(item.Number, item.Slug)
+		item.Link = &domain.KBArticleLink{URL: &address}
+	}
+	return true
 }
 
 // addressKBArticle fills in the article's public address below home, the workspace's help center
