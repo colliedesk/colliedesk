@@ -140,8 +140,11 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
   const layout = useRef<HTMLDivElement>(null);
   const retrying = useRef(false);
   const retryCollections = () => { retrying.current = true; void collections.refetch(); };
+  // Read on every render, before the effect asks: the query tells the page only of the fields it reads, and a retry that
+  // fails with the old collections still listed changes no other.
+  const { isFetching } = collections;
   useEffect(() => {
-    if (!retrying.current || collections.isFetching) return;
+    if (!retrying.current || isFetching) return;
     retrying.current = false;
     if (document.activeElement !== document.body) return;
     const places = collections.isError ? '.kb-collections-failed button' : '.kb-tree-link[aria-current], .kb-phone-collections select';

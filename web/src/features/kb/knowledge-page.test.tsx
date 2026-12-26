@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { KnowledgeRoute } from './knowledge-page';
 import { PermissionsContext } from '../../lib/permissions-context';
@@ -386,4 +386,26 @@ test('a retry that brings the collections leaves the focus where the person move
   arrive(json(200, { items: collections }));
   expect(await screen.findByRole('combobox', { name: 'Collection' })).toBeInTheDocument();
   expect(box).toHaveFocus();
+});
+
+test('a retry that fails while the old collections are still listed is over: nothing done later moves the focus to Try again', async () => {
+  let fails = false;
+  let asked = 0;
+  serve({ ...base, 'GET /api/v1/kb/collections': () => { asked += 1; return fails ? refusal(500, 'internal', 'Something went wrong') : json(200, { items: collections }); } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const page = (search: KnowledgeSearch) => <QueryClientProvider client={client}><KnowledgeRoute search={search} /></QueryClientProvider>;
+  const { rerender } = render(page({}));
+  await screen.findByRole('combobox', { name: 'Collection' });
+  fails = true;
+  await act(async () => { await client.invalidateQueries({ queryKey: ['kb-collections'] }); });
+  const retry = await screen.findByRole('button', { name: 'Try again' });
+  retry.focus();
+  fireEvent.click(retry);
+  await waitFor(() => expect(asked).toBe(3));
+  await waitFor(() => expect(client.isFetching({ queryKey: ['kb-collections'] })).toBe(0));
+  // The person taps an empty part of the page, then the page changes for another reason.
+  act(() => (document.activeElement as HTMLElement).blur());
+  rerender(page({ status: 'published' }));
+  await screen.findByRole('button', { name: 'Try again' });
+  expect(document.body).toHaveFocus();
 });
