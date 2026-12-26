@@ -170,8 +170,9 @@ export function KBToast({ text, undo, onUndo, onDismiss }: { text: string; undo?
 export interface HeadProps {
   current: 'articles' | 'media' | 'languages' | 'templates' | 'reviews' | 'searches' | 'gaps' | 'settings';
   heading: string;
-  // articles counts the live articles, from the collections; the Media tab has no count the API gives.
-  articles?: number;
+  // articles counts the live articles, from the collections: null while it is not known, left out by a page that shows
+  // no count. The Media tab has no count the API gives.
+  articles?: number | null;
   actions?: ReactNode;
 }
 
@@ -213,7 +214,7 @@ export function KBHead({ current, heading, articles, actions }: HeadProps) {
       <nav className="kb-sections" aria-label={mediaMessages.sections} ref={nav} onScroll={measure} onKeyUp={(event) => { if (event.key === 'Tab') bringIn(event.target as Element); }} data-pending={pending || undefined}
         data-more-start={(!pending && edges.start) || undefined} data-more-end={(!pending && edges.end) || undefined}>
         {holds('kb_articles:read') && <a href="/knowledge" aria-current={current === 'articles' ? 'page' : undefined}>
-          {mediaMessages.articlesTab}{articles !== undefined && <span className="kb-count-tag">{articles.toLocaleString('en')}</span>}</a>}
+          {mediaMessages.articlesTab}{articles !== undefined && <span className="kb-count-tag">{articles?.toLocaleString('en')}</span>}</a>}
         {holds('kb_media:read') && <a href="/knowledge/media" aria-current={current === 'media' ? 'page' : undefined}>{mediaMessages.mediaTab}</a>}
         {holds('kb_articles:read') && holds('help_center:read') && <a href="/knowledge/languages" aria-current={current === 'languages' ? 'page' : undefined}>{translationMessages.languagesTab}</a>}
         {holds('kb_articles:read') && <a href="/knowledge/templates" aria-current={current === 'templates' ? 'page' : undefined}>{templateMessages.templatesTab}</a>}

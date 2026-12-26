@@ -205,7 +205,7 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
   const newCollection = () => { setProblem(undefined); setForm(form === 'new' ? null : 'new'); };
   return (
     <main className="kb-frame kb-articles-page" aria-labelledby="kb-heading">
-      <KBHead current="articles" heading={kbMessages.heading} articles={collections.isSuccess ? total : undefined} actions={<>
+      <KBHead current="articles" heading={kbMessages.heading} articles={collections.isSuccess ? total : null} actions={<>
         <button type="button" aria-haspopup="dialog" aria-label={kbMessages.trash} onClick={() => setTrashOpen(true)}><Icon name="trash" /><span className="kb-label">{kbMessages.trash}</span></button>
         {creates && !noCollections && <NewArticleMenu collectionId={selected?.collection.id} defaultTemplateId={selected?.collection.default_template_id} />}
       </>} />

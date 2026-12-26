@@ -240,3 +240,20 @@ test('a tab reached with the keyboard is brought into the row sideways, clear of
     restore.forEach((undo) => undo());
   }
 });
+
+test('an article count that is still on its way hides no tab: its place is kept in the Articles tab', async () => {
+  server([], false);
+  const row = (articles: HeadProps['articles']) => <QueryClientProvider client={client}><PermissionsContext.Provider value={me.permissions}><KBHead current="articles" heading="Knowledge base" articles={articles} /></PermissionsContext.Provider></QueryClientProvider>;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { rerender } = render(row(null));
+  const nav = screen.getByRole('navigation', { name: 'Knowledge base sections' });
+  await waitFor(() => expect(nav).not.toHaveAttribute('data-pending'));
+  for (const name of ['Articles', 'Media', 'Languages', 'Templates']) expect(link(nav, name), name).not.toHaveAttribute('inert');
+  const place = link(nav, 'Articles')!.querySelector('.kb-count-tag');
+  expect(place).toBeInTheDocument();
+  expect(link(nav, 'Articles')).toHaveTextContent(/^Articles$/);
+  // The count fills the place that was kept, it adds none.
+  rerender(row(3));
+  expect(link(nav, 'Articles')!.querySelector('.kb-count-tag')).toBe(place);
+  expect(place).toHaveTextContent('3');
+});

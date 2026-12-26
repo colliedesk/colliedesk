@@ -772,3 +772,9 @@ unanswered and catches a loader that waits without a cap). Measured on 2026-12-1
 `collie serve` (Chromium, 1,280 px, Apple M4, 3 runs): Inbox → rail Knowledge base, click to the tabs on screen
 99–119 ms without a hover first, 24–63 ms with one; the row never waited in either. First bundle 204,327 → 204,394
 bytes (the loader and its dynamic import).
+
+Articles and Media show the article count in the Articles tab, and it comes with the collections, later than the tabs.
+Its place is kept from the start, three digits wide, so the tabs show at once and the count moves none of them (issue
+#951). Waiting for the count with the tabs after it unseen, as for Reviews, was tried and dropped: with a slow answer it
+hid tabs that were already on screen on a move inside the app. A count of 1,000 or more is wider than its place and
+still moves the tabs after it once.
