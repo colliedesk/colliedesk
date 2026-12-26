@@ -8,6 +8,10 @@
 .billing-trial-line { border-bottom: 1px solid var(--line); padding-bottom: var(--space-5); color: var(--text-2); font-size: var(--fs-small); }
 .billing-trial-line strong { color: var(--text-1); font-weight: 600; }
 .billing-trial-line > span:not(.sep) { white-space: nowrap; }
+/* What the end of the trial means: its own line under the facts, and it wraps. */
+.billing-trial-line > span.billing-trial-end { flex-basis: 100%; margin-top: var(--space-1); white-space: normal; }
+/* On a touch screen its link is 44px tall without moving the line. */
+@media (pointer: coarse), (max-width: 44rem) { .billing-trial-end a { padding-block: 14px; margin-block: -14px; } }
 .billing-trial-line .sep { padding: 0 var(--space-2); color: var(--text-3); }
 
 /* S2. Plan picker: the base of a card (a grid of its rows) ... */

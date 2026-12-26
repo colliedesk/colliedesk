@@ -21,6 +21,8 @@ Every new cloud workspace starts a 14-day free trial with every feature, for up 
 - Anyone can close the banner with its **×** button. This browser remembers it for that workspace.
   The banner comes back once when three days are left, because the workspace then locks. A storage
   warning stays until you free space or choose a plan.
+- **Settings → Plan and billing** says for the whole trial what happens at its end: the workspace locks and
+  nothing is deleted. **Export all data** there leads to the [export](export.md), for someone who may export.
 - A workspace that imports its history from Freshdesk gets a longer trial: 30 days in total, once.
   The banner then says the trial was extended.
 - One trial per email address. Writing the address with capitals, a `+tag` or (for Gmail) dots does

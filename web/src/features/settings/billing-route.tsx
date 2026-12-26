@@ -73,7 +73,7 @@ export function BillingRoute({ checkoutReturned = false }: BillingRouteProps) {
   if (switchedOff && billing.data.status === 'none') return notEnabled;
   const workspaceId = me.data?.workspace.id ?? '';
   const closeWelcome = () => { markWelcomeSeen(workspaceId); setWelcomeClosed(true); };
-  return <BillingPage sandbox={me.data?.workspace?.sandbox} note={me.data?.workspace?.sandbox ? <SandboxNote page="billing" /> : undefined} billing={billing.data} switchedOff={switchedOff} importDone={importDone} timezone={me.data?.timezone ?? 'UTC'} checkoutReturned={returned}
+  return <BillingPage sandbox={me.data?.workspace?.sandbox} note={me.data?.workspace?.sandbox ? <SandboxNote page="billing" /> : undefined} billing={billing.data} canExport={can(me.data, 'workspace:export')} switchedOff={switchedOff} importDone={importDone} timezone={me.data?.timezone ?? 'UTC'} checkoutReturned={returned}
     pendingPlan={returned ? readPendingCheckout() : undefined} freshdeskAgents={imports.data ? freshdeskAgentCount(imports.data.items) : undefined} placesLeft={placesLeft}
     welcome={returned && !welcomeClosed && !hasSeenWelcome(workspaceId)} onWelcomeDone={closeWelcome} preferredPlan={readPlanIntent()}
     checkoutFailed={failed} portalFailed={portalFailed} starting={starting} onCheckout={start} onRetryCheckout={retry} onCheckAgain={() => void billing.refetch()}

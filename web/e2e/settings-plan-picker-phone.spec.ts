@@ -45,3 +45,22 @@ test('on a phone the plan card fills the screen, leads, and its interval choice 
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll').toBe(true);
 });
+
+for (const [name, viewport] of [['a desktop', { width: 1280, height: 800 }], ['a phone', { width: 390, height: 844 }]] as const) {
+  test(`on ${name} a trial reads what its end means on Plan and billing, and the export is one press away`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const suffix = uniqueSuffix();
+    expect((await signUp(page, provider, `trial-end-${suffix}@example.com`, `Trial end ${suffix}`)).status()).toBe(201);
+    await page.goto(`${baseURL}/settings/billing`);
+    const line = page.locator('.billing-trial-end');
+    await expect(line).toHaveText(/^Then the workspace locks\. Nothing is deleted\. Export all data: One ZIP file with all your data, in an open format\.$/);
+    const [card, end] = await Promise.all([page.locator('.billing-trial-line').boundingBox(), line.boundingBox()]);
+    expect(end!.x + end!.width, 'the line wraps inside its card').toBeLessThanOrEqual(card!.x + card!.width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no sideways scroll').toBe(true);
+    const link = line.getByRole('link', { name: 'Export all data' });
+    const target = await link.evaluate((element) => Array.from(element.getClientRects(), (box) => box.height)[0]);
+    if (viewport.width < 600) expect(target, 'a touch target').toBeGreaterThanOrEqual(44);
+    await link.click();
+    await expect(page.getByRole('heading', { name: 'Export all data' })).toBeInViewport();
+  });
+}

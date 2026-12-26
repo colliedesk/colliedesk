@@ -111,6 +111,17 @@ test('a failed checkout is said under the plans and Try again starts the same pl
   expect(api.startCheckout.mock.calls).toEqual([['founding'], ['founding']]);
 });
 
+test.each([
+  ['an admin is led to the export', permissionsOf('admin'), 1],
+  ['a role that manages billing without the export permission is not', permissionsOf('admin').filter((name) => name !== 'workspace:export'), 0],
+] as const)('what happens at the end of the trial: %s', async (_who, permissions, links) => {
+  api.me.mockResolvedValue({ ...me('admin'), permissions });
+  api.billing.mockResolvedValue(free);
+  renderRoute();
+  expect(await screen.findByText(/Then the workspace locks\. Nothing is deleted\./)).toBeInTheDocument();
+  expect(screen.queryAllByRole('link', { name: 'Export all data' })).toHaveLength(links);
+});
+
 test('an agent is told billing is for admins and the billing API is never called', async () => {
   api.me.mockResolvedValue(me('agent'));
   renderRoute();
