@@ -1843,6 +1843,7 @@ type Sink interface {
 	SavedView(SavedView) error
 	ArrivalRule(ArrivalRule) error
 	ConversationRuleRun(ConversationRuleRun) error
+	Webhook(Webhook) error
 	KBTemplate(KBTemplate) error
 	KBTemplateVersion(KBTemplateVersion) error
 	KBCollection(KBCollection) error
@@ -1917,6 +1918,22 @@ type Sink interface {
 	BeginConversation(ConversationHead) error
 	Message(Message) error
 	EndConversation(timeEntries []domain.TimeEntry, statusChanges []StatusChange) error
+}
+
+// Webhook is an address of another system that is told about conversations (docs/user/webhooks.md).
+// Its signing secret is never exported, nor its delivery log.
+type Webhook struct {
+	ID               string     `json:"id"`
+	Name             string     `json:"name"`
+	URL              string     `json:"url"`
+	Events           []string   `json:"events"`
+	IncludeMessage   bool       `json:"include_message"`
+	Enabled          bool       `json:"enabled"`
+	OffReason        *string    `json:"off_reason"`
+	OffAt            *time.Time `json:"off_at"`
+	CreatedByAgentID *string    `json:"created_by_agent_id"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 // ArrivalRule is a rule that routes a customer's message as it opens a conversation (docs/user/rules.md):

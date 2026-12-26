@@ -334,7 +334,9 @@ the same result. The workspace's sessions, agent tokens and unused invite links 
 everyone in it signs in again (an admin prints a link with `collie pair`), and AI agents need new
 tokens. An AI feature's automatic mode (suggestions applied by themselves) comes back off, and every
 lookup server (the MCP servers AI reads customer data from) comes back turned off, and every AI
-procedure comes back not live; an admin turns them on again. Anything that workspace wrote after the backup is gone.
+procedure comes back not live; an admin turns them on again. Every [webhook](../user/webhooks.md) comes
+back turned off and what waited to be sent is not sent, so nothing reaches another system until an admin
+checks the address and turns it on. Anything that workspace wrote after the backup is gone.
 
 ## From a clone
 

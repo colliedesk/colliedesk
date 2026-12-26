@@ -2,6 +2,7 @@ package netguard
 
 import (
 	"net"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -69,6 +70,28 @@ func TestLinkableOriginTakesAPrivateAddressOnAPrivateNetworkOnly(t *testing.T) {
 			if got := LinkableOrigin(origin, private); got != expect {
 				t.Errorf("LinkableOrigin(%q, %v) = %v, want %v", origin, private, got, expect)
 			}
+		}
+	}
+}
+
+func TestCheckURLSaysWhyAnAddressMayNotBeDialled(t *testing.T) {
+	for address, want := range map[string][2]bool{ // blocked, insecure
+		"https://hooks.example.com/x": {false, false},
+		"http://hooks.example.com/x":  {false, true},
+		"https://127.0.0.1/x":         {true, false},
+		"http://localhost:5678/x":     {true, true},
+		"https://n8n.localhost/x":     {true, false},
+		"https://169.254.169.254/":    {true, false},
+		"https://[::1]/":              {true, false},
+		"https://10.0.0.5/":           {true, false},
+	} {
+		parsed, err := url.Parse(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		blocked, insecure := CheckURL(parsed)
+		if blocked != want[0] || insecure != want[1] {
+			t.Errorf("%s: blocked=%v insecure=%v, want %v %v", address, blocked, insecure, want[0], want[1])
 		}
 	}
 }

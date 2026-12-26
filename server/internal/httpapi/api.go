@@ -13,6 +13,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/channels/zalo"
 	"github.com/colliedesk/colliedesk/server/internal/livechat"
 	"github.com/colliedesk/colliedesk/server/internal/netguard"
+	"github.com/colliedesk/colliedesk/server/internal/webhooks"
 	"io"
 	"log/slog"
 	"net"
@@ -290,7 +291,10 @@ type API struct {
 	testMessages *webFormLimiter
 	// migrationRequests limits the Freshdesk migration requests a workspace sends per hour.
 	migrationRequests *webFormLimiter
-	polar             *polar.Client
+	// webhookTests limits the test events a workspace sends per minute; webhookSender sends them.
+	webhookTests  *webFormLimiter
+	webhookSender webhooks.Sender
+	polar         *polar.Client
 	// resend verifies sending domains through the provider; nil when RESEND_API_KEY is not set.
 	resend   *resend.Client
 	founding *foundingState
@@ -441,7 +445,8 @@ func New(pool *pgxpool.Pool, config Config) *Server {
 	}
 	api := &API{config: config, now: clock, limits: limits, exports: carry.exports, exportLinks: carry.exportLinks, webForms: carry.webForms, webFormClients: carry.webFormClients,
 		domainChecks: carry.domainChecks, providerChecks: carry.providerChecks, cursorCalls: carry.cursorCalls, problemReports: carry.problemReports, oauth: carry.oauth,
-		testMessages: carry.testMessages, migrationRequests: carry.migrationRequests, helpCenterPages: carry.helpCenterPages, helpCenterSearches: carry.helpCenterSearches, helpCenterVotes: carry.helpCenterVotes, helpCenterSuggestions: carry.helpCenterSuggestions, helpCenterRequests: carry.helpCenterRequests,
+		testMessages: carry.testMessages, migrationRequests: carry.migrationRequests, webhookTests: carry.webhookTests,
+		webhookSender: webhooks.NewSender(config.AI.AllowPrivateBaseURLs, nil, nil), helpCenterPages: carry.helpCenterPages, helpCenterSearches: carry.helpCenterSearches, helpCenterVotes: carry.helpCenterVotes, helpCenterSuggestions: carry.helpCenterSuggestions, helpCenterRequests: carry.helpCenterRequests,
 		requestSuggestions: carry.requestSuggestions, requestsAvoided: carry.requestsAvoided,
 		helpCenterHostLookups: carry.helpCenterHostLookups, channelFileLookups: carry.channelFileLookups, certificateNotes: carry.certificateNotes, operatorSignIns: carry.operatorSignIns, operatorSignInIPs: carry.operatorSignInIPs, refusedLinks: carry.refusedLinks, mailImageLimits: carry.mailImageLimits, liveChecks: carry.liveChecks,
 		alerted: carry.alerted, kbUploads: carry.kbUploads, kbUploadStart: carry.kbUploadStart, dispatches: carry.dispatches, founding: carry.founding, helpChat: carry.helpChat,
@@ -562,6 +567,9 @@ func New(pool *pgxpool.Pool, config Config) *Server {
 		// filed for a person to approve into the same refusal.
 		mux.Handle(route.Method+" "+route.Pattern, api.featureGate(route.Route, api.authorize(route.Route, route.handler)))
 	}
+	// A provider's own webhook this server has not set up (billing, Resend) is not there: without this,
+	// the routes of the workspace's webhooks, which share the path, would answer 405 for it.
+	mux.HandleFunc("POST /api/v1/webhooks/{provider}", http.NotFound)
 	// The CORS preflight of the public web form is sent by the browser, never by an agent.
 	mux.HandleFunc("OPTIONS "+webFormSubmitPattern, api.preflightWebForm)
 	mux.HandleFunc("OPTIONS "+webFormChannelPattern, api.preflightWebForm)
@@ -714,6 +722,14 @@ func Routes() []Route {
 		{http.MethodPatch, "/api/v1/rules/{id}", auth.PermissionSession},
 		{http.MethodDelete, "/api/v1/rules/{id}", auth.PermissionSession},
 		{http.MethodPost, "/api/v1/rules/{id}/restore", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/webhooks", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/webhooks", auth.PermissionSession},
+		{http.MethodPatch, "/api/v1/webhooks/{id}", auth.PermissionSession},
+		{http.MethodDelete, "/api/v1/webhooks/{id}", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/webhooks/{id}/secret", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/webhooks/{id}/test", auth.PermissionSession},
+		{http.MethodGet, "/api/v1/webhooks/{id}/deliveries", auth.PermissionSession},
+		{http.MethodPost, "/api/v1/webhooks/{id}/deliveries/resend", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/kb/collections", auth.PermissionSession},
 		{http.MethodPost, "/api/v1/kb/collections", auth.PermissionSession},
 		{http.MethodGet, "/api/v1/kb/collections/trash", auth.PermissionSession},
