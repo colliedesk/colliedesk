@@ -15,6 +15,7 @@ import { SettingsEditsProvider } from './settings-edits';
 import { SettingsNav } from './settings-nav';
 import { slotInput } from './ai-slot-input';
 import { PlusIcon } from './ai-icons';
+import { canAddProvider } from './ai-no-keys';
 import { Features } from './ai-features';
 import { Usage, recentMonths } from './ai-usage-panel';
 import { Providers } from './ai-providers-panel';
@@ -60,6 +61,8 @@ export function AIPage(props: AIPageProps) {
   const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'automatic' } | { kind: 'auto-triage' | 'auto-draft' | 'auto-send'; slot: AISlot } | { kind: 'key' | 'delete'; provider: AIProvider }>();
   const ids = { tabs: useId(), views: useId() };
   const full = settings ? settings.providers.length >= settings.provider_limit : false;
+  // Where nobody can add a provider, the Providers tab says why beside its button, and no other tab offers it.
+  const canAdd = !settings || canAddProvider(settings);
   // With no provider at all the Features tab carries its own Add provider in a notice, so the tab row does not repeat it.
   const noProvider = Boolean(settings) && settings?.providers.length === 0 && !settings?.server;
   const tabs: { id: AITab; label: string; count?: number }[] = [
@@ -79,14 +82,14 @@ export function AIPage(props: AIPageProps) {
     setTab(next);
     if (next === 'usage') props.onUsageMonth(month);
   };
-  const openAdd = () => { setTab('providers'); setDialog({ kind: 'add' }); };
+  const openAdd = () => { setTab('providers'); if (canAdd) setDialog({ kind: 'add' }); };
   // A step taken from the Backtest tab moves the page to another tab, so the control that took it is gone: the
   // focus goes to the tab it opened, and back to it when the Add provider dialog it opened closes.
   const backAfterAdd = useRef(false);
   const focusTab = (id: AITab) => requestAnimationFrame(() => document.getElementById(tabID(ids.tabs, id))?.focus());
   const backtestSteps = {
     openFeatures: () => { show('features'); focusTab('features'); },
-    addProvider: () => { backAfterAdd.current = true; openAdd(); },
+    addProvider: () => { openAdd(); if (canAdd) backAfterAdd.current = true; else focusTab('providers'); },
   };
   const closeAdd = () => {
     setDialog(undefined);
@@ -115,8 +118,8 @@ export function AIPage(props: AIPageProps) {
           {!settings ? (!props.loadFailed && <div className="ai-loading" aria-busy="true" />) : <>
             <div className="ai-tabs-row">
               <Tabs label={m.tabs} tabs={tabs} value={tab} onChange={show} prefix={ids.tabs} />
-              {isAdmin && !(tab === 'features' && noProvider) && tab !== 'lookups' && tab !== 'procedures' && <button type="button" className="ai-add" aria-label={m.addProvider} onClick={openAdd} disabled={full}
-                aria-describedby={full ? 'ai-limit-why' : undefined}><PlusIcon /><span className="ai-wide">{m.addProvider}</span><span className="ai-narrow">{m.addShort}</span></button>}
+              {isAdmin && !(tab === 'features' && noProvider) && tab !== 'lookups' && tab !== 'procedures' && (canAdd || tab === 'providers') && <button type="button" className="ai-add" aria-label={m.addProvider} onClick={openAdd} disabled={full || !canAdd}
+                aria-describedby={full ? 'ai-limit-why' : canAdd ? undefined : 'ai-no-keys-why'}><PlusIcon /><span className="ai-wide">{m.addProvider}</span><span className="ai-narrow">{m.addShort}</span></button>}
             </div>
             {props.error && <p role="alert" className="error-copy">{props.error}</p>}
             <div role="tabpanel" id={panelID(ids.tabs, tab)} aria-labelledby={tabID(ids.tabs, tab)} className="ai-panel-stack">

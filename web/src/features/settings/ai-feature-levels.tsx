@@ -9,6 +9,7 @@ import { money, parts } from './ai-level-dialogs';
 import type { Part } from './ai-level-dialogs';
 import { slotInput } from './ai-slot-input';
 import { useInstantSave } from './settings-edits';
+import { whyNoProvider } from './ai-no-keys';
 import { autoLock, readyArticles, workspaceLock } from './auto-send-state';
 import type { AutoSendState } from './auto-send-state';
 
@@ -23,7 +24,7 @@ export function AutoTriage({ slot, settings, isAdmin, locked, hasProvider, onTur
   const level: AILevel = slot.enabled ? slot.default_level : 'off';
   const on = level === 'auto';
   const id = useId();
-  const why = !hasProvider ? m.autoNeedsProvider : !slot.enabled ? m.autoNeedsFeature : undefined;
+  const why = !hasProvider ? whyNoProvider(settings, m.autoNeedsProvider) : !slot.enabled ? m.autoNeedsFeature : undefined;
   const chosen = slot.auto_parts.length > 0 ? slot.auto_parts : (['tags', 'priority'] as Part[]);
   const toggle = (part: Part) => {
     const next = chosen.includes(part) ? chosen.filter((item) => item !== part) : [...chosen, part];
@@ -54,10 +55,10 @@ export function AutoTriage({ slot, settings, isAdmin, locked, hasProvider, onTur
 // IntakeDefault is what intake does where no chat channel says otherwise: the channel's rules alone, or
 // the rules with AI's suggestion in Review. Deciding by itself (Auto) is set on each channel, where its
 // readiness is known.
-export function IntakeDefault({ slot, locked, hasProvider, onSet }: { slot: AISlot; locked: boolean; hasProvider: boolean; onSet: (level: AILevel) => void }) {
+export function IntakeDefault({ slot, settings, locked, hasProvider, onSet }: { slot: AISlot; settings: AISettings; locked: boolean; hasProvider: boolean; onSet: (level: AILevel) => void }) {
   const level: AILevel = slot.enabled && slot.default_level !== 'auto' ? slot.default_level : 'off';
   const id = useId();
-  const why = !hasProvider ? m.autoNeedsProvider : !slot.enabled ? m.intakeNeedsFeature : undefined;
+  const why = !hasProvider ? whyNoProvider(settings, m.autoNeedsProvider) : !slot.enabled ? m.intakeNeedsFeature : undefined;
   return (
     <div className="ai-auto">
       <div className="ai-auto-lead"><strong id={id}>{m.levelHeading}</strong><HelpTip label={m.levelHeading} text={m.intakeChatOnly} /></div>
@@ -117,7 +118,7 @@ export function AutoDraft({ slot, settings, isAdmin, locked, hasProvider, autoSe
   const sends = level === 'auto';
   const on = level === 'suggest' || sends;
   const limits = settings.automatic;
-  const why = !hasProvider ? m.autoNeedsProvider : !slot.enabled ? m.autoDraftNeedsFeature : undefined;
+  const why = !hasProvider ? whyNoProvider(settings, m.autoNeedsProvider) : !slot.enabled ? m.autoDraftNeedsFeature : undefined;
   const half = settings.allowance ? money(Math.floor(settings.allowance.limit_micro_usd / 2)) : null;
   const pausedDay = on && limits.drafts_paused_until !== null;
   const pausedHalf = on && !pausedDay && limits.drafts_reserved_until !== null;

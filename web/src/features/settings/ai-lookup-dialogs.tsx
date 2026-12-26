@@ -5,10 +5,9 @@ import { aiLookupApi } from '../../api/ai-lookups';
 import type { AILookupServer, AILookupServerInput, AILookupServerList, AILookupTool } from '../../api/ai-lookups';
 import { InvalidRequestError } from '../../api/client';
 import { useCreateAction } from '../../api/use-create';
-import { selfHostGuide } from '../../lib/self-host-guide';
+import { NoKeysText } from './ai-no-keys';
 import { Field } from '../../ui/dialog';
 import { HelpTip } from '../../ui/help-tip';
-import { aiMessages } from './ai-messages';
 import { aiLookupMessages as m } from './ai-lookup-messages';
 import { allowedTools, choiceOnOpen, reviewedTools, ToolPicker, unsaid } from './ai-lookup-tools';
 import type { Choice, Choices } from './ai-lookup-tools';
@@ -233,8 +232,7 @@ export function AddServerDialog({ list, provider, timezone, anyScheme, onClose }
   }
   return <Dialog title={m.addHeading} titleTip={<HelpTip label={m.heading} text={m.tip} link={lookupDocs} />} help={m.step1} onClose={onClose} onSubmit={() => void submit()}
     footer={<><button type="button" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={busy || (noKeys && auth !== 'none')}>{busy ? m.checking : m.checkContinue}</button></>}>
-    {noKeys && <div className="notice notice-danger" role="alert"><span><strong>{aiMessages.noKeysNotice}</strong> {aiMessages.noKeysBody}{' '}
-      <a href={selfHostGuide('environment-variables.md', 'variables')} target="_blank" rel="noopener noreferrer">{aiMessages.noKeysGuide}</a></span></div>}
+    {noKeys && <div className="notice notice-danger" role="alert"><span><NoKeysText /></span></div>}
     {error?.field === 'form' && <BoxError>{error.text}</BoxError>}
     <Field label={m.address} id={`${id}-url`} error={fieldError('url')} help={m.addressHelp}>
       {(attrs) => <input {...attrs} type="url" inputMode="url" value={url} placeholder={m.addressPlaceholder} disabled={busy} autoFocus

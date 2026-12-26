@@ -4,6 +4,7 @@ import { aiApi } from '../../api/ai';
 import type { AISettings, AISlotInput } from '../../api/ai';
 import { messages } from '../../messages';
 import { ClockIcon, ExternalLinkIcon, MailIcon, SparklesIcon } from '../../ui/icons';
+import { canAddProvider, NoKeysText } from '../settings/ai-no-keys';
 import { slotInput } from '../settings/ai-slot-input';
 import { failureReason } from './failure-reason';
 import { FlowActions } from './setup-flow-actions';
@@ -93,11 +94,15 @@ export function AIDraftsStep({ state, workspace, moves }: { state: string; works
   const sentID = useId();
   const on = state === 'on';
   const unavailable = state === 'unavailable';
+  // Without a key ring nobody can add a key: the step says so, and only a server that lets workspaces use a model
+  // server without a key still sends the person to add one.
+  const noKeys = unavailable && settings.data?.can_store_keys === false;
+  const blocked = noKeys && settings.data !== undefined && !canAddProvider(settings.data);
   const source = settings.data ? draftInput(settings.data) : undefined;
   const { to, short } = settings.data ? recipient(settings.data, source) : { to: m.yourProvider, short: m.yourProvider };
   const turnOn = () => source && setLevel.mutate({ ...source, enabled: true, default_level: 'suggest' });
   const turnOff = () => draft && setLevel.mutate({ ...slotInput(draft), default_level: 'off' });
-  const primary = on
+  const primary = on || blocked
     ? <button type="button" className="primary-action" onClick={moves.next}>{moves.nextLabel}</button>
     : unavailable
       ? <a className="button primary-action" href="/settings/ai" target="_blank" rel="noopener noreferrer">{m.addProvider} <ExternalLinkIcon /><span className="sr-only">{m.newTab}</span></a>
@@ -117,12 +122,13 @@ export function AIDraftsStep({ state, workspace, moves }: { state: string; works
       {setLevel.isError && <p role="alert" className="error-copy">{on ? m.offFailed : m.failed}</p>}
       {settings.isError && !settings.data && <p role="alert" className="error-copy">{m.settingsFailed(failureReason(settings.error))}{' '}
         <button type="button" className="link-action" onClick={() => void settings.refetch()}>{messages.tryAgain}</button></p>}
-      <dl className="setup-facts">
+      {noKeys && <div className="setup-thin" role="note"><p><NoKeysText /></p></div>}
+      {!noKeys && <dl className="setup-facts">
         <div id={sentID}><dt>{m.sentTitle}</dt><dd>{m.sent(unavailable ? m.yourProvider : to)}{unavailable ? '' : on ? m.sentRecorded : m.sentConsent}</dd></div>
         {settings.data && <div><dt>{m.costTitle}</dt><dd>{costText(settings.data, source)}</dd></div>}
-      </dl>
+      </dl>}
     </div>
-    <FlowActions back={moves.back} later={on ? undefined : moves.later} primary={primary} pinned
+    <FlowActions back={moves.back} later={on || blocked ? undefined : moves.later} primary={primary} pinned
       note={on || unavailable ? undefined : <>{m.consentLine(short)} <a href={`#${sentID}`}>{m.whatIsSent}</a></>} />
   </>;
 }

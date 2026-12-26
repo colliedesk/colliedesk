@@ -72,7 +72,7 @@ export function FeatureSheet({ slot, settings, isAdmin, busy, onClose, onSetSlot
       {slot.slot === 'draft' && draftReadiness}
       {slot.slot === 'triage' && <AutoTriage slot={slot} settings={settings} isAdmin={isAdmin} locked={locked} hasProvider={choices.length > 0}
         onTurnOn={() => onConfirmAuto(slot)} onSet={(input) => onSetAuto('triage', { ...slotInput(slot), ...input })} />}
-      {slot.slot === 'intake' && <IntakeDefault slot={slot} locked={locked} hasProvider={choices.length > 0}
+      {slot.slot === 'intake' && <IntakeDefault slot={slot} settings={settings} locked={locked} hasProvider={choices.length > 0}
         onSet={(level) => onSetAuto('intake', { ...slotInput(slot), default_level: level })} />}
       {slot.slot === 'intake' && <IntakeSources settings={settings} isAdmin={isAdmin} onSourceConsent={onSourceConsent} />}
       {/* The help center's chat has no level per channel. */}

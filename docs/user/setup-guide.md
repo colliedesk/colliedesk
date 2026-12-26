@@ -127,7 +127,8 @@ Each screen shows:
     channels** back to **Off**, as Settings does; drafts on request stay as they were. When the AI settings
     cannot be read, the step says why, with **Try again**. With no import and no published help center article, a note says drafts have little to read
     yet; turning on still works. On a server without built-in AI, **Add a provider** opens Settings →
-    AI & agents in a new tab, and you can skip the step.
+    AI & agents in a new tab, and you can skip the step. When the server cannot store API keys either, the
+    step says so and who can fix it, and its button goes to the next step.
   - **Set reply targets** ("Choose when a reply is due"): three presets side by side, each with the
     reply and resolve target of every priority. A day is one business day of the hours the preset applies
     with: 9 hours for 09:00 to 18:00, 12 hours for 08:00 to 20:00. When days differ, it is the length most
