@@ -69,6 +69,8 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `knowledge base list: tags set in the editor, a hidden column stays hidden after a reload, and a saved view opens its filters again` (`web/e2e/knowledge-base-list.spec.ts`)
 - `knowledge base Filters: a date group's title spans the menu and From and To share a row (1440 px)` (`web/e2e/knowledge-base-filters-layout.spec.ts`)
 - `knowledge base Filters: a date group's title spans the menu and From and To share a row (390 px)` (`web/e2e/knowledge-base-filters-layout.spec.ts`)
+- `knowledge base collections that fail to load: a phone says so in the place of the picker, and Try again brings the picker (390 px)` (`web/e2e/knowledge-base-collections-error.spec.ts`)
+- `knowledge base collections that fail to load: a wide window says so once in the collections column, and Try again brings the tree (1280 px)` (`web/e2e/knowledge-base-collections-error.spec.ts`)
 - `knowledge base search: the icon sits inside the field on Articles, Media and the media picker (1280 px)` (`web/e2e/knowledge-base-search-icon.spec.ts`)
 - `knowledge base search: the icon sits inside the field on Articles, Media and the media picker (390 px)` (`web/e2e/knowledge-base-search-icon.spec.ts`)
 - `knowledge base search: a typed query does not make Articles or Media scroll sideways (700 px)` (`web/e2e/knowledge-base-search-icon.spec.ts`)

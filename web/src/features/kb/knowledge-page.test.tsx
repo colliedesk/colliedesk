@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { KnowledgeRoute } from './knowledge-page';
 import { PermissionsContext } from '../../lib/permissions-context';
@@ -430,4 +430,70 @@ test('a published article with unpublished changes says so in the list, and the 
   expect(screen.queryByRole('button', { name: /^Move Reset your password/ })).not.toBeInTheDocument();
   fireEvent.click(within(filter).getByRole('radio', { name: 'Published' }));
   expect(navigate).toHaveBeenLastCalledWith({ to: '/knowledge', search: { collection: ids.setup, status: 'published', has_draft: undefined }, replace: false });
+});
+
+test('collections that fail to load say so once with Try again, and a retry never drops the focus', async () => {
+  let fails = true;
+  serve({ ...base, 'GET /api/v1/kb/collections': async () => {
+    // An answer takes a moment, as a server's does: the message is gone while the retry is on its way.
+    await new Promise((done) => setTimeout(done, 20));
+    return fails ? refusal(500, 'internal', 'Something went wrong') : json(200, { items: collections });
+  } });
+  open();
+  const failed = 'The collections could not be loaded.';
+  expect(await screen.findByRole('alert')).toHaveTextContent(`${failed} Try again`);
+  const retry = () => screen.getByRole('button', { name: 'Try again' });
+
+  // It fails again: the person is back on Try again, and the message still stands once.
+  const first = retry();
+  first.focus();
+  fireEvent.click(first);
+  await waitFor(() => expect(first).not.toBeInTheDocument());
+  await waitFor(() => expect(retry()).toHaveFocus());
+  expect(screen.getAllByText(failed, { exact: false })).toHaveLength(1);
+
+  // It works: the message goes, and the focus is on the collections (jsdom has no width, so on the phone's picker).
+  fails = false;
+  fireEvent.click(retry());
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Collection' })).toHaveFocus());
+  expect(screen.queryByText(failed, { exact: false })).not.toBeInTheDocument();
+});
+
+test('a retry that brings the collections leaves the focus where the person moved it meanwhile', async () => {
+  let answer: () => Response | Promise<Response> = () => refusal(500, 'internal', 'Something went wrong');
+  serve({ ...base, 'GET /api/v1/kb/collections': () => answer() });
+  open();
+  const retry = await screen.findByRole('button', { name: 'Try again' });
+  let arrive!: (response: Response) => void;
+  answer = () => new Promise((done) => { arrive = done; });
+  retry.focus();
+  fireEvent.click(retry);
+  const box = screen.getByRole('searchbox', { name: 'Search articles' });
+  box.focus();
+  await waitFor(() => expect(arrive).toBeDefined());
+  arrive(json(200, { items: collections }));
+  expect(await screen.findByRole('combobox', { name: 'Collection' })).toBeInTheDocument();
+  expect(box).toHaveFocus();
+});
+
+test('a retry that fails while the old collections are still listed is over: nothing done later moves the focus to Try again', async () => {
+  let fails = false;
+  let asked = 0;
+  serve({ ...base, 'GET /api/v1/kb/collections': () => { asked += 1; return fails ? refusal(500, 'internal', 'Something went wrong') : json(200, { items: collections }); } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const page = (search: KnowledgeSearch) => <QueryClientProvider client={client}><KnowledgeRoute search={search} /></QueryClientProvider>;
+  const { rerender } = render(page({}));
+  await screen.findByRole('combobox', { name: 'Collection' });
+  fails = true;
+  await act(async () => { await client.invalidateQueries({ queryKey: ['kb-collections'] }); });
+  const retry = await screen.findByRole('button', { name: 'Try again' });
+  retry.focus();
+  fireEvent.click(retry);
+  await waitFor(() => expect(asked).toBe(3));
+  await waitFor(() => expect(client.isFetching({ queryKey: ['kb-collections'] })).toBe(0));
+  // The person taps an empty part of the page, then the page changes for another reason.
+  act(() => (document.activeElement as HTMLElement).blur());
+  rerender(page({ status: 'published' }));
+  await screen.findByRole('button', { name: 'Try again' });
+  expect(document.body).toHaveFocus();
 });

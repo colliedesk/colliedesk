@@ -141,6 +141,23 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
   // shown after its move leaves the focus on the list's heading.
   const focusHeading = () => document.getElementById('kb-articles-heading')?.focus();
   const moves = useOrderMoves(refresh, focusHeading);
+  // Try again leaves the page while the collections load. When the answer is in, the focus goes to what took its place,
+  // unless the person moved on: Try again once more, or the picker (phone) or the tree (wide), whichever this width shows.
+  const layout = useRef<HTMLDivElement>(null);
+  const retrying = useRef(false);
+  const retryCollections = () => { retrying.current = true; void collections.refetch(); };
+  // Read on every render, before the effect asks: the query tells the page only of the fields it reads, and a retry that
+  // fails with the old collections still listed changes no other.
+  const { isFetching } = collections;
+  useEffect(() => {
+    if (!retrying.current || isFetching) return;
+    retrying.current = false;
+    if (document.activeElement !== document.body) return;
+    const places = collections.isError ? '.kb-collections-failed button' : '.kb-tree-link[aria-current], .kb-phone-collections select';
+    // focus() does nothing on a control that is not displayed, so only the one on screen takes it.
+    layout.current?.querySelectorAll<HTMLElement>(places).forEach((place) => place.focus());
+    if (document.activeElement === document.body) focusHeading();
+  });
   // A collection sorted by title or date orders itself: nothing to move by hand.
   const sortedBy = selected && selected.collection.article_order !== 'manual' ? selected.collection.article_order : undefined;
   const ordered = selected && !sortedBy && !filtersBeyondCollection(search) ? selected : undefined;
@@ -199,15 +216,15 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
       </div>}
       {trashOpen && <KBTrash timezone={timezone} onChanged={() => void refresh()} onClose={closeTrash} />}
       <OrderAnnouncement message={moves.message} />
-      <div className="kb-art-layout">
+      <div className="kb-art-layout" ref={layout}>
         <nav className="kb-collections" aria-labelledby="kb-collections-heading" onChange={typedInForm} data-form={creates && form === 'new' ? 'true' : undefined}
-          data-empty={creates && noCollections && form !== 'new' ? 'true' : undefined}>
+          data-empty={creates && noCollections && form !== 'new' ? 'true' : undefined} data-failed={collections.isError || undefined}>
           <div className="kb-collections-head">
             <h2 id="kb-collections-heading">{kbMessages.collections}</h2>
             {creates && <button type="button" className="icon-button" aria-label={kbMessages.newCollection} data-tip={kbMessages.newCollection} aria-expanded={form === 'new'} onClick={newCollection}><Icon name="plus" /></button>}
           </div>
-          {collections.isError && <p role="alert" className="error-copy">{kbMessages.collectionsFailed}{' '}
-            <button type="button" className="link-action" onClick={() => void collections.refetch()}>{kbMessages.retry}</button></p>}
+          {collections.isError && <p role="alert" className="error-copy kb-collections-failed">{kbMessages.collectionsFailed}{' '}
+            <button type="button" className="link-action" onClick={retryCollections}>{kbMessages.retry}</button></p>}
           {creates && form === 'new' && <CollectionForm tree={tree} onSubmit={save} onCancel={() => setForm(null)} />}
           {noCollections && <p className="muted-copy">{creates ? <>{kbMessages.noCollections} <HelpTip label={kbMessages.collections} text={kbMessages.noCollectionsTip} /></> : kbMessages.noCollectionsYet}</p>}
           {nodes.length > 0 && <div className="kb-tree-scroll"><CollectionTree tree={tree} total={total} selected={search.collection} hrefTo={(collection?: KBCollection) => collectionHref(search, collection?.id)} /></div>}
@@ -218,7 +235,7 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
             onConfirm={setConfirming} onDelete={() => void remove(selected.collection)}
             order={siblingIds.length > 1 && <OrderButtons text ids={siblingIds} id={selected.collection.id} name={selected.collection.name} busy={moves.moving} onAnnounce={moves.announce}
               focus={moves.focus} onMove={(_next, step) => moveCollection(selected, step)} />} />}
-          {!selected && <h2 id="kb-articles-heading" className="sr-only">{kbMessages.allArticles}</h2>}
+          {!selected && <h2 id="kb-articles-heading" className="sr-only" tabIndex={-1}>{kbMessages.allArticles}</h2>}
           <div className="kb-list-tools" role="search">
             {nodes.length > 0 && <span className="kb-phone-collections">
               <select aria-label={kbMessages.collection} value={search.collection ?? ''} onChange={(event) => setSearch({ collection: event.target.value || undefined })}>
