@@ -26,6 +26,7 @@ Customers leaving Freshdesk judge Colliedesk in their first hour. Tag `@onboardi
 - `golden path: a new team signs up on the cloud, imports Freshdesk in the app, reconcile OK, answers its first conversation by email` (`web/e2e/onboarding-golden-path.spec.ts`; after the baseline, the first AI backtest of #99: drafts were off at the import, so it is run from Results, then its report and one conversation side by side)
 - `link errors: expired, reused, revoked, mistyped, missing and another workspace's link explain themselves` (`web/e2e/onboarding-link-errors.spec.ts`)
 - `test message: a new cloud workspace sends itself a test message from the empty inbox, answers it on the trial, and the reply is delivered` (`web/e2e/onboarding-test-message.spec.ts`)
+- `check forwarding: the email to the support address comes back through the mailbox, and the step says that forwarding works` (`web/e2e/onboarding-test-message.spec.ts`)
 - `operator console: the installer's operator link signs in, the operator sets SMTP and sends a test, the change applies without a restart, history restores the previous version` (`web/e2e/onboarding-operator-console.spec.ts`)
 - `setup plan: sign-up answers shape the plan, import, invite, a saved reply and tags, the first answer, and the plan is complete` (`web/e2e/onboarding-setup-plan.spec.ts`)
 - `Move my data for me asks tickets, renewal and what hurts most, and the request to support carries them` (`web/e2e/onboarding-setup-plan.spec.ts`)

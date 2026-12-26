@@ -82,7 +82,8 @@ app first, ask it how to start: the server tells the model to read the [setup st
 (`colliedesk_setup_progress_get`) and help with the one recommended, for email by giving you the
 support address to forward to (`colliedesk_email_channel_get`), sending a test message that opens a
 first conversation (`colliedesk_email_test_message_send`) and reading Google's forwarding
-confirmation code (`colliedesk_email_forwarding_confirmation_get`).
+confirmation code (`colliedesk_email_forwarding_confirmation_get`). Once you turned forwarding on, it can
+check that it works (`colliedesk_email_forwarding_check_send`).
 
 A workspace you sign up for from an AI app (Colliedesk Cloud, when the sign-in starts on the app's
 **Allow** page) starts with three sample conversations, so the app has something to work on at once.
@@ -361,6 +362,7 @@ which toolset a task needs.
 | `colliedesk_email_channel_update` | inbox | Connects the email channel or changes the support address or the sender name | `channels:update` |
 | `colliedesk_email_domain_verify` | inbox | Checks the DNS record that verifies the sending domain | `channels:update` |
 | `colliedesk_email_test_message_send` | inbox | Sends your own address a test email that opens a conversation you can answer | `conversations:update` |
+| `colliedesk_email_forwarding_check_send` | inbox | Emails the support address a check that comes back when the mailbox forwards | `channels:update` |
 | `colliedesk_email_forwarding_confirmation_get` | inbox | Reads the code and link Gmail sent to confirm forwarding to an email channel | `channels:read` |
 | `colliedesk_billing_get` | workspace | Shows the plan, trial and seats on the hosted cloud | `billing:read` |
 | `colliedesk_imports_list` | imports | Lists imports | `imports:read` |

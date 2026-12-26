@@ -347,6 +347,9 @@ export const emailChannelSettingsSchema = z.object({
   smtp: z.object({ configured: z.boolean(), host: z.string(), port: z.number().int(), starttls: z.boolean(), authenticated: z.boolean() }),
   // An older server says nothing of forwarding: the inbox then says nothing of the old help desk.
   mail_through_mailbox: z.boolean().catch(true),
+  // An older server cannot check: no button.
+  forwarding_check: z.object({ available: z.boolean(), sent_at: z.string().datetime().nullable(), arrived_at: z.string().datetime().nullable() })
+    .catch({ available: false, sent_at: null, arrived_at: null }),
   answers_before_forwarding: z.enum(['colliedesk', 'support_mailbox']).catch('colliedesk'),
   // A malformed mailbox is dropped alone, so the line still names the others.
   mail_switch: z.object({

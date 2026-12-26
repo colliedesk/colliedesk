@@ -42,7 +42,9 @@ const (
 		`"items":{"type":"object"}},` +
 		`"domain":{"type":"string"},"domain_verified":{"type":"boolean"},"dns_record_name":{"type":"string"},"dns_record_value":{"type":"string"},` +
 		`"smtp_configured":{"type":"boolean"},"sending_from":{"type":["string","null"]},` +
-		`"mail_through_mailbox":{"type":"boolean","description":"Whether customer mail has arrived through the support mailbox. Until it has, new customer mail may still arrive in the team's old help desk; a test message does not count. On Colliedesk Cloud a person moves the mail by forwarding the support mailbox to hosted_address. A mailbox cannot forward to inbound_url, an HTTP address: a self-hosted server needs a forwarder that posts each mail to inbound_url with the channel's inbound secret (docs/self-host/email.md)."},` +
+		`"mail_through_mailbox":{"type":"boolean","description":"Whether customer mail has arrived through the support mailbox. Until it has, new customer mail may still arrive in the team's old help desk; a test message does not count, a forwarding check that came back does. On Colliedesk Cloud a person moves the mail by forwarding the support mailbox to hosted_address. A mailbox cannot forward to inbound_url, an HTTP address: a self-hosted server needs a forwarder that posts each mail to inbound_url with the channel's inbound secret (docs/self-host/email.md)."},` +
+		`"forwarding_check":{"type":"object","required":["available","sent_at","arrived_at"],"description":"The latest colliedesk_email_forwarding_check_send: arrived_at is set once it came back through the support mailbox, usually within a minute, which proves the forwarding. available false: this server cannot send one, or the support address has no mailbox to forward.",` +
+		`"properties":{"available":{"type":"boolean"},"sent_at":{"type":["string","null"]},"arrived_at":{"type":["string","null"]}}},` +
 		`"mail_switch":{"type":"object","required":["imported","mailboxes"],"description":"The workspace's support mailboxes whose customer mail does not arrive here yet, the same for every email channel; the inbox shows one line while mailboxes is not empty. A hosted forwarding address has no mailbox to move and is never listed.",` +
 		`"properties":{"imported":{"type":"boolean","description":"Whether the workspace finished an import from another help desk (not undone)."},` +
 		`"mailboxes":{"type":"array","items":{"type":"object","required":["channel_id","name","support_address","old_help_desk"],"properties":{"channel_id":{"type":"string"},"name":{"type":"string"},"support_address":{"type":"string"},` +
@@ -312,6 +314,20 @@ func emailTestMessageSendSpec() Spec {
 		Input:  emailChannelInput,
 		Output: `{"type":"object","required":["conversation_id","message_id","sent_to"],"properties":{"conversation_id":{"type":"string"},"message_id":{"type":"string"},"sent_to":{"type":"string"}}}`,
 		run:    emailTestMessageSend,
+	}
+}
+
+func emailForwardingCheckSendSpec() Spec {
+	return Spec{
+		Name:  "colliedesk_email_forwarding_check_send",
+		Title: "Check that the support mailbox forwards",
+		Description: `After the person turned on forwarding, email a short check to the channel's support address. If the mailbox forwards, it comes back by itself: ` +
+			`read forwarding_check.arrived_at with colliedesk_email_channel_get about a minute later. Still null after two minutes: ask the person to look in that mailbox, also in spam, ` +
+			`for "Colliedesk forwarding check". There: the mailbox does not forward yet. Not there: the support address is misspelled. It opens no conversation. Five per workspace an hour.`,
+		REST:   []string{"POST /api/v1/channels/{id}/email/forwarding-check"},
+		Input:  `{"type":"object","additionalProperties":false,"required":["channel_id"],"properties":{"channel_id":{"type":"string",` + uuid + `,"description":"The email channel: channel_id in colliedesk_email_channel_get (or colliedesk_channels_list)."}}}`,
+		Output: `{"type":"object","required":["sent_to","sent_at"],"properties":{"sent_to":{"type":"string"},"sent_at":{"type":"string"}}}`,
+		run:    emailForwardingCheckSend,
 	}
 }
 

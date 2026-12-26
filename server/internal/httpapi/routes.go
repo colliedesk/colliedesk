@@ -83,7 +83,7 @@ func (a *API) routeSpecs() []routeSpec {
 		a.previewFix, a.sendFix, a.retryFix, a.cancelFix, a.markFixDeployed, a.unmarkFixDeployed, a.linkFixPullRequest, a.unlinkFixPullRequest,
 		a.enableFixConnector, a.disableFixConnector, a.checkFixConnector, a.setCursorKey, a.removeCursorKey,
 		a.sendTestMessage, a.sendTestMessage,
-		a.getForwardingConfirmation,
+		a.getForwardingConfirmation, a.sendForwardingCheck,
 		a.listRoles, a.createRole, a.getRole, a.updateRole, a.deleteRole, a.resetRole, a.restoreRole, a.setAgentRoles,
 		a.createReplyDraft,
 		a.restoreAIDraft, a.downloadAIDraftFile,

@@ -48,9 +48,11 @@ type emailChannelSettings struct {
 	// mailbox connection, shown under its provider.
 	Gmail     gmailSettings     `json:"gmail"`
 	Microsoft microsoftSettings `json:"microsoft"`
-	// MailThroughMailbox is set once customer mail arrived through the support mailbox (store.Delivery.Forwarded's
+	// MailThroughMailbox is set once customer mail or a forwarding check arrived through the support mailbox (store.Delivery.Forwarded's
 	// rule); until then new mail may still reach the old help desk.
 	MailThroughMailbox bool `json:"mail_through_mailbox"`
+	// ForwardingCheck is the latest "Check forwarding" message of the channel.
+	ForwardingCheck forwardingCheck `json:"forwarding_check"`
 	// AnswersBeforeForwarding is where the customer's answer to a reply goes until then: "colliedesk" when this
 	// server receives its platform reply addresses, else "support_mailbox".
 	AnswersBeforeForwarding string `json:"answers_before_forwarding"`
@@ -192,6 +194,7 @@ func (a *API) writeEmailSettings(response http.ResponseWriter, request *http.Req
 	for _, item := range state.Channels {
 		if channel != nil && item.ChannelID == channel.ChannelID {
 			settings.MailThroughMailbox = item.Forwarded
+			settings.ForwardingCheck = forwardingCheck{Available: a.canCheckForwarding(channel), SentAt: item.Check.SentAt, ArrivedAt: item.Check.ArrivedAt}
 		}
 		kbTaken = kbTaken || item.HostedLocal == email.KBLocal
 	}

@@ -614,6 +614,12 @@ type EmailChannel struct {
 	UpdatedAt        time.Time `json:"updated_at"`
 }
 
+// ForwardingCheck is the latest "Check forwarding" message of an email channel: when it left for the support
+// address, and when it came back through the mailbox's forwarding (nil while it has not).
+type ForwardingCheck struct {
+	SentAt, ArrivedAt *time.Time
+}
+
 // DNSRecord is one record the email provider asks the workspace to publish, with its last reported status.
 type DNSRecord struct {
 	Record   string `json:"record"`

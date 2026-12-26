@@ -14,6 +14,9 @@ const (
 	DropMailerDaemon  = "mailer_daemon"
 	DropOwnMessage    = "own_message"
 	DropOwnAddress    = "own_address"
+	// DropForwardingCheck is the "Check forwarding" message back through the support mailbox: it proves that
+	// the mailbox forwards here and is nobody's to answer.
+	DropForwardingCheck = "forwarding_check"
 )
 
 var (
