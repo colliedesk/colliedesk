@@ -3,11 +3,10 @@ import { months, renewalMonth } from './renewal-month';
 import { aboutMessages, moveMessages as m } from './setup-plan-messages';
 
 // The answers about the team, as a person edits them: only what they touched, over what is saved. An answer that
-// arrives from elsewhere (an AI agent, another admin, the poll) shows, and is never sent back as a change.
+// arrives from elsewhere (an AI agent, another admin, the poll) shows, and is never sent back as a change: a save sends
+// the edits and nothing else.
 export type AnswerEdits = Partial<Omit<OnboardingAnswers, 'answered_at'>>;
 export const edited = (saved: OnboardingAnswers, edits: AnswerEdits) => ({ ...saved, ...edits });
-export const changedAnswers = (saved: OnboardingAnswers, edits: AnswerEdits): AnswerEdits =>
-  Object.fromEntries((Object.keys(edits) as (keyof AnswerEdits)[]).filter((key) => edits[key] !== saved[key]).map((key) => [key, edits[key]]));
 
 export type PlanningAnswer = 'tickets_per_month' | 'renewal_month' | 'pain';
 export const planningAnswers: PlanningAnswer[] = ['tickets_per_month', 'renewal_month', 'pain'];

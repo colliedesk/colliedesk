@@ -6,7 +6,7 @@ import type { OnboardingAnswers, SetupProgress } from '../../api/schemas';
 import { setupPlanApi } from '../../api/setup-plan';
 import { Choice } from '../../ui/choice';
 import { aboutMessages as m } from './setup-plan-messages';
-import { TeamAnswerFields, changedAnswers, edited, planningAnswers } from './team-answer-fields';
+import { TeamAnswerFields, edited, planningAnswers } from './team-answer-fields';
 import type { AnswerEdits } from './team-answer-fields';
 import { FlowActions } from './setup-flow-actions';
 import './setup-plan.css';
@@ -46,12 +46,11 @@ export function AboutTeam({ progress, edit, timezone, navigate, heading }: About
     if (saving || waiting) return;
     // Text that is no number ("2-3") reads as empty; the browser says so in badInput.
     if (number.current?.validity.badInput || (count !== null && (!Number.isInteger(count) || count < 1 || count > 1000))) { refuseNumber(); return; }
-    const changed = changedAnswers(saved, edits);
-    if (Object.keys(changed).length === 0) { navigate('/setup'); return; }
+    if (Object.keys(edits).length === 0) { navigate('/setup'); return; }
     setSaving(true);
     setFailed(false);
     setInvalid(false);
-    setupPlanApi.setAnswers(changed).then(() => client.invalidateQueries({ queryKey: ['setup'] }).then(() => navigate('/setup')), (error: unknown) => {
+    setupPlanApi.setAnswers(edits).then(() => client.invalidateQueries({ queryKey: ['setup'] }).then(() => navigate('/setup')), (error: unknown) => {
       const fields = error instanceof InvalidRequestError ? (error.detail?.fields as Record<string, unknown> | undefined) : undefined;
       if (fields?.agent_count !== undefined) refuseNumber();
       else setFailed(true);
@@ -66,7 +65,7 @@ export function AboutTeam({ progress, edit, timezone, navigate, heading }: About
   const size = count === null ? '' : m.sizes.find((item) => count >= item.value && count <= item.max)?.label ?? '';
   const label = failed ? m.tryAgain : saving ? m.saving : edit ? m.save : m.seePlan;
   return <form className="about-team" onSubmit={submit} noValidate>
-    <div className="setup-flow-title"><h1 ref={heading} tabIndex={-1}>{m.title}</h1><p className="setup-flow-lead">{m.lead}</p></div>
+    <div className="setup-flow-title"><h1 ref={heading} tabIndex={-1}>{m.title}</h1><p className="setup-flow-lead">{edit ? m.leadEdit : m.lead}</p></div>
     <div className="about-control">
       <fieldset><legend className="about-question">{m.people}</legend>
         <Choice legend={m.teamSize} hideLegend items={m.sizes.map((item) => ({ value: item.label, label: item.label }))} value={size}

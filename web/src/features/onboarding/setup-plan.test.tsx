@@ -351,6 +351,29 @@ test('an answer that arrives from elsewhere while About your team is open is sho
   await waitFor(() => expect(calls.map((call) => call.body)).toEqual([{ current_tool: 'zendesk' }]));
 });
 
+test.each([{ pain: 'cost' as const }, { renewal_month: '2027-03' }, { current_tool: 'zendesk' as const }])('one answer of any kind (%o) is enough for the plan to offer Edit answers, though the summary may leave it out', (answer) => {
+  serve();
+  plan(setupProgress({}, { answers: { ...noAnswers, ...answer }, summary: null }));
+  expect(screen.getByRole('link', { name: 'Edit answers' })).toHaveAttribute('href', '/setup/about/agents?edit=1');
+  expect(screen.queryByRole('link', { name: 'Answer 2 questions' })).not.toBeInTheDocument();
+});
+
+test('an answer taken back after a request that failed is cleared before the next one goes out', async () => {
+  let fail = true;
+  const sent = { tool: 'zendesk', tool_name: null, freshdesk_address: null, times: '', requested_at: '2026-12-02T09:00:00Z' };
+  const calls = serve({ 'PATCH /api/v1/workspace/onboarding': () => json(200, noAnswers),
+    'POST /api/v1/billing/migration-request': () => (fail ? json(500, {}) : json(201, sent)) });
+  wrap(<MoveMyData progress={{ answers: { ...noAnswers, current_tool: 'zendesk' }, migration_request: null }} canRequest canAnswer timezone="UTC" open />);
+  fireEvent.change(screen.getByLabelText(optional.pain), { target: { value: 'cost' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send to Colliedesk' }));
+  await screen.findByRole('alert');
+  fail = false;
+  fireEvent.change(screen.getByLabelText(optional.pain), { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(calls.map((call) => call.method)).toEqual(['PATCH', 'POST', 'PATCH', 'POST']));
+  expect(calls[2].body).toEqual({ pain: null });
+});
+
 test('Edit answers shows every answer given, also those asked in Move my data, and each can be cleared', async () => {
   const calls = serve({ 'PATCH /api/v1/workspace/onboarding': () => json(200, noAnswers) });
   about({ ...noAnswers, current_tool: 'zendesk', renewal_month: '2027-03' }, true);

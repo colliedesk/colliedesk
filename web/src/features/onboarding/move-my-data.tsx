@@ -10,7 +10,7 @@ import { CheckCircleIcon, CircleAlertIcon, HandIcon } from '../../ui/icons';
 import { Field } from '../../ui/dialog';
 import { HelpTip } from '../../ui/help-tip';
 import { billingMessages as b } from '../settings/billing-messages';
-import { TeamAnswerFields, changedAnswers, edited, planningAnswers } from './team-answer-fields';
+import { TeamAnswerFields, edited, planningAnswers } from './team-answer-fields';
 import type { AnswerEdits } from './team-answer-fields';
 import { moveMessages as m, planMessages as p } from './setup-plan-messages';
 import '../settings/purchase.css';
@@ -82,9 +82,8 @@ export function MoveMyData({ progress, canRequest, canAnswer, timezone, open: st
     if (tool === 'other' && name.trim() === '') { setErrors({ name: m.toolNameMissing }); nameField.current?.focus(); return; }
     setErrors({});
     const input = { tool, times: times.trim(), ...(tool === 'freshdesk' ? { freshdesk_address: address.trim() } : {}), ...(tool === 'other' ? { tool_name: name.trim() } : {}) };
-    const changed = changedAnswers(progress.answers, edits);
     setSaving(true);
-    (Object.keys(changed).length > 0 ? setupPlanApi.setAnswers(changed) : Promise.resolve()).finally(() => setSaving(false)).then(() => send.run(input)).then(() => {
+    (Object.keys(edits).length > 0 ? setupPlanApi.setAnswers(edits) : Promise.resolve()).finally(() => setSaving(false)).then(() => send.run(input)).then(() => {
       setSentTimes(times.trim());
       setOpen(false);
       setFocusOn('sent');

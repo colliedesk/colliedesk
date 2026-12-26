@@ -87,6 +87,8 @@ export function SetupPlan({ progress, me, heading, navigate }: { progress: Setup
   // The test message is for the first reply still to come.
   const tryReply = plan.some((step) => step.key === 'first_reply' && !stepIsSettled(step)) && progress.steps.some((step) => step.key === 'email' && canAnswerTest(step.state, step.detail));
   const timezone = me.timezone;
+  const { answered_at: _seen, ...answers } = progress.answers;
+  const answered = progress.summary !== null || Object.values(answers).some((answer) => answer !== null);
   // Dismissing a step and the About your team answers are the workspace's (workspace:update): a person without it
   // gets neither, instead of a press that can only fail.
   const canChange = can(me, 'workspace:update');
@@ -94,8 +96,9 @@ export function SetupPlan({ progress, me, heading, navigate }: { progress: Setup
   return <>
     <div className="setup-flow-title">
       <h1 ref={heading} tabIndex={-1}>{p.title}</h1>
-      <div className="plan-summary">{progress.summary
-        ? <><p className="setup-flow-lead">{progress.summary}</p>{canChange && <a className="link-action" href="/setup/about/agents?edit=1">{p.editAnswers}</a>}</>
+      {/* The summary leaves out what hurts most: any answer opens Edit answers, so each can be changed and cleared. */}
+      <div className="plan-summary">{answered
+        ? <>{progress.summary && <p className="setup-flow-lead">{progress.summary}</p>}{canChange && <a className="link-action" href="/setup/about/agents?edit=1">{p.editAnswers}</a>}</>
         : canChange && <><p className="setup-flow-lead">{p.empty}</p><a className="link-action" href="/setup/about/agents">{p.answerQuestions}</a></>}</div>
     </div>
     {tryReply && <TryReply navigate={navigate} />}

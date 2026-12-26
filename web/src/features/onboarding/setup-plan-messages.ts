@@ -42,6 +42,7 @@ const noAnswer = 'No answer';
 export const aboutMessages = {
   title: 'About your team',
   lead: 'Your setup plan follows these two answers.',
+  leadEdit: 'Change or clear any answer. Your setup plan follows.',
   people: 'How many people answer support?',
   tool: 'What do you use for support today?',
   noAnswer,
