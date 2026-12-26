@@ -83,7 +83,7 @@ Decisions and traps only. Code: `server/internal/email` (parse, compose, SMTP, c
   and body (`email_channels.forwarding_check_code`, one per support address, so a late check still counts; a
   new address clears it). The email type's parser drops the message as `forwarding_check` when it carries the
   code, comes from that sender and is not `direct`. A person who forwards it by hand is another sender, so
-  it stays ordinary mail: it says nothing about the mailbox's own forwarding. The journal entry is the
+  it opens a conversation marked `direct`: it says nothing about the mailbox's own forwarding. The journal entry is the
   proof (`channel_inbound_events_forwarding_checks`); it has no message, so milestones and the trial's
   activation do not see it. The check goes through `mailgate`, five an hour per workspace, because the
   address is whatever an admin typed.

@@ -322,13 +322,9 @@ func (s snapshot) ownAddress(address string) bool {
 	return slices.ContainsFunc(s.Own, func(own string) bool { return mailpkg.SameMailbox(address, own) })
 }
 
-// forwardingCheck reports whether parsed is the channel's forwarding check back through its mailbox. A
-// mailbox that forwards by itself keeps the sender; a person who sends the check on by hand is a new sender,
-// and that proves nothing about the forwarding.
-func (i inbound) forwardingCheck(own snapshot, parsed mailpkg.Inbound) bool {
-	sender := i.a.config.ServerSender
-	return own.CheckCode != "" && sender != "" && !parsed.Direct && strings.EqualFold(parsed.FromAddress, sender) &&
-		(strings.Contains(parsed.Subject, own.CheckCode) || strings.Contains(parsed.Body, own.CheckCode))
+// carriesCheck reports whether parsed holds the code of the channel's forwarding checks.
+func (s snapshot) carriesCheck(parsed mailpkg.Inbound) bool {
+	return s.CheckCode != "" && (strings.Contains(parsed.Subject, s.CheckCode) || strings.Contains(parsed.Body, s.CheckCode))
 }
 
 // Envelope is what the inbound route learned of a message beside its bytes, kept in the journal so a
@@ -426,12 +422,19 @@ func (i inbound) Parse(_ context.Context, _ channels.Channel, snapshotOf any, ra
 	if _, ok := ParseForwardingConfirmation(parsed.FromAddress, parsed.Subject, parsed.Body, parsed.Authentication); ok {
 		parsed.Direct = true
 	}
+	// A mailbox that forwards by itself keeps the sender of the forwarding check. A person who sends the check
+	// on by hand is a new sender: that proves nothing about the mailbox, so it counts as mail around it.
+	checkBack := false
+	if own.carriesCheck(parsed) {
+		checkBack = !parsed.Direct && i.a.config.ServerSender != "" && strings.EqualFold(parsed.FromAddress, i.a.config.ServerSender)
+		parsed.Direct = !checkBack
+	}
 	in.Summary, _ = json.Marshal(Envelope{MessageID: parsed.MessageID, From: parsed.FromAddress, Platform: parsed.Platform, Direct: parsed.Direct, Cc: parsed.Cc,
 		SupportAddress: supportAddress, Gmail: parsed.Gmail})
 	switch {
 	case own.ownAddress(parsed.FromAddress):
 		in.DropReason = mailpkg.DropOwnAddress
-	case i.forwardingCheck(own, parsed):
+	case checkBack:
 		in.DropReason = mailpkg.DropForwardingCheck
 	case parsed.DropReason == mailpkg.DropMailerDaemon && len(parsed.BouncedMessageIDs) > 0:
 		in.Kind = channels.KindDeliveryUpdate

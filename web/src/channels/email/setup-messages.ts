@@ -34,7 +34,7 @@ export const setupMessages = {
   checkSending: 'Sending the check…',
   checkWhat: 'Emails your support address. It should come back here.',
   checkSent: (address: string, time: string) => `Check sent to ${address} at ${time}. Waiting for it to come back, usually within a minute.`,
-  checkArrived: (time: string) => `Forwarding works. The check came back at ${time}.`,
+  checkArrived: (time: string) => `Forwarding works. Mail came through your mailbox at ${time}.`,
   checkWorks: 'Forwarding works',
   checkNotBack: (time: string) => `The check sent at ${time} has not come back yet.`,
   checkLook: (address: string) => `Open ${address} and look for “Colliedesk forwarding check”, also in spam.`,

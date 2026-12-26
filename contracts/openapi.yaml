@@ -22376,7 +22376,9 @@ components:
         arrived_at:
           type: [string, 'null']
           format: date-time
-          description: When it came back through the mailbox; null while it has not.
+          description: >-
+            When the first mail after it came through the mailbox: the check itself, or a customer's email, which
+            proves the same. Null while none did.
     ForwardingCheckSent:
       type: object
       required: [sent_to, sent_at]
@@ -23084,7 +23086,8 @@ components:
         reason:
           type: [string, 'null']
           description: >-
-            Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, channel_removed,
+            Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, forwarding_check (the
+            channel's forwarding check came back through its mailbox), channel_removed,
             unknown_recipient (no conversation for a reply+<token>@MAIL_FROM_DOMAIN recipient); for the knowledge base
             address: sender_not_verified (the trusted receiving server did not vouch for the From domain),
             sender_not_member, sender_not_permitted (the member's roles lack kb_articles:create), no_collection,

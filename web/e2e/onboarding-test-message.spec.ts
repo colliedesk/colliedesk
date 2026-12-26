@@ -137,7 +137,7 @@ test('check forwarding: the email to the support address comes back through the 
   const back = await page.request.post(`${baseURL}/api/v1/channels/email/inbound`, { headers: { 'Content-Type': 'message/rfc822', 'X-Colliedesk-Inbound-Secret': secret }, data: raw });
   expect(await back.json()).toMatchObject({ status: 'dropped', reason: 'forwarding_check' });
 
-  await expect(forward.getByRole('status')).toContainText('Forwarding works. The check came back at');
+  await expect(forward.getByRole('status')).toContainText('Forwarding works. Mail came through your mailbox at');
   await expect(next).toBeEnabled();
   await page.goto(`${baseURL}/setup`);
   await expect(page.getByRole('link', { name: 'Receive customer email' })).toHaveAccessibleDescription('Done');

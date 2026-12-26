@@ -615,7 +615,8 @@ type EmailChannel struct {
 }
 
 // ForwardingCheck is the latest "Check forwarding" message of an email channel: when it left for the support
-// address, and when it came back through the mailbox's forwarding (nil while it has not).
+// address, and when the first mail after it came through the mailbox: the check itself or a customer's (nil while
+// none did).
 type ForwardingCheck struct {
 	SentAt, ArrivedAt *time.Time
 }

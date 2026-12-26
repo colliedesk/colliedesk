@@ -622,7 +622,8 @@ Setup and forwarding:
   and link, as the step shows them. MCP: `colliedesk_email_forwarding_confirmation_get`. It answers for
   the last 24 hours.
 - `POST /api/v1/channels/{id}/email/forwarding-check` sends a forwarding check; `forwarding_check` in the
-  channel's answer says when it was sent (`sent_at`) and when it came back (`arrived_at`). `available` is
+  channel's answer says when it was sent (`sent_at`) and when mail came through the mailbox after it (`arrived_at`: the check, or a
+  customer's email). `available` is
   `false` when the server cannot send one or the support address has no mailbox to forward. MCP:
   `colliedesk_email_forwarding_check_send`, then `colliedesk_email_channel_get`. Permission:
   `channels:update`.

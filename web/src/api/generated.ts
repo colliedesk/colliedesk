@@ -15615,7 +15615,7 @@ export interface components {
             sent_at: string | null;
             /**
              * Format: date-time
-             * @description When it came back through the mailbox; null while it has not.
+             * @description When the first mail after it came through the mailbox: the check itself, or a customer's email, which proves the same. Null while none did.
              */
             arrived_at: string | null;
         };
@@ -16165,7 +16165,7 @@ export interface components {
              * @enum {string}
              */
             status: "created" | "threaded" | "duplicate" | "dropped" | "held";
-            /** @description Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, channel_removed, unknown_recipient (no conversation for a reply+<token>@MAIL_FROM_DOMAIN recipient); for the knowledge base address: sender_not_verified (the trusted receiving server did not vouch for the From domain), sender_not_member, sender_not_permitted (the member's roles lack kb_articles:create), no_collection, invalid_content (the body is too long for an article), plan_limit (the plan's articles or storage are used up), sender_hourly_cap (the member's mail made as many drafts in the last hour as the server's kb_email.max_per_sender_per_hour), workspace_hourly_cap (the workspace's mail made as many drafts in the last hour as kb_email.max_per_workspace_per_hour). A drop over a cap is listed in `kb_address_drops` of the email settings. Why it was held: channel_off. */
+            /** @description Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, forwarding_check (the channel's forwarding check came back through its mailbox), channel_removed, unknown_recipient (no conversation for a reply+<token>@MAIL_FROM_DOMAIN recipient); for the knowledge base address: sender_not_verified (the trusted receiving server did not vouch for the From domain), sender_not_member, sender_not_permitted (the member's roles lack kb_articles:create), no_collection, invalid_content (the body is too long for an article), plan_limit (the plan's articles or storage are used up), sender_hourly_cap (the member's mail made as many drafts in the last hour as the server's kb_email.max_per_sender_per_hour), workspace_hourly_cap (the workspace's mail made as many drafts in the last hour as kb_email.max_per_workspace_per_hour). A drop over a cap is listed in `kb_address_drops` of the email settings. Why it was held: channel_off. */
             reason: string | null;
             /**
              * Format: uuid

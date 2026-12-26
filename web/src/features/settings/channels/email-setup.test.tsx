@@ -319,7 +319,7 @@ test('the check that comes back shows by itself, ticks step 2 and lets the perso
   await waitFor(() => expect(within(forward).getByRole('status')).toHaveTextContent('Waiting for it to come back'));
   channelsApi.get.mockResolvedValue({ ...detail, status: working, last_inbound_at: null });
   channelsApi.email.mockResolvedValue(checked({ sent_at: minutesAgo(0.5), arrived_at: minutesAgo(0) }, { mail_through_mailbox: true }));
-  await waitFor(() => expect(within(forward).getByRole('status')).toHaveTextContent(/^Forwarding works\. The check came back at /), { timeout: 8_000 });
+  await waitFor(() => expect(within(forward).getByRole('status')).toHaveTextContent(/^Forwarding works\. Mail came through your mailbox at /), { timeout: 8_000 });
   fireEvent.click(await within(forward).findByRole('button', { name: 'Continue' }));
   expect(step(/Send replies from support@acme.com/)).toHaveTextContent('Step 3 of 4');
   expect(step(/Forward its mail to Colliedesk/)).toHaveTextContent('Forwarding works');
@@ -370,13 +370,14 @@ test('the steps ask to test by hand only where the check is not offered', async 
   expect(screen.queryByText('Send a message to your support address from another address to check.')).not.toBeInTheDocument();
 });
 
-test('customer mail that came after a lost check wins over it', async () => {
+test('mail that did not come through the mailbox does not turn a check that is out into a good answer', async () => {
+  // Proven before; an automatic reply arrived after the new check, which is lost.
   waitingChannel({ status: working, last_inbound_at: minutesAgo(1) });
   channelsApi.email.mockResolvedValue(checked({ sent_at: minutesAgo(5) }, { mail_through_mailbox: true }));
   show(`${MAIN}/setup`, { step: 'forward' });
   const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
-  await waitFor(() => expect(within(forward).getByRole('status')).toHaveTextContent('First email received'));
-  expect(forward).not.toHaveTextContent('has not come back yet');
+  await waitFor(() => expect(within(forward).getByRole('status')).toHaveTextContent('has not come back yet'));
+  expect(forward).not.toHaveTextContent('First email received');
 });
 
 test('a server that cannot check keeps Continue locked until an email arrives', async () => {

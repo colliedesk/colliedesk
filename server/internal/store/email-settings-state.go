@@ -35,8 +35,9 @@ func (s *Store) EmailSettingsState(ctx context.Context, workspaceID string) (Ema
 	state, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (EmailSettingsState, error) {
 		rows, err := tx.Query(ctx, `SELECT w.email_paused_at,w.email_pause_reason,`+importFinished+`,`+kbEmailDropsJSON+`,
 				ch.id::text,ch.name,ec.support_address,ec.hosted_local,ch.enabled,`+forwardedRule("ch.id")+`,`+importFinishedAfter("ch.created_at")+`,ec.forwarding_check_sent_at,
-				(SELECT e.received_at FROM channel_inbound_events e WHERE e.workspace_id=$1 AND e.channel_id=ch.id AND e.drop_reason='forwarding_check'
-					AND e.raw->>'support_address'=ec.support_address AND e.received_at>=ec.forwarding_check_sent_at ORDER BY e.received_at DESC LIMIT 1)
+				(SELECT e.received_at FROM channel_inbound_events e WHERE e.workspace_id=$1 AND e.channel_id=ch.id
+					AND (e.drop_reason='forwarding_check' OR e.message_id IS NOT NULL AND NOT COALESCE((e.raw->>'direct')::boolean,false))
+					AND e.raw->>'support_address'=ec.support_address AND e.received_at>=ec.forwarding_check_sent_at ORDER BY e.received_at LIMIT 1)
 			FROM workspaces w
 			LEFT JOIN (channels ch JOIN email_channels ec ON ec.workspace_id=ch.workspace_id AND ec.channel_id=ch.id)
 				ON ch.workspace_id=w.id AND ch.type='email' AND ch.deleted_at IS NULL

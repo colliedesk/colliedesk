@@ -24,6 +24,7 @@ type forwardingCheck struct {
 	// Available: this server can send the check and the support address is a mailbox that can forward.
 	Available bool       `json:"available"`
 	SentAt    *time.Time `json:"sent_at"`
+	// ArrivedAt is when mail came through the mailbox after it: the check, or a customer's.
 	ArrivedAt *time.Time `json:"arrived_at"`
 }
 

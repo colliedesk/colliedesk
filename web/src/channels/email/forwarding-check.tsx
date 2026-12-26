@@ -16,12 +16,12 @@ const pollForMilliseconds = 15 * 60_000;
 
 type CheckState = 'waiting' | 'not-back' | 'arrived';
 
-interface CheckInput { channel: Channel; settings: EmailChannelSettings; canManage: boolean; timezone: string; proven: boolean }
+interface CheckInput { channel: Channel; settings: EmailChannelSettings; canManage: boolean; timezone: string }
 
 // useForwardingCheck sends an email to the support address and says whether it came back through the mailbox.
-// state is undefined while there is no check to speak of: none was sent, or customer mail came after a check
-// that got lost.
-export function useForwardingCheck({ channel, settings, canManage, timezone, proven }: CheckInput) {
+// Customer mail through the mailbox after it answers it too (the server's arrived_at). state is undefined while
+// none was sent.
+export function useForwardingCheck({ channel, settings, canManage, timezone }: CheckInput) {
   const client = useQueryClient();
   const { available, sent_at: sentAt, arrived_at: arrivedAt } = settings.forwarding_check;
   const address = settings.channel?.support_address ?? '';
@@ -51,8 +51,7 @@ export function useForwardingCheck({ channel, settings, canManage, timezone, pro
       setSentHere({ at: sent.sent_at, clock: Date.now() });
       return client.invalidateQueries({ queryKey: ['email-channel', channel.id] });
     } });
-  const customerMailSince = proven && Boolean(sentAt && channel.last_inbound_at && channel.last_inbound_at > sentAt);
-  const state: CheckState | undefined = !sentAt || (!arrivedAt && customerMailSince) ? undefined : arrivedAt ? 'arrived' : late ? 'not-back' : 'waiting';
+  const state: CheckState | undefined = !sentAt ? undefined : arrivedAt ? 'arrived' : late ? 'not-back' : 'waiting';
   const text = state && { arrived: () => m.checkArrived(clockTime(arrivedAt!, timezone)), 'not-back': () => m.checkNotBack(clockTime(sentAt!, timezone)),
     waiting: () => m.checkSent(address, clockTime(sentAt!, timezone)) }[state]();
   return {

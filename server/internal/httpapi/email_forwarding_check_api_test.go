@@ -179,8 +179,8 @@ func TestOnlyTheChannelsOwnCheckForwardedByTheMailboxCounts(t *testing.T) {
 	if result := inboundOK(t, f.api, platformSecret, byHand); result.Status != "created" {
 		t.Fatalf("sent on by hand = %+v, want a conversation as any mail", result)
 	}
-	if got := f.settings(t, admin, channel); got.ForwardingCheck.ArrivedAt != nil {
-		t.Fatalf("after a hand-forwarded check = %+v, want still waiting", got.ForwardingCheck)
+	if got := f.settings(t, admin, channel); got.MailThroughMailbox || got.ForwardingCheck.ArrivedAt != nil {
+		t.Fatalf("after a hand-forwarded check = %+v %+v, want still waiting", got, got.ForwardingCheck)
 	}
 }
 
@@ -310,5 +310,25 @@ func TestAForwardingCheckComesBackThroughTheChannelsOwnForwarder(t *testing.T) {
 	inboundOK(t, f.api, secret, f.checkSent(t, admin, channel).Message)
 	if got := f.settings(t, admin, channel); !got.MailThroughMailbox || got.ForwardingCheck.ArrivedAt == nil {
 		t.Fatalf("back through the channel's secret = %+v %+v, want arrived", got, got.ForwardingCheck)
+	}
+}
+
+// A mailbox proven before may stop forwarding. While a new check is out, an automatic reply and a test message say
+// nothing about it; customer mail through the mailbox answers it as the check itself would.
+func TestOnlyMailThroughTheMailboxAnswersACheckThatIsOut(t *testing.T) {
+	f := newForwardingFixture(t)
+	admin, channel := f.desk(t, "Lost Desk", "lost-desk")
+	inboundOK(t, f.api, platformSecret, hostedMail("support@lost-desk."+hostedDomain, "before-lost@customer.example"))
+	f.checkSent(t, admin, channel)
+	inboundOK(t, f.api, platformSecret, hostedMail("support@lost-desk."+hostedDomain, "auto-lost@customer.example", "Auto-Submitted: auto-replied"))
+	if got, _ := sendTestMessage(t, f.api, admin, "/api/v1/channels/"+channel+"/email/test-message"); got.Code != http.StatusCreated {
+		t.Fatalf("test message: status=%d body=%s", got.Code, got.Body)
+	}
+	if got := f.settings(t, admin, channel); got.ForwardingCheck.ArrivedAt != nil {
+		t.Fatalf("after an automatic reply and a test message = %+v, want still waiting", got.ForwardingCheck)
+	}
+	inboundOK(t, f.api, platformSecret, hostedMail("support@lost-desk."+hostedDomain, "after-lost@customer.example"))
+	if got := f.settings(t, admin, channel); got.ForwardingCheck.ArrivedAt == nil {
+		t.Fatalf("after customer mail through the mailbox = %+v, want answered", got.ForwardingCheck)
 	}
 }

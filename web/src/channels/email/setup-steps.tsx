@@ -87,7 +87,7 @@ export function ForwardStep({ channel, settings, canManage, timezone, provider, 
   // proven: mail came through the mailbox, a customer's or a check. Until then the check is the way on.
   const proven = received && !noCustomerMail;
   const address = settings.channel?.support_address ?? '';
-  const check = useForwardingCheck({ channel, settings, canManage, timezone, proven });
+  const check = useForwardingCheck({ channel, settings, canManage, timezone });
   const checkFirst = check.offered && !proven;
   const checkButton = <button type="button" className={checkFirst ? 'primary-action' : 'link-action'} disabled={check.sending} onClick={check.send}>
     {check.sending ? m.checkSending : check.state ? m.checkAgain : m.checkForwarding}</button>;
