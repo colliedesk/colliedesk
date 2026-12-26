@@ -71,7 +71,7 @@ func digitValue(r rune) rune {
 // foldNumber writes a run of foldNumberRune characters in ASCII, as far as its groups are one number.
 func foldNumber(run string) string {
 	run = dashedGroups.ReplaceAllStringFunc(run, func(groups string) string {
-		if realDate.MatchString(groups) {
+		if realDate.MatchString(strings.Trim(groups, "()")) {
 			return groups
 		}
 		return strings.Map(func(r rune) rune {
