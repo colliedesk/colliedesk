@@ -97,6 +97,7 @@ export const importMessages = {
   alreadyIn: (n: number) => `${n.toLocaleString('en')} conversations from this account are in your inbox. Fix the cause and start a new import to finish: nothing is copied twice. Undo removes them.`,
   retrying: (when: string) => `Freshdesk did not answer. The import tries again at ${when}.`,
   retryingFailures: (when: string) => `Some items failed. The import tries them again at ${when}.`,
+  retryingEnd: (when: string) => `The server could not record the end of the import. It tries again at ${when}.`,
   waitingOtherImport: (when: string) => `Another import or undo is running in this workspace. This one starts at ${when}.`,
   stopImport: 'Stop import',
   stopping: 'Stopping… What was imported stays.',
@@ -133,6 +134,7 @@ export const importMessages = {
   undoing: 'Removing the imported data…',
   undone: (conversations: number, contacts: number) =>
     `Import removed: ${conversations.toLocaleString('en')} conversations and ${contacts.toLocaleString('en')} contacts. What your team changed since stays.`,
+  undoneNoReport: 'Import removed. What your team changed since stays.',
   undoneSuggestions: (trashed: number, kept: { name: string; live: boolean }[]) => {
     const names = kept.map((item) => (item.live ? `${item.name} (live)` : item.name)).join(', ');
     if (trashed === 0) return names ? `Kept the suggested procedures your team changed or made live: ${names}.` : '';
@@ -154,6 +156,7 @@ export const importMessages = {
     knowledge_base_limit: 'The knowledge base is larger than a workspace can hold.',
     key_unavailable: 'The server no longer holds the API key.',
     no_progress: 'The import stopped several times without getting further. Start a new import, or report a problem.',
+    end_failed: 'The server could not record the end of the import. If a new import stops the same way, report the problem.',
     import_error: 'The import stopped on an error.',
   } as Record<string, string>,
   failureDetail: 'Details',
@@ -164,6 +167,7 @@ export const importMessages = {
     freshdesk_needs_admin_key: 'This key belongs to an agent without admin rights. Use the API key of a Freshdesk admin.',
     freshdesk_plan_no_api: 'The Freshdesk Free plan has no API, so nothing can be read. Start a 14-day trial of a higher Freshdesk plan, then try again during the trial.',
     freshdesk_unavailable: 'Freshdesk did not answer. Check the address and try again in a few minutes.',
+    end_failed: 'Freshdesk was read, but the server could not record what it found. Try again; if it stops the same way, report the problem.',
   } as Record<string, string>,
   previewFailureOther: 'Freshdesk could not be read. Check the address and the key, and try again.',
   noAPIHeading: 'Your Freshdesk plan has no API access',
@@ -207,6 +211,7 @@ export const syncMessages = {
   paused: 'Paused',
   needsKey: 'Needs the API key',
   retrying: 'Can’t reach Freshdesk, retrying',
+  retryingEnd: 'Could not record the last sync, retrying',
   lastSynced: (time: string) => `last synced ${time}`,
   progress: (done: number, total: number) => `${done.toLocaleString('en')} of ${total.toLocaleString('en')} changed tickets`,
   factNext: 'Next sync',
@@ -231,6 +236,7 @@ export const syncMessages = {
   pausedOther: 'Sync paused on an error. Resume it to try again.',
   keyRejected: 'Freshdesk refused the API key: it was changed or revoked. Enter a Freshdesk admin’s key to go on syncing.',
   retryingNote: (since: string, next: string) => `Freshdesk has not answered since ${since}. Colliedesk tries again at ${next}; nothing is lost meanwhile.`,
+  retryingEndNote: (next: string) => `The server could not record the last sync. Colliedesk tries again at ${next}; nothing is lost meanwhile.`,
   syncNow: 'Sync now',
   tryNow: 'Try now',
   syncing: 'Syncing…',
@@ -254,6 +260,7 @@ export const syncMessages = {
   catchUpFailure: {
     freshdesk_plan_no_api: 'Your Freshdesk plan has no API calls, so the last catch-up stopped before the check: the Free plan has none, and a trial of a higher plan that ended falls back to it. Move to a plan with API access, then try again.',
     storage_cap: 'What changed in Freshdesk does not fit the attachment storage of your plan, so the last catch-up stopped before the check. Move to a plan with more storage, then try again.',
+    end_failed: 'The server could not record the end of the switch. The Freshdesk key is kept; try again. If it stops the same way, report the problem.',
   } as Record<string, string>,
   catchUpOther: 'The last catch-up stopped on an error before the check. The Freshdesk key is kept; try again. Your team can reply here.',
   incompleteNote: 'The last check found items missing in Colliedesk. Sync is paused and the Freshdesk key is kept, so you can try again. Your team can reply here.',

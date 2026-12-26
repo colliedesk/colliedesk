@@ -89,6 +89,5 @@ export const contactMessages = {
   newConversationBackToSearch: 'Back to search',
   newConversationExists: (name: string, email: string) => `${name} (${email}) is already a customer.`,
   newConversationUse: (name: string) => `Use ${name}`,
-  verifySendingDomain: 'Verify your sending domain in Settings',
   connectEmailChannel: 'Connect the email channel in Settings',
 };

@@ -289,7 +289,8 @@ func TestHelpCenterPagesForbidScriptsFramingAndBranding(t *testing.T) {
 		}
 		for style := range styles {
 			sheet := visit(site, style, "192.0.2.40")
-			body := strings.ToLower(sheet.Body.String())
+			// The one url() a sheet may hold names a heading font served beside it, never another host.
+			body := sameFolderFont.ReplaceAllString(strings.ToLower(sheet.Body.String()), "")
 			if sheet.Code != http.StatusOK || sheet.Header().Get("Content-Type") != "text/css; charset=utf-8" ||
 				sheet.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" || strings.Contains(body, "colliedesk") ||
 				strings.Contains(body, "url(") || strings.Contains(body, "@import") || strings.Contains(body, "<") {

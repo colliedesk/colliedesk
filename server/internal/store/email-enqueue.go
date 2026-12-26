@@ -79,7 +79,7 @@ func (p OutboundPolicy) notReadyReason(domainVerified bool, mailbox *mailboxStat
 // it: the reply gets its Message-ID and the conversation its reply token, fixed now so every retry,
 // including after a crash, carries the same ones; the trial's limits refuse it; and when outbound
 // email cannot work, it is queued as failed with the reason instead of waiting. A retry chooses the
-// transport again and checks the trial's cap from now.
+// transport again and checks the trial's cap from now. With Check only the trial's answer is wanted.
 func (s *Store) PrepareEmailReply(ctx context.Context, tx pgx.Tx, request channels.PrepareRequest) (channels.Prepared, error) {
 	workspaceID, conversationID := request.WorkspaceID, request.ConversationID
 	var supportAddress string
@@ -104,6 +104,9 @@ func (s *Store) PrepareEmailReply(ctx context.Context, tx pgx.Tx, request channe
 		// Nothing leaves a sandbox (the database marks the delivery sent), so no server setting and no
 		// trial limit may fail its replies.
 		var assigned bool
+		if request.Check {
+			return prepared, nil
+		}
 		if request.Retry {
 			if assigned, err = hasEmailIdentity(ctx, tx, workspaceID, request.MessageID); err != nil {
 				return channels.Prepared{}, err
@@ -140,11 +143,14 @@ func (s *Store) PrepareEmailReply(ctx context.Context, tx pgx.Tx, request channe
 		}
 		return prepared, nil
 	}
-	if err := s.checkTrialOutbound(ctx, tx, workspaceID, conversationID, verified, recipients); err != nil {
+	if err := s.checkTrialOutbound(ctx, tx, workspaceID, conversationID, verified, recipients, request.Check); err != nil {
 		return channels.Prepared{}, err
 	}
 	if err := s.checkTrialCC(ctx, tx, workspaceID, conversationID, verified, request.CC); err != nil {
 		return channels.Prepared{}, err
+	}
+	if request.Check {
+		return prepared, nil
 	}
 	if err := s.assignEmailIdentity(ctx, tx, workspaceID, conversationID, supportAddress, &prepared); err != nil {
 		return channels.Prepared{}, err

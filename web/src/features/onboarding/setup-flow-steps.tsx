@@ -59,7 +59,7 @@ export function StepBody({ step, moved, progress, ...props }: StepProps & { step
 function MovedImport({ progress, me, tool }: { progress: SetupProgress; me: Me; tool: MigrationTool }) {
   const config = useQuery({ queryKey: ['public-config'], queryFn: api.config });
   if (!config.data) return loading;
-  if (config.data.billing.enabled) return <MoveMyData progress={progress} canRequest={can(me, 'billing:manage')} timezone={me.timezone} open />;
+  if (config.data.billing.enabled) return <MoveMyData progress={progress} canRequest={can(me, 'billing:manage')} canAnswer={can(me, 'workspace:update')} timezone={me.timezone} open />;
   return tool === 'helpscout' ? <p><a href={moveMessages.cliHref} target="_blank" rel="noreferrer">{moveMessages.cli}<span className="sr-only"> {agentStepMessages.newTab}</span></a></p> : null;
 }
 

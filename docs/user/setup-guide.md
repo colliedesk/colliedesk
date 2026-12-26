@@ -6,21 +6,19 @@ top of the sidebar, carries the same steps on every page.
 
 ## About your team
 
-Right after a new team signs up on Colliedesk Cloud, `/setup/about/agents` asks five questions, one a screen
-("Question 2 of 5"):
+Right after a new team signs up on Colliedesk Cloud, `/setup/about/agents` asks two questions on one screen:
 
 | Question | Answers |
 |---|---|
 | How many people answer support? | A number from 1 to 1000; **1**, **2–3**, **4–6**, **7–10** and **11+** fill in the first number of their range, which you can change |
 | What do you use for support today? | Freshdesk, Help Scout, Zendesk, Only an email inbox, Something else |
-| How many tickets do you get a month? | Under 100, 100–500, 500–2,000, Over 2,000 |
-| When does your current plan renew? | A month; the year is the next time that month comes round |
-| What hurts most today? | The price, Slow replies, Too complex to use, Missing features, The work of switching, Something else |
 
-Every question can be skipped. **Continue** saves the answer, **Skip** clears one you gave before, **Back**
-returns to the question before, and **Skip all questions** goes straight to the plan. **Edit answers** on the
-plan opens the questions again with your answers filled in. A self-hosted workspace has the same questions at
-`/setup/about/agents`; nothing opens them on its own there.
+One answer is enough. **See your plan** saves what you answered; **Skip** goes straight to the plan. **Edit
+answers** on the plan opens the screen again with every answer you gave, also those below; empty the number or pick
+**No answer** to clear one. A self-hosted workspace has the same screen at `/setup/about/agents`; nothing opens it on its own there.
+
+Tickets a month, the month your current plan renews and what hurts most are asked, all optional, when you ask us
+to [move your data](#move-my-data-for-me).
 
 ## Your setup plan
 
@@ -28,7 +26,7 @@ plan opens the questions again with your answers filled in. A self-hosted worksp
 and in Settings → Account → Preferences leads. It shows:
 
 - Your answers said back in one line, for example "5 agents, moving from Freshdesk, renewal in December.", with
-  **Edit answers**. With no answer yet it says "Tell us about your team to tailor this plan." with **Answer 5
+  **Edit answers**. With no answer yet it says "Tell us about your team to tailor this plan." with **Answer 2
   questions**; the steps are there anyway.
 - **Send your first reply now**, with **Send yourself a test message**, once the workspace has a mailbox set up
   (a Colliedesk Cloud workspace has one from the start) that is on and has no problem, until your first reply went out or **Answer your first
@@ -49,7 +47,7 @@ The steps follow your answers:
 
 | Step | In the plan | Done when | Opens |
 |---|---|---|---|
-| **Receive customer email** | Always | The email channel works and a customer's email arrived through your support address. Until then the step reads "Waiting for the first email". Your own test message, Gmail's forwarding confirmation and mail that arrived under an earlier support address do not count. | `/setup/email` |
+| **Receive customer email** | Always | The email channel works, and a customer's email arrived through your support address or a [forwarding check](email-channel.md#2-forward-its-mail-to-colliedesk) came back through it. Until then the step reads "Waiting for the first email". Your own test message, Gmail's forwarding confirmation and mail that arrived under an earlier support address do not count. | `/setup/email` |
 | **Import from Freshdesk** (**Import from Help Scout**, **Move your Zendesk data**, **Move your data**; **Import your history** before you named a help desk) | Unless you answer "Only an email inbox" | An import finished and was not undone. While one runs it reads "Importing"; once you asked us to move your data, "Requested on Dec 2. We will email you." | `/setup/import` |
 | **Invite your team** (**Invite your teammate**, **Invite your 4 teammates**) | Unless you answer 1 person | As many teammates joined as you said you have besides you ("1 of 4 joined"); without an answer, one. | `/setup/invite` |
 | **Add a saved reply** | Always | The team has a shared saved reply, an imported one too. | `/setup/saved_replies` |
@@ -66,7 +64,8 @@ the flow passes over it. **Bring back** in the same menu returns it with its rea
 
 On Colliedesk Cloud the plan offers **Move my data for me** while the import is still to do. It opens a form on
 the page: the help desk (your answer, else Freshdesk), its address for Freshdesk or its name for another one,
-and times that suit you. **Send to Colliedesk** emails the request to Colliedesk support with your answers;
+times that suit you and, if you like, your tickets a month, the month your current plan renews and what hurts
+most. **Send to Colliedesk** saves those answers and emails the request to Colliedesk support with them;
 we email you within one working day. The plan then says when you asked, and so does the import step. For Help
 Scout, Zendesk or another help desk, the import step is this form, already open (on a server of your own, Help
 Scout's step links to the CLI importer instead). It needs `billing:manage`; anyone else reads "Ask an admin to

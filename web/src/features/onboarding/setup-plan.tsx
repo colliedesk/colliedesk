@@ -89,6 +89,8 @@ export function SetupPlan({ progress, me, heading, navigate }: { progress: Setup
   // The test message is for the first reply still to come.
   const tryReply = plan.some((step) => step.key === 'first_reply' && !stepIsSettled(step)) && progress.steps.some((step) => step.key === 'email' && canAnswerTest(step.state, step.detail));
   const timezone = me.timezone;
+  const { answered_at: _seen, ...answers } = progress.answers;
+  const answered = progress.summary !== null || Object.values(answers).some((answer) => answer !== null);
   // Dismissing a step and the About your team answers are the workspace's (workspace:update): a person without it
   // gets neither, instead of a press that can only fail.
   const canChange = can(me, 'workspace:update');
@@ -96,8 +98,9 @@ export function SetupPlan({ progress, me, heading, navigate }: { progress: Setup
   return <>
     <div className="setup-flow-title">
       <h1 ref={heading} tabIndex={-1}>{p.title}</h1>
-      <div className="plan-summary">{progress.summary
-        ? <><p className="setup-flow-lead">{progress.summary}</p>{canChange && <a className="link-action" href="/setup/about/agents?edit=1">{p.editAnswers}</a>}</>
+      {/* The summary leaves out what hurts most: any answer opens Edit answers, so each can be changed and cleared. */}
+      <div className="plan-summary">{answered
+        ? <>{progress.summary && <p className="setup-flow-lead">{progress.summary}</p>}{canChange && <a className="link-action" href="/setup/about/agents?edit=1">{p.editAnswers}</a>}</>
         : canChange && <><p className="setup-flow-lead">{p.empty}</p><a className="link-action" href="/setup/about/agents">{p.answerQuestions}</a></>}</div>
     </div>
     {tryReply && <TryReply navigate={navigate} />}
@@ -107,7 +110,7 @@ export function SetupPlan({ progress, me, heading, navigate }: { progress: Setup
           {plan.map((step) => <span key={step.key} data-done={step.status === 'done' || undefined} />)}
         </div></div>}
     <ol className="plan-steps" aria-label={p.stepsLabel}>{plan.map(row)}</ol>
-    {moving && <MoveMyData progress={progress} canRequest={can(me, 'billing:manage')} timezone={timezone} />}
+    {moving && <MoveMyData progress={progress} canRequest={can(me, 'billing:manage')} canAnswer={canChange} timezone={timezone} />}
     {offers.length > 0 && <section className="plan-group" aria-labelledby="plan-try-more"><h2 id="plan-try-more">{p.tryMore}</h2><ol className="plan-steps">{offers.map(row)}</ol></section>}
     <p className="sr-only" role="status">{dismiss.said}</p>
     <footer className="setup-flow-actions"><div className="setup-flow-buttons">

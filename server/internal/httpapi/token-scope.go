@@ -374,13 +374,15 @@ var routeAccess = map[string]TokenAccess{
 	// The code and link Gmail sent to the channel: read like the channel's settings; the email itself is
 	// already a conversation every reader of the inbox sees.
 	"GET /api/v1/channels/{id}/email/forwarding-confirmation": need(auth.PermChannelsRead),
-	"POST /api/v1/channels/{id}/email/domain-verification":    need(auth.PermChannelsUpdate),
-	"POST /api/v1/channels/{id}/email/secret":                 need(auth.PermChannelsManageCredentials),
-	"POST " + channelGmailPath:                                need(auth.PermChannelsManageCredentials),
-	"DELETE " + channelGmailPath:                              need(auth.PermChannelsManageCredentials),
-	"POST " + channelMicrosoftPath:                            need(auth.PermChannelsManageCredentials),
-	"DELETE " + channelMicrosoftPath:                          need(auth.PermChannelsManageCredentials),
-	"GET /api/v1/channels/email":                              need(auth.PermChannelsRead),
+	// Emails the team's own support address and moves the channel's setup on.
+	"POST /api/v1/channels/{id}/email/forwarding-check":    need(auth.PermChannelsUpdate),
+	"POST /api/v1/channels/{id}/email/domain-verification": need(auth.PermChannelsUpdate),
+	"POST /api/v1/channels/{id}/email/secret":              need(auth.PermChannelsManageCredentials),
+	"POST " + channelGmailPath:                             need(auth.PermChannelsManageCredentials),
+	"DELETE " + channelGmailPath:                           need(auth.PermChannelsManageCredentials),
+	"POST " + channelMicrosoftPath:                         need(auth.PermChannelsManageCredentials),
+	"DELETE " + channelMicrosoftPath:                       need(auth.PermChannelsManageCredentials),
+	"GET /api/v1/channels/email":                           need(auth.PermChannelsRead),
 	// A test message reaches nobody but the token's own agent: it opens a conversation, like a change
 	// that never reaches a customer (draft). Answering it is a reply, which needs send as always.
 	"POST /api/v1/channels/email/test-message":                     need(auth.PermConversationsUpdate),

@@ -76,6 +76,7 @@ const heldDiscardSchema = z.object({ discarded: z.number().int().nonnegative() }
 const forwardingConfirmationSchema = z.object({
   code: z.string(), confirm_url: z.string().url().nullable(), received_at: z.string().datetime(), conversation_id: z.string().uuid(),
 }) satisfies z.ZodType<Generated<'ForwardingConfirmation'>>;
+const forwardingCheckSentSchema = z.object({ sent_to: z.string(), sent_at: z.string().datetime() }) satisfies z.ZodType<Generated<'ForwardingCheckSent'>>;
 // 204: no body.
 const removedSchema = z.undefined();
 
@@ -123,6 +124,9 @@ export const channelsApi = {
     { method: 'POST', headers: { 'Idempotency-Key': key } }),
   // What Gmail sent to confirm forwarding to this channel in the last 24 hours; 404 while nothing came.
   emailForwardingConfirmation: (id: string) => request(`/api/v1/channels/${id}/email/forwarding-confirmation`, forwardingConfirmationSchema),
+  // Emails the support address a check that comes back when the mailbox forwards here.
+  emailForwardingCheck: (id: string, key: string) => request(`/api/v1/channels/${id}/email/forwarding-check`, forwardingCheckSentSchema,
+    { method: 'POST', headers: { 'Idempotency-Key': key } }),
   emailVerifyDomain: (id: string) => request(`/api/v1/channels/${id}/email/domain-verification`, emailChannelSettingsSchema, { method: 'POST' }),
   emailConnectGmail: (id: string) => request(`/api/v1/channels/${id}/email/gmail`, consentLinkSchema, { method: 'POST' }),
   emailDisconnectGmail: (id: string) => requestNoContent(`/api/v1/channels/${id}/email/gmail`, { method: 'DELETE' }),

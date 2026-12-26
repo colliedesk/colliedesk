@@ -63,7 +63,7 @@ the merge stay with the kept contact.
 On the hosted cloud trial, a reply goes only to an address that wrote to you first. After a merge
 that rule looks at the kept contact's address: a conversation whose customer wrote from the other
 address is a first email to the kept address, so it waits for a verified sending domain or a plan.
-The refusal says so and names the address the reply would go to.
+The conversation says so above the reply box before you write.
 
 The [export](export.md) keeps every merge, undone or not.
 

@@ -139,10 +139,10 @@ The whole knowledge base is imported on every run, whatever `--since` says:
 | Category | Top-level collection |
 | Folder, subfolder | Collection inside it, then a collection inside that one |
 | A folder nested deeper | A third-level collection named after its folders, for example `Advanced / Deep`, listed under the warning `kb_folder_flattened` |
-| Article | Article in Markdown with its title, original created and updated dates, and the author when a Colliedesk agent has the same email |
+| Article | Article in Markdown with its title, search title and description, original created and updated dates, and the author when a Colliedesk agent has the same email. Its Freshdesk votes count toward the article's [helpful count](knowledge-base.md#votes-from-readers) until someone resets it. Tags and views stay in the export (`source_meta`) |
 | Article images hosted by Freshdesk | Stored by Colliedesk in the knowledge base media library, named after the file in the image address, with the alt text of the image (at most 500 characters); the article points at the stored copy. Their bytes stay as Freshdesk served them |
 | Files attached to an article or a translation | [Files](knowledge-base.md#attach-files) in the knowledge base media library, listed under the article (or translation) in the same order. A file over 25 MB, of a type Colliedesk does not accept, or past 100 MB per article fails, and the report gives the file name and the reason |
-| Translations | [Translations](knowledge-base.md#translations) of the same article, with their status (published in Freshdesk stays published, everything else is a draft), search title and description. Tags stay in the export (`source_meta`) |
+| Translations | [Translations](knowledge-base.md#translations) of the same article, with their status (published in Freshdesk stays published, everything else is a draft), search title and description. The votes of a published translation count toward its article's [helpful count](knowledge-base.md#votes-from-readers) until someone resets it. Tags and views stay in the export (`source_meta`) |
 | Category and folder names in other languages | The collection's [names in other languages](knowledge-base.md#collection-names) |
 | Supported languages | The help center's [languages](knowledge-base.md#languages): those your Freshdesk portal shows (`portal_languages`) are shown, the others hidden. The Freshdesk primary language becomes the help center's while it has no languages or articles of its own; otherwise it stays and the report warns `kb_primary_language_differs`. `import undo` gives back the primary language the help center had, unless someone changed it since (undo then says it kept it) |
 
@@ -595,6 +595,13 @@ under the import's report says where it is. With drafts off, that line offers **
 drafts on your own AI key, it waits for an admin to **Review and confirm** its estimate, because your
 provider bills those calls.
 
+If the server cannot record the end of an import (a database fault, not a Freshdesk problem), the page
+says so and when the import tries again. After three tries the import stops with what it brought in kept
+and its reconcile report shown; start a new import to finish it (nothing is copied twice), or report the
+problem. A sync pass or a switch that cannot be recorded: see [Keep in sync until you switch](#keep-in-sync-until-you-switch).
+A preview whose result cannot be recorded stops at once and says so: Freshdesk was read, nothing was
+imported, and **Try again** reads it again.
+
 **Stop import** stops it within a minute; what was imported stays. Start a new import to finish it, or
 undo it. Only one import or undo runs in a workspace at a time.
 
@@ -676,6 +683,8 @@ On **Settings > Data**, **Sync with Freshdesk** shows where it stands:
   meanwhile comes over.
 - **Can't reach Freshdesk, retrying**: Freshdesk did not answer. Colliedesk tries again by itself
   (**Try now** to try at once); nothing is lost meanwhile. The admins get one email when it lasts a day.
+- **Could not record the last sync, retrying**: Freshdesk answered, but the server could not save where the
+  sync stands (a database fault). It tries again by itself in the same way and lists the same changes again.
 - **Stop sync** (a quiet link, it asks first) ends the sync without a last check: what came over stays,
   the key is erased and the team can reply here. **Sync again** starts a new import of the same account
   with the sync on; what is already here is not copied twice.
@@ -706,6 +715,8 @@ with its steps; you can close it.
 - When the last catch-up stops on an error before the check (your Freshdesk plan has no API calls left, or what
   changed does not fit your attachment storage): **Switch not finished** says why, keeps the key and offers only
   **Try again**, once it is fixed. **Switch anyway** is not offered, since nothing was checked.
+- When the server cannot record the end of the switch (a database fault) three times: **Switch not finished** says
+  so, keeps the key and the report, and offers **Try again**.
 
 **Undo import** stays available after the switch. During the sync, undo stops the sync first, in the
 same step.

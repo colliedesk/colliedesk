@@ -18,6 +18,9 @@ const theme = (logo: string) => ({
   body_font: 'humanist-sans', heading_font: 'transitional-serif', custom_css: null,
 });
 
+// The serif heading font, which the help center serves beside its sheet: a policy without font-src refuses it.
+const headingFont = /\/_\/noto-serif-600-[0-9a-f]{12}\.woff2$/;
+
 // noViolations runs axe on every public page in each color scheme, and expects none.
 async function noViolations(page: Page, base: string, label: string, colorSchemes: readonly ('light' | 'dark')[]) {
   for (const colorScheme of colorSchemes) {
@@ -122,7 +125,9 @@ test('help center branding: custom CSS shows on the public page under its own po
   expect((await page.request.put(themePath, { headers, data: { custom_css: '.masthead{border-bottom:6px solid #8b0000}' } })).status()).toBe(200);
   const blocked: string[] = [];
   page.on('console', (message) => { if (/Content Security Policy/i.test(message.text())) blocked.push(message.text()); });
+  const font = page.waitForResponse(headingFont);
   await page.goto(base);
+  expect((await font).status(), 'the heading font under the page policy').toBe(200);
   const masthead = page.getByRole('banner');
   await expect(masthead).toHaveCSS('border-bottom-width', '6px');
   await expect(masthead).toHaveCSS('border-bottom-color', 'rgb(139, 0, 0)');
@@ -131,6 +136,44 @@ test('help center branding: custom CSS shows on the public page under its own po
   expect((await page.request.put(themePath, { headers, data: { custom_css: '' } })).status()).toBe(200);
   await page.goto(base);
   await expect(masthead).not.toHaveCSS('border-bottom-width', '6px');
+});
+
+// A device's own serif may lack letters, so the help center serves one with every letter of a Russian heading,
+// its digits and spaces included. A page in Latin letters never downloads the Cyrillic files, and a language the
+// served serif lacks keeps the reader's fonts for the whole heading.
+test('help center branding: a heading is drawn in one typeface, in Vietnamese, Russian and Japanese', async ({ page }) => {
+  const { base, headers } = await helpCenter(page, 'heading-font');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('DOM.enable');
+  await cdp.send('CSS.enable');
+  const heading = async (locale: string, title: string) => {
+    expect((await page.request.put(`${servers.main}/api/v1/help-center`, { headers, data: { enabled: true, title, locale } })).status()).toBe(200);
+    const files: string[] = [];
+    const listen = (request: { url: () => string }) => { if (request.url().endsWith('.woff2')) files.push(request.url().replace(/^.*\/|-[0-9a-f]{12}\.woff2$/g, '')); };
+    page.on('request', listen);
+    await page.goto(base);
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await page.evaluate(() => document.fonts.ready);
+    page.off('request', listen);
+    const { root } = await cdp.send('DOM.getDocument');
+    const drawn: { family: string; served: boolean }[] = [];
+    for (const selector of ['h1', '.foot a']) {
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+      const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+      drawn.push(...fonts.map((font) => ({ family: font.familyName, served: font.isCustomFont })));
+    }
+    return { files, served: drawn.map((font) => font.served), families: [...new Set(drawn.map((font) => font.family))] };
+  };
+  const vietnamese = await heading('vi', 'Trợ giúp 2026');
+  expect(vietnamese.families).toEqual(['Noto Serif']);
+  expect(vietnamese.served).not.toContain(false);
+  expect(vietnamese.files.filter((file) => file.includes('cyrillic'))).toEqual([]);
+  const russian = await heading('ru', 'Помощь 2026: за\u0301мок № 5');
+  expect(russian.families).toEqual(['Noto Serif']);
+  expect(russian.served).not.toContain(false);
+  expect(russian.files).toContain('noto-serif-cyrillic-600');
+  const japanese = await heading('ja', 'ヘルプ 2026');
+  expect(japanese.served).not.toContain(true);
 });
 
 // Custom CSS, each accepted by the server, that tries to give the preview's links their pointer back:
@@ -210,6 +253,7 @@ function counted(page: Page) {
 
 test('help center branding: from Settings to a branded public page takes at most 6 clicks and 2 typed inputs, with a live preview that runs nothing', async ({ page, context }) => {
   const { slug } = await helpCenter(page, 'time-to-branded');
+  const previewFont = page.waitForResponse(headingFont);
   const person = counted(page);
   const started = Date.now();
 
@@ -232,6 +276,7 @@ test('help center branding: from Settings to a branded public page takes at most
   // center's sheet from its hashed address and the brand from the inline block.
   await expect(inside.getByRole('banner').getByRole('img', { name: 'Acme help' })).toHaveJSProperty('naturalWidth', 4);
   await expect(inside.getByRole('button', { name: 'Search', exact: true })).toHaveCSS('background-color', 'rgb(11, 92, 173)');
+  expect((await previewFont).status(), 'the heading font under the preview policy').toBe(200);
   // Not a step to the branded page, so not counted: a link in the preview leaves the page where it is,
   // clicked or opened from the keyboard. A navigation would be a framenavigated event away from
   // about:srcdoc; the race gives it 1.5 s after both attempts and expects none.

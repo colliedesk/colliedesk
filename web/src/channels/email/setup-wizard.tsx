@@ -85,7 +85,7 @@ export function EmailSetup({ channel, named = false, step, canManage, timezone, 
   };
   const summary: Record<StepID, () => ReactNode> = {
     address: () => <span className="setup-value">{address}</span>,
-    forward: () => <span className={`setup-pill${customerMailMissing ? ' setup-pill-wait' : ''}`}>{customerMailMissing ? m.noCustomerMailYet
+    forward: () => <span className={`setup-pill${customerMailMissing ? ' setup-pill-wait' : ''}`}>{customerMailMissing ? m.noCustomerMailYet : data?.forwarding_check.arrived_at ? m.checkWorks
       : channel?.last_inbound_at ? m.firstEmail(clockTime(channel.last_inbound_at, timezone)) : m.firstEmail('')}</span>,
     replies: () => <span className="muted-copy">{repliesSummary(data)}</span>,
     test: () => <span className="setup-pill">{m.testDelivered}</span>,

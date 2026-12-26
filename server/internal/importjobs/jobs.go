@@ -62,6 +62,8 @@ const (
 	CodeNoProgress       = "no_progress"
 	CodeRetryingFailures = "retrying_failed_items"
 	CodeImportError      = "import_error"
+	// CodeEndFailed: the write that closes a run (its end, a sync pass, a switch's check) was refused.
+	CodeEndFailed = "end_failed"
 	// CodeSwitchIncomplete: the reconcile of I have switched found something missing; the key is kept.
 	CodeSwitchIncomplete = "switch_incomplete"
 )
@@ -76,7 +78,8 @@ const (
 	SyncSwitching        = "switching"
 	SyncSwitchIncomplete = "switch_incomplete"
 	// SyncSwitchPaused: the last catch-up of a switch stopped before its reconcile (Freshdesk has no API
-	// calls, the plan's storage or the knowledge base limit); error_code says which.
+	// calls, the plan's storage or the knowledge base limit), or its end could not be recorded after it
+	// (end_failed); error_code says which.
 	SyncSwitchPaused = "switch_paused"
 	SyncSwitched     = "switched"
 	SyncStopped      = "stopped"

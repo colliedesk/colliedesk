@@ -172,6 +172,8 @@ var routesReachingOutside = map[string]string{
 	"POST /api/v1/billing/migration-request":                        "emails Colliedesk support",
 	"POST " + problemReportPath:                                     "files the report with Colliedesk support",
 
+	// The team's support mailbox gets a short email.
+	"POST /api/v1/channels/{id}/email/forwarding-check": "emails the support address",
 	// A person invited by email gets their link (#444).
 	"POST /api/v1/auth/invites/bulk":        "emails each invited person their link",
 	"POST /api/v1/auth/invites/{id}/resend": "emails the invited person their link",

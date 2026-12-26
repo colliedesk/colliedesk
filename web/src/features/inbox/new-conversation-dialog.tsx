@@ -191,7 +191,7 @@ export function NewConversationDialog({ blocked, checking = false, senders = [],
         {blocked && <p role="status" className="composer-notice">
           {blocked === 'trial' ? contactMessages.newConversationTrial : contactMessages.newConversationNeedsChannel}{' '}
           <a href={settingsHref} onClick={onClose}>
-            {blocked === 'trial' ? contactMessages.verifySendingDomain : contactMessages.connectEmailChannel}</a>
+            {blocked === 'trial' ? messages.verifySendingDomain : contactMessages.connectEmailChannel}</a>
           {blocked === 'trial' && <>{' · '}<a href="/settings/billing" onClick={onClose}>{messages.choosePlan}</a></>}
         </p>}
         <form className="new-conversation-form" onSubmit={(event) => { event.preventDefault(); void send(); }}>
