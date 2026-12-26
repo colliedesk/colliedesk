@@ -188,6 +188,7 @@ func TestAddingAServerSavesNothingWhenItsCheckFails(t *testing.T) {
 	if read.Allowed || !read.ReadOnly || read.BlockedReason != nil || read.Fingerprint == "" || write.Allowed || write.BlockedReason == nil || *write.BlockedReason != "not_read_only" {
 		t.Fatalf("tools = %+v", added.Tools)
 	}
+	desk.billing.WaitClosed(t)
 	requests, _ := desk.billing.Requests()
 	if last := requests[len(requests)-1].Header.Get("Authorization"); last != "Bearer "+lookupCanary {
 		t.Fatalf("Authorization = %q", last)
@@ -394,6 +395,7 @@ func TestReplacingALookupCredentialChecksItFirst(t *testing.T) {
 	wantResponse(t, put("second-2222"), http.StatusUnprocessableEntity, "lookup_check_failed")
 	desk.billing.Fail(0)
 	desk.check(t, keyed.ID)
+	desk.billing.WaitClosed(t)
 	requests, _ := desk.billing.Requests()
 	if got := requests[len(requests)-1].Header.Get("X-Api-Key"); got != "first-1111" {
 		t.Fatalf("a failed replacement changed the credential to %q", got)
@@ -402,6 +404,7 @@ func TestReplacingALookupCredentialChecksItFirst(t *testing.T) {
 		t.Fatalf("replaced = %+v", replaced)
 	}
 	desk.check(t, keyed.ID)
+	desk.billing.WaitClosed(t)
 	requests, _ = desk.billing.Requests()
 	if got := requests[len(requests)-1].Header.Get("X-Api-Key"); got != lookupCanary {
 		t.Fatalf("X-Api-Key = %q", got)
@@ -466,6 +469,7 @@ func TestLookupServersNeverCrossWorkspaces(t *testing.T) {
 	other := desk.add(t, desk.adminB, "B billing")
 	call := queryString(t, desk.pool, `INSERT INTO ai_lookup_calls(workspace_id,server_id,server_label,tool,any_customer,sent,automatic,status,started_at,finished_at)
 		SELECT workspace_id,id,label,'get_subscription',false,true,false,'ok',now(),now() FROM ai_lookup_servers RETURNING id::text`)
+	desk.billing.WaitClosed(t)
 	before, _ := desk.billing.Requests()
 	path := "/api/v1/ai/lookup-servers/" + other.ID
 	for _, attempt := range []struct {

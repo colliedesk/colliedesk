@@ -394,10 +394,11 @@ func TestAHangingServerDoesNotHoldUpOthers(t *testing.T) {
 	finished := make(chan error)
 	go func() { finished <- e.worker().RunOnce(context.Background()) }()
 	deadline := time.After(5 * time.Second)
-	for len(crm.requests()) < 3 {
+	// The hanging server's first request may be the last of the four to arrive.
+	for len(crm.requests()) < 3 || len(hanging.requests()) == 0 {
 		select {
 		case <-deadline:
-			t.Fatalf("the other webhook got %d of 3 while one server hung", len(crm.requests()))
+			t.Fatalf("while one server hung, the other webhook got %d of 3 and the hanging one %d", len(crm.requests()), len(hanging.requests()))
 		case <-time.After(20 * time.Millisecond):
 		}
 	}

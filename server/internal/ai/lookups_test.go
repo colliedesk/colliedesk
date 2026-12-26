@@ -276,6 +276,7 @@ func TestADraftNeverConnectsToAnotherWorkspacesServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.allow(t, l.b, server, map[string]string{"get_orders": "email"})
+	theirs.WaitClosed(t)
 	connected, _ := theirs.Requests()
 	l.fake.Script(asks("Orders_get_orders", `{}`, lookupTool, `{}`), writes("Hello."))
 	l.draft(t)
@@ -565,6 +566,7 @@ func TestOnlyLookupsTheDraftSawAreShown(t *testing.T) {
 
 func TestAModelThatLooksNothingUpConnectsNowhere(t *testing.T) {
 	l := newLookupEnv(t)
+	l.stand.WaitClosed(t)
 	before, _ := l.stand.Requests()
 	l.fake.Script(writes("Hello."))
 	draft := l.draft(t)
@@ -817,6 +819,7 @@ func TestASandboxSessionCallsNothing(t *testing.T) {
 	if _, err := l.pool.Exec(context.Background(), `UPDATE workspaces SET sandbox_of=$2 WHERE id=$1`, l.a.id, l.b.id); err != nil {
 		t.Fatal(err)
 	}
+	l.stand.WaitClosed(t)
 	before, _ := l.stand.Requests()
 	l.fake.Script(writes("Hello."))
 	l.draft(t)
