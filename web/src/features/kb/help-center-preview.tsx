@@ -8,9 +8,9 @@ import type { PreviewPage, PreviewTheme, ThemePreview } from './theme-api';
 // carries exactly this one, so a preview never runs under whatever the app's own page would allow. The
 // frame is same-origin and sends the cookie, so the policy names paths rather than the origin: images
 // only from the workspace's image and media routes, style only from the help center's hashed sheets
-// and the inline brand block.
+// and the inline brand block, fonts only from beside those sheets.
 export const previewPolicy = (origin: string) => `default-src 'none'; img-src ${origin}/api/v1/kb/images/ ${origin}/api/v1/kb/media/; `
-  + `style-src ${origin}/help/_/ 'unsafe-inline'; script-src 'none'; form-action 'none'; base-uri 'none'`;
+  + `style-src ${origin}/help/_/ 'unsafe-inline'; font-src ${origin}/help/_/; script-src 'none'; form-action 'none'; base-uri 'none'`;
 const policyMeta = (origin: string) => `<meta http-equiv="Content-Security-Policy" content="${previewPolicy(origin)}">`;
 
 // No allow-scripts, allow-forms, allow-popups or allow-top-navigation: nothing in the page runs, submits

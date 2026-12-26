@@ -10,13 +10,13 @@ afterEach(() => {
 });
 
 const origin = window.location.origin;
-const expectedPolicy = `default-src 'none'; img-src ${origin}/api/v1/kb/images/ ${origin}/api/v1/kb/media/; style-src ${origin}/help/_/ 'unsafe-inline'; script-src 'none'; form-action 'none'; base-uri 'none'`;
+const expectedPolicy = `default-src 'none'; img-src ${origin}/api/v1/kb/images/ ${origin}/api/v1/kb/media/; style-src ${origin}/help/_/ 'unsafe-inline'; font-src ${origin}/help/_/; script-src 'none'; form-action 'none'; base-uri 'none'`;
 const policy = `<meta http-equiv="Content-Security-Policy" content="${expectedPolicy}">`;
 const page = (title: string) => `<!doctype html><html><head><meta charset="utf-8">\n${policy}\n<style>:root{}</style><title>${title}</title></head><body><h1>${title}</h1></body></html>`;
 const answer = (html: string) => ({ html, ok: true, checks: [], fields: {} });
 
 test('the preview frame may show images of the workspace but run nothing: sandbox without allow-scripts, and the document holds script-src none', () => {
-  // Images only from the knowledge base's image and media routes, style only from the help center's sheets.
+  // Images only from the knowledge base's image and media routes, style and fonts only from beside the help center's sheet.
   expect(previewPolicy(origin)).toBe(expectedPolicy);
   render(<HelpCenterPreview html={page('Acme help')} pending={false} page="home" onPage={() => {}} />);
   const frame = screen.getByTitle('Preview of the help center');
