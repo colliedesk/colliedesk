@@ -84,9 +84,13 @@ func earlyCut(buffer string) int {
 	cut := strings.LastIndexFunc(buffer, unicode.IsSpace)
 	for cut > 0 {
 		before := strings.TrimRightFunc(buffer[:cut], unicode.IsSpace)
-		start := strings.LastIndexFunc(before, unicode.IsSpace) + 1
+		start := 0
+		if space := strings.LastIndexFunc(before, unicode.IsSpace); space >= 0 {
+			_, size := utf8.DecodeRuneInString(before[space:]) // a no-break space is two bytes
+			start = space + size
+		}
 		word := before[start:]
-		if word == "" || strings.IndexFunc(word, func(r rune) bool { return !strings.ContainsRune("0123456789+().-", r) }) >= 0 {
+		if word == "" || strings.IndexFunc(word, func(r rune) bool { return foldNumberRune(r) == unicode.ReplacementChar }) >= 0 {
 			break
 		}
 		cut = start
@@ -114,16 +118,21 @@ type chatFilter struct {
 	articles string
 	digits   []string
 	scanned  bool
+	groups   map[string]bool // figuresFrom
 }
 
 func newChatFilter(articles string) *chatFilter {
 	return &chatFilter{text: normalizeLinks(strings.ToLower(articles)), articles: articles}
 }
 
-// knownDigits are the digits of the articles' phone numbers.
+// knownDigits are the digits of the articles' phone numbers, in ASCII or not.
 func (f *chatFilter) knownDigits() []string {
 	if !f.scanned {
-		f.digits, f.articles, f.scanned = phoneDigits(f.articles), "", true
+		f.digits = phoneDigits(f.articles)
+		for _, number := range unicodeNumbers(f.articles) {
+			f.digits = append(f.digits, phoneDigits(number.folded)...)
+		}
+		f.articles, f.scanned = "", true
 	}
 	return f.digits
 }
@@ -186,7 +195,15 @@ func (f *chatFilter) check(sentence string) (string, bool, []string) {
 			return hiddenSentence(sentence), true, nil
 		}
 	}
-	for _, phone := range chatPhone.FindAllString(sentence, -1) {
+	phones := chatPhone.FindAllString(sentence, -1)
+	for _, number := range unicodeNumbers(sentence) {
+		for _, phone := range chatPhone.FindAllString(number.folded, -1) {
+			if !f.figuresFrom(phone) {
+				phones = append(phones, phone)
+			}
+		}
+	}
+	for _, phone := range phones {
 		digits := onlyDigits(phone)
 		if len(digits) < 6 {
 			continue
