@@ -10394,6 +10394,13 @@ paths:
         - {$ref: '#/components/parameters/KBListVisibility'}
         - {$ref: '#/components/parameters/KBListState'}
         - {$ref: '#/components/parameters/KBListSort'}
+        - name: link_help_center_id
+          in: query
+          description: >-
+            Adds `link` to every article: its address on this help center, for a reply to a customer of it
+            (`help_center` of the conversation; primary when that is null). It filters nothing. One deleted since
+            counts as the primary; an id the workspace never had answers 404.
+          schema: {type: string, maxLength: 36, pattern: '^(primary|[0-9a-fA-F-]{36})$'}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
         - {name: cursor, in: query, description: The next_cursor of the previous page., schema: {type: string, maxLength: 200}}
       responses:
@@ -10409,6 +10416,7 @@ paths:
                   next_cursor: {type: [string, 'null'], description: Null on the last page.}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
     post:
       operationId: createKBArticle
       x-permission: kb_articles:create
@@ -19591,6 +19599,16 @@ components:
             It is the one to put in a reply. The help center shows the article there only while the
             article is published and the help center is on; a new slug is a new address, and the old
             one still leads to the article.
+        link:
+          type: object
+          required: [url, reason]
+          description: 'Only on a list asked with link_help_center_id: how a reply points a customer of that help center to the article.'
+          properties:
+            url: {type: [string, 'null'], format: uri, description: 'Its address on that help center, which the customer can open (after signing in, for an article for signed-in customers); null when there is none.'}
+            reason:
+              type: [string, 'null']
+              enum: [restricted, not_published, help_center_off, not_shown, no_sign_in, null]
+              description: 'Why url is null: only help chat or the team sees the article (restricted), it is a draft, the help center is off (or is served below a primary that is off), none of its collections is shown there (not_shown), or it is for signed-in customers and that help center takes no Customer requests, so nobody can sign in. Put its text in the reply instead. Null with a url.'
         has_draft: {type: boolean, description: 'The article is published and has unpublished changes (GET /api/v1/kb/articles/{id} returns them as draft).'}
         visibility:
           allOf: [{$ref: '#/components/schemas/KBVisibility'}]

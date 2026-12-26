@@ -1954,12 +1954,16 @@ edit both before you send. `Ctrl+Z` (`Cmd+Z`) takes the link back out.
 
 An article that is not for [everyone](#visibility) has no public page to link. The list marks it
 **Help chat only** or **Agents only**, and choosing it inserts its published text instead of a link.
-An article for **Signed-in customers** goes in as a link the customer opens after signing in, while a
-help center it is on takes requests; otherwise it goes in as its text. The link is the article's
-address on your primary help center, as for every article.
 
-The list shows only published articles, and only while the help center is on: while it is off no
-article has a public page, so the list says so instead. An admin gets **Open help center
+The link is the article's address on the help center the conversation came in through (the inbox shows
+it as "via Hardware"), or on your primary help center when it came in through none, such as an email.
+When that help center does not show the article, or is off, the list says so and choosing the article
+inserts its text. An article for **Signed-in customers** goes in as a link the customer opens after
+signing in, while that help center shows it and takes [Customer requests](help-center-requests.md);
+otherwise it goes in as its text. Conversations of a help center deleted since link on the primary.
+
+The list shows only published articles. For a conversation of your primary help center it does so only
+while that help center is on: while it is off none of its articles has a public page, so the list says so instead. An admin gets **Open help center
 settings**, which opens Knowledge base → Settings in a new tab, so your draft stays; an agent asks an admin. The list
 asks again each time it opens, so an article published or a help center turned on a moment ago
 shows up.

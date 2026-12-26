@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createWorkspace, servers, uniqueSuffix } from './support/cli';
+import { createWorkspace, psql, servers, uniqueSuffix } from './support/cli';
 import { redeemLink } from './support/browser';
 import { IdentityProvider } from './support/identity-provider';
 import { signUp } from './support/signup';
@@ -68,6 +68,49 @@ test('knowledge base: Articles in the reply box links a published article as its
   const article = await page.request.get(url);
   expect(article.status()).toBe(200);
   expect(await article.text()).toContain(title);
+});
+
+// A workspace with two help centers: the link is on the one the conversation came in through, and an article it does
+// not show goes in as its text (docs/user/knowledge-base.md "Link an article in a reply").
+test('knowledge base: a reply links an article on the help center the conversation came through, and puts in the text of one it does not show', async ({ page }) => {
+  const suffix = uniqueSuffix();
+  await redeemLink(page, createWorkspace(`Two Centers ${suffix}`, `admin-${suffix}@acme.example`, baseURL));
+  const headers = { Origin: baseURL };
+  const post = async (path: string, data: unknown) => {
+    const response = await page.request.post(`${baseURL}${path}`, { headers, data });
+    expect(response.status(), await response.text()).toBe(201);
+    return await response.json() as { id: string; url: string };
+  };
+  expect((await page.request.put(`${baseURL}/api/v1/help-center`, { headers, data: { enabled: true, title: 'Main', locale: 'en' } })).status()).toBe(200);
+  const hardware = await post('/api/v1/help-centers', { name: 'Hardware', handle: 'hardware', locale: 'en', enabled: true });
+  const collection = async (name: string, on?: string) => (await post('/api/v1/kb/collections', { name, ...(on && { help_center_ids: [on] }) })).id;
+  const cable = await post('/api/v1/kb/articles', { collection_id: await collection('Cables', hardware.id), title: `Replace a cable ${suffix}`, body_md: 'Unplug it first.', status: 'published' });
+  const invoice = await post('/api/v1/kb/articles', { collection_id: await collection('Billing'), title: `Read an invoice ${suffix}`, body_md: 'The total is at the top.', status: 'published' });
+  const contact = await post('/api/v1/contacts', { name: 'Lan Customer', email: `lan-${suffix}@customer.example` });
+  const conversation = await post('/api/v1/conversations', { subject: `Cable ${suffix}`, contact_id: contact.id });
+  psql(`UPDATE conversations SET help_center_id='${hardware.id}' WHERE id='${conversation.id}'`);
+
+  await page.goto(`${baseURL}/conversations/${conversation.id}`);
+  const body = page.getByLabel('Message body').last();
+  await expect(body).toBeEnabled();
+  const articles = page.getByRole('button', { name: 'Articles' });
+  const picker = page.getByRole('dialog', { name: 'Articles' });
+  await articles.click();
+  await picker.getByRole('option', { name: `Replace a cable ${suffix}` }).click();
+  const [, address] = (await body.inputValue()).split('\n');
+  expect(address).toBe(cable.url.replace('/a/', '/hardware/a/'));
+  // The customer's browser opens it.
+  const opened = await page.request.get(address);
+  expect(opened.status()).toBe(200);
+  expect(await opened.text()).toContain('Unplug it first.');
+
+  await body.fill('');
+  await articles.click();
+  const other = picker.getByRole('option', { name: `Read an invoice ${suffix}` });
+  await expect(other).toHaveAccessibleDescription('Inserts its text: not on this conversation’s help center.');
+  await other.click();
+  await expect(body).toHaveValue('The total is at the top.');
+  expect((await page.request.get(invoice.url.replace('/a/', '/hardware/a/'))).status()).toBe(404);
 });
 
 // docs/user/help-center-requests.md "Articles for signed-in customers": an article for signed-in customers has a page

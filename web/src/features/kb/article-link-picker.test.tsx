@@ -2,13 +2,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ArticleLinkPicker } from './article-link-picker';
-import { json, refusal, serve, summary } from './kb.test.fixture';
+import { article, json, linked, refusal, serve, summary } from './kb.test.fixture';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const center = (enabled: boolean) => ({ enabled, title: '', locale: 'en', require_approval: false, content_version: 3, updated_at: null, show_tags: false, show_author: false, request_form: false, request_suggestions: true, feedback_conversations: false, url: 'https://desk.example.com/help/acme' });
-const reset = summary(7, 'Reset your password', 'published');
-const refund = summary(8, 'Refund steps', 'published');
+const reset = linked(summary(7, 'Reset your password', 'published'));
+const refund = linked(summary(8, 'Refund steps', 'published'));
 
 function open(props: Partial<Parameters<typeof ArticleLinkPicker>[0]> = {}, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const onInsert = vi.fn();
@@ -179,4 +179,39 @@ test('Enter while it asks again about a help center it last saw off waits, and l
   expect(onInsert).not.toHaveBeenCalled();
   answer(json(200, center(true)));
   await waitFor(() => expect(onInsert).toHaveBeenCalledExactlyOnceWith('Reset your password\nhttps://desk.example.com/help/acme/a/7-reset-your-password'));
+});
+
+const hardware = '33333333-3333-4333-8333-333333333333';
+const onHardware = 'https://help.hardware.example/a/7-reset-your-password';
+
+test('a conversation that came through another help center links the article there, and says why one it does not show goes in as text', async () => {
+  const calls = serve({
+    // The primary is off: the other help center answers on a domain of its own.
+    'GET /api/v1/help-center': () => json(200, center(false)),
+    'GET /api/v1/kb/articles': () => json(200, { items: [linked(reset, null, onHardware), linked(refund, 'not_shown')], next_cursor: null }),
+    [`GET /api/v1/kb/articles/${refund.id}`]: () => json(200, article({ ...refund, body_md: 'Send it back first.' })),
+  });
+  const onInsert = open({ helpCenter: { id: hardware, primary: false } });
+  const option = await screen.findByRole('option', { name: 'Reset your password' });
+  expect(option).toHaveAccessibleDescription('help.hardware.example/a/7-reset-your-password');
+  expect(calls.find((call) => call.path === '/api/v1/kb/articles')?.search.get('link_help_center_id')).toBe(hardware);
+  fireEvent.click(option);
+  expect(onInsert).toHaveBeenLastCalledWith(`Reset your password\n${onHardware}`);
+  const other = screen.getByRole('option', { name: 'Refund steps' });
+  expect(other).toHaveAccessibleDescription('Inserts its text: not on this conversation’s help center.');
+  fireEvent.click(other);
+  await waitFor(() => expect(onInsert).toHaveBeenLastCalledWith('Send it back first.'));
+});
+
+test('while the help center of the conversation is off its articles go in as text, and the list says so', async () => {
+  serve({ 'GET /api/v1/help-center': () => json(200, center(true)), 'GET /api/v1/kb/articles': () => json(200, { items: [linked(reset, 'help_center_off')], next_cursor: null }) });
+  open({ helpCenter: { id: hardware, primary: false } });
+  expect(await screen.findByRole('option', { name: 'Reset your password' })).toHaveAccessibleDescription('Inserts its text: this conversation’s help center is off.');
+});
+
+test.each([['without a help center', null], ['that came through the primary', { id: hardware, primary: true }]])('a conversation %s links on the primary one', async (_, helpCenter) => {
+  const calls = serve({ 'GET /api/v1/help-center': () => json(200, center(true)), 'GET /api/v1/kb/articles': () => json(200, { items: [reset, linked(refund, 'not_shown')], next_cursor: null }) });
+  open({ helpCenter });
+  expect(await screen.findByRole('option', { name: 'Refund steps' })).toHaveAccessibleDescription('Inserts its text: not on this conversation’s help center.');
+  expect(calls.find((call) => call.path === '/api/v1/kb/articles')?.search.get('link_help_center_id')).toBe('primary');
 });

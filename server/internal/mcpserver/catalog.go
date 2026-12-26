@@ -143,6 +143,7 @@ var conversationRowSchema = `{"type":"object","required":["id","status","priorit
 	`"channel":{"type":"string","enum":` + conversationChannelEnum + `,"description":"How it started: a customer's mail, the web form, an import from another helpdesk, a team member, or Report a problem."},` +
 	`"created_at":{"type":"string"},"updated_at":{"type":"string","description":"UTC, to the second"},` +
 	`"contact_id":{"type":"string"},` +
+	`"help_center":{"type":"object","description":"The help center it came in through; left out when none.","properties":{"id":{"type":"string"},"name":{"type":"string"}}},` +
 	`"last_status_change":{"type":"object","description":"The newest change of its status: to, at, by and the name; left out when it never changed."},` +
 	`"may_tell_customer":{"type":"boolean","description":"true: a status set now may tell its customer (colliedesk_conversation_update notify); left out when it would not."},` +
 	`"satisfaction":{"type":"object","description":"Newest rating request; left out when none."},` +

@@ -41,6 +41,10 @@ export const summary = (n: number, title: string, status: 'draft' | 'published' 
   url: `https://desk.example.com/help/acme/a/${n}-${title.toLowerCase().replace(/ /g, '-')}`,
 });
 
+// linked is the article as the list answers it with link_help_center_id: its address on that help center, or why not.
+export const linked = <Row extends { url: string }>(row: Row, reason: string | null = null, url = row.url) =>
+  ({ ...row, link: { url: reason ? null : url, reason } });
+
 // withoutVotes drops what only the article list fills in: one article read alone, or in the trash, has no vote counts.
 export const withoutVotes = (row: ReturnType<typeof summary>) => {
   const { votes: _votes, ...rest } = row;

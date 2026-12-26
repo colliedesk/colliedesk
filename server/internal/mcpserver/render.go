@@ -91,7 +91,15 @@ type conversationOut struct {
 	MayTellCustomer          bool                      `json:"may_tell_customer,omitempty"`
 	Satisfaction             *ratingOut                `json:"satisfaction,omitempty"`
 	Group                    *domain.ConversationGroup `json:"group,omitempty"`
+	HelpCenter               *helpCenterOut            `json:"help_center,omitempty"`
 	UntrustedCustomerContent conversationContent       `json:"untrusted_customer_content"`
+}
+
+// helpCenterOut names the help center a conversation came in through; its id is link_help_center_id of
+// colliedesk_kb_articles_search.
+type helpCenterOut struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // stateOut is a conversation without its customer-written parts, for tools that change one.
@@ -147,6 +155,9 @@ func conversationRow(conversation restConversation, contact *restContact, agents
 		UntrustedCustomerContent: conversationContent{Subject: conversation.Subject}}
 	if conversation.Satisfaction != nil && conversation.Satisfaction.Comment != nil {
 		row.UntrustedCustomerContent.RatingComment = *conversation.Satisfaction.Comment
+	}
+	if conversation.HelpCenter != nil {
+		row.HelpCenter = &helpCenterOut{ID: conversation.HelpCenter.ID, Name: conversation.HelpCenter.Name}
 	}
 	if contact != nil {
 		// The organization says which customer team wrote, as the conversation's details show it.

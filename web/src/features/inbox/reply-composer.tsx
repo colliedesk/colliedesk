@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FocusEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
-import type { SavedReply } from '../../api/schemas';
+import type { Conversation, SavedReply } from '../../api/schemas';
 import { newSubmitKey } from '../../api/submit-key';
 import { renderSavedReply } from '../../lib/saved-reply-variables';
 import { AttachmentPicker, attachmentProblem } from './attachment-picker';
@@ -51,6 +51,8 @@ interface ReplyComposerProps {
   savedRepliesState?: 'loading' | 'failed' | 'ready';
   // An admin, who can turn the help center on from the articles list while it is off.
   canManage?: boolean;
+  // The help center the conversation came in through (null: none), where articles are linked.
+  helpCenter?: Conversation['help_center'];
   // Whether the box holds a reply to the customer not sent yet (never a private note), each time that
   // changes, and each change of that reply's text: the team sees that someone is writing, never the text.
   onReplyDraft?: (writing: boolean) => void;
@@ -115,7 +117,7 @@ export const aiDraftPart = lazyPart(() => import('./ai-draft-part'));
 // A reply named a draft that was discarded, expired or replaced meanwhile: it goes without the draft.
 const draftGone = (error: unknown) => error instanceof ConflictError && error.detail?.code === 'ai_draft_not_ready';
 
-export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmentLimits, savedReplies = [], customerName, agentName, onManageSavedReplies, savedRepliesState, canManage, suggestedCc = noAddresses, onReplyDraft, onReplyEdited, latestReplyNumber, latestCustomerMessage, timezone = 'UTC', aiDraftsFor, aiDraftsOff = false, agentId, onResolve, onResolvePress, resolveTells, afterResolve, onUnsentChange, draftKey, findSent, teammates = noTeammates, liveChatFor, macroFor }: ReplyComposerProps) {
+export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmentLimits, savedReplies = [], customerName, agentName, onManageSavedReplies, savedRepliesState, canManage, suggestedCc = noAddresses, onReplyDraft, onReplyEdited, latestReplyNumber, latestCustomerMessage, timezone = 'UTC', aiDraftsFor, aiDraftsOff = false, agentId, onResolve, onResolvePress, resolveTells, afterResolve, onUnsentChange, draftKey, findSent, teammates = noTeammates, liveChatFor, macroFor, helpCenter }: ReplyComposerProps) {
   // What the role holds: a reply needs messages:send, the lists under the box their own read.
   const holds = useHolds();
   const mayReply = holds('messages:send');
@@ -522,7 +524,7 @@ export function ReplyComposer({ disabled, noReplies = false, onSubmit, attachmen
           // Until the chunk is there, the list's own box says it is loading, where the list will be.
           : pickers.status === 'loading' ? <div className="saved-reply-picker"><p className="saved-reply-empty" role="status">{messages.loadingList}</p></div>
           : picking === 'replies' ? <pickers.module.SavedReplyPicker replies={savedReplies} onPick={insertSavedReply} onClose={closePicker} onManage={onManageSavedReplies} state={savedRepliesState} />
-          : <pickers.module.ArticleLinkPicker box={field} onInsert={insertText} onClose={closePicker} canManage={canManage} />)}
+          : <pickers.module.ArticleLinkPicker box={field} helpCenter={helpCenter} onInsert={insertText} onClose={closePicker} canManage={canManage} />)}
         {assist && aiDraftsFor && !disabled && (assistPart.status === 'error' ? <div className="saved-reply-picker"><PartUnavailable /></div>
           : assistPart.status === 'loading' ? <div className="saved-reply-picker"><p className="saved-reply-empty" role="status">{messages.loadingList}</p></div>
           : <assistPart.module.AIDraftPanel conversationId={aiDraftsFor} agentId={agentId} hasText={Boolean(body.trim())} onUse={applyDraft} canManage={canManage} onWriting={setDrafting}

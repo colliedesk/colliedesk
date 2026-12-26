@@ -62,6 +62,7 @@ const (
 		`"status":{"type":"string","enum":["draft","published"]},"slug":{"type":"string"},"published_at":{"type":["string","null"]},"updated_at":{"type":"string"},` +
 		`"has_draft":{"type":"boolean","description":"Unpublished changes wait in a draft; colliedesk_kb_article_get shows them."},` +
 		`"last_change":` + kbArticleChangeSchema + `,"url":{"type":"string","description":"` + kbURLDescription + `"},"team_text":{"type":"object","required":["title"],"properties":{"title":{"type":"string"}}},` + kbVisibilityOutput + `,` +
+		`"link":{"type":"object","description":"With link_help_center_id: its address there, or the reason it has none.","properties":{"url":{"type":["string","null"]},"reason":{"type":["string","null"]}}},` +
 		`"votes":{"type":"object","description":"Readers' answers to \"Was this article helpful?\", imported ones included; only search rows have it.","properties":{"helpful":{"type":"integer"},"not_helpful":{"type":"integer"}}},` +
 		`"deleted_at":{"type":"string"},"deleted_by":{"type":["string","null"]},"purges_at":{"type":"string","description":"In the trash: when it is deleted for good with its history."}}}`
 
@@ -214,11 +215,13 @@ func kbArticlesSearchSpec() Spec {
 			`The other filters are those of the list page and combine: author, tags, dates, translation. ` +
 			`Words are matched with no language rules: a word inside another word, or text in scripts written without spaces (Chinese, Japanese, Thai), is found only where it starts a word or in the title. ` +
 			`Read one whole with colliedesk_kb_article_get. For the next page pass next_cursor as cursor. ` +
-			`Each article has its public address (url); to link one in a reply, search with status published. ` +
+			`Each article has its public address on the primary help center (url). To link one in a reply, search with status published and link_help_center_id: ` +
+			`link.url is the address that customer can open; when it is null, link.reason says why, and the reply takes the article's text instead. ` +
 			`trash true lists instead the articles deleted in the last 30 days, most recent first, with who deleted them and when each is deleted for good (purges_at), and takes only limit and cursor; ` +
 			`bring one back with colliedesk_kb_article_trash (restore).` + "\n\n" + kbTextNotice,
 		REST: []string{"GET /api/v1/kb/articles", "GET /api/v1/kb/articles/trash"},
 		Input: `{"type":"object","additionalProperties":false,"properties":{` + kbArticleListInput + `,` + pageLimitProperty + `,"cursor":{"type":"string","maxLength":200,"description":"The next_cursor of the previous page."},` +
+			`"link_help_center_id":{"type":"string","maxLength":36,"description":"The help_center id of the conversation you answer (colliedesk_conversation_get), or primary when it has none. Adds link; filters nothing."},` +
 			`"trash":{"type":"boolean","default":false}}}`,
 		Output: `{"type":"object","required":["articles","next_cursor"],"properties":{"articles":{"type":"array","items":` + kbArticleRowSchema + `},` +
 			`"next_cursor":{"type":["string","null"],"description":"Null on the last page."}}}`,
