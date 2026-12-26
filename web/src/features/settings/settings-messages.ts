@@ -4,6 +4,7 @@ import { leaveUnsavedQuestion } from './unsaved-probe';
 
 // Strings of the Settings sections other than the help center; they load with the Settings chunk, not with the first screen.
 export const settingsMessages = {
+  exportContents: 'It holds every conversation, contact, tag, note and attachment.',
   notificationsLabel: 'Desktop notifications for new, assigned and customer-replied conversations',
   notificationsBlocked: 'Blocked by this browser. Allow notifications for this site in its site settings, then reload.',
   workspaceTimezone: 'Workspace timezone',

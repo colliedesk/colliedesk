@@ -203,6 +203,8 @@ export const conversationSchema = z.object({
   help_center: z.object({ id: z.string().uuid(), name: z.string(), handle: z.string(), primary: z.boolean() }).nullable().default(null),
   // freshdesk while an import keeps it in sync and the team answers there (#98): only on the conversation itself.
   synced_from: z.enum(['freshdesk']).nullable().optional(),
+  // Why the trial would refuse a reply now; null when it would not (only on the conversation itself).
+  trial_reply_refusal: z.any() as z.ZodType<Generated<'TrialReplyRefusal'> | null | undefined>,
 }) satisfies z.ZodType<Generated<'Conversation'>>;
 export const deliveryStatusSchema = z.enum(['queued', 'sent', 'failed']);
 export const messageDeliverySchema = z.object({

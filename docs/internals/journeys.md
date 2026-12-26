@@ -50,6 +50,8 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `the open conversation stays on screen with its reply box while an action moves it out of the list` (`web/e2e/open-conversation-stays.spec.ts`)
 - `send and resolve opens the next conversation in the same view; Undo, a kept draft, a full page and the last one` (`web/e2e/send-and-next.spec.ts`)
 - `on a phone, Send and resolve opens the next conversation, the toast sits above the reply box, and Back returns to the list` (`web/e2e/send-and-next.spec.ts`)
+- `trial: a reply that cannot go says why before it is written, a note goes, and the reply goes once the domain is verified` (`web/e2e/trial-reply-notice.spec.ts`)
+- `trial on a phone: the reason a reply cannot go, the box and its button share the screen, and the reply goes once the domain is verified` (`web/e2e/trial-reply-notice.spec.ts`)
 - `an unsent reply survives a reload and the browser Back, and is gone once sent` (`web/e2e/reply-draft-persists.spec.ts`)
 - `selects conversations with the keyboard and resolves them in one action` (`web/e2e/bulk-actions.spec.ts`)
 - `ticket fields: an admin adds a field needed to resolve, an agent is stopped at Resolve and at Send and resolve, fills it and resolves, and finds the conversation by its value` (`web/e2e/conversation-fields.spec.ts`)

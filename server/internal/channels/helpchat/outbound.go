@@ -46,7 +46,7 @@ func (outbound) Prepare(ctx context.Context, tx pgx.Tx, request channels.Prepare
 	}
 	var live, files bool
 	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT live FROM help_chat_channels WHERE workspace_id=$1 AND channel_id=$2),false),
-		EXISTS (SELECT 1 FROM attachments WHERE workspace_id=$1 AND message_id=$3)`, request.WorkspaceID, request.Channel.ID, request.MessageID).Scan(&live, &files); err != nil {
+		EXISTS (SELECT 1 FROM attachments WHERE workspace_id=$1 AND message_id=NULLIF($3,'')::uuid)`, request.WorkspaceID, request.Channel.ID, request.MessageID).Scan(&live, &files); err != nil {
 		return channels.Prepared{}, fmt.Errorf("read the live chat channel: %w", err)
 	}
 	if !live {
@@ -65,6 +65,9 @@ func (outbound) Prepare(ctx context.Context, tx pgx.Tx, request channels.Prepare
 		return fallback(FallbackCC)
 	case files:
 		return fallback(FallbackFiles)
+	}
+	if request.Check {
+		return channels.Prepared{Status: channels.DeliveryQueued, Recipients: 1}, nil
 	}
 	if err := host.AnswerLiveIn(ctx, tx, request.WorkspaceID, presence.SessionID, request.ConversationID, request.MessageID); err != nil {
 		return channels.Prepared{}, err
