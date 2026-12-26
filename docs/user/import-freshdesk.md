@@ -178,9 +178,8 @@ If your Freshdesk account has several portals, each portal becomes a
 
 The preview lists the help center each portal will get, and the report lists the one it got (Settings
 → Import, the Markdown report, and `knowledge_base.help_centers` in the JSON). Running the import again
-keeps each portal on its help center and makes no new ones; the preview does not read that, so it
-can list a portal as getting a help center that an earlier run already made (a dry run on the command
-line does read it). A help center your team
+keeps each portal on its help center and makes one only for a portal that is new; the preview and a dry
+run on the command line list the same. A help center your team
 deleted is not made again: that portal's categories go on the primary. `import undo` deletes the help
 centers the import made, unless your team gave one a custom domain or pointed a help chat or web
 form at it (undo then names it), and never

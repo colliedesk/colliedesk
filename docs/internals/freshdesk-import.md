@@ -516,7 +516,8 @@ numbering and versions as the API (`docs/internals/knowledge-base.md`).
   row `kb_help_center` per portal id, the primary's included (not `Created`), so a rerun reuses it
   even when another portal has more categories now. A help center deleted in Colliedesk is not made
   again (`trashed`, its categories on the primary), and a portal past `domain.MaxHelpCenters` goes on
-  the primary (`over_limit`). A dry run reads that mapping without writing (`dryPortalPlan`, below).
+  the primary (`over_limit`). A dry run and the in-app preview (`PreviewIn`)
+  read that mapping without writing (`dryPortalPlan`, below).
   Undo moves the help centers with a `Created` row to the trash and keeps one
   with a custom domain or a live channel on it (`kept_kb_help_centers`): the domain claim would
   otherwise go with it, and the channel would serve a help center in the trash.
@@ -554,7 +555,7 @@ numbering and versions as the API (`docs/internals/knowledge-base.md`).
   put on the primary stays there, `existing` with the help center's name and handle, `trashed` on the
   primary, `planned` for a portal no run mapped, which counts as a help center that is off, or
   `over_limit` once the workspace would have `domain.MaxHelpCenters`; no portal named, no mapping), and only with no mapping yet the category count
-  order of a first run (`plannedPortalHelpCenters`, also the preview's). The migration that added the column
+  order of a first run (`plannedPortalHelpCenters`). The migration that added the column
   (`20261209700000`) backfills true only where nobody could have chosen the placement: a done
   `kb_category` target, top-level, `kb_collections.updated_at` before the account's first in-app
   import job (`min(import_jobs.created_at)` of that workspace and `account_source`; an import writes
