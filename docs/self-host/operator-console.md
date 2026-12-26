@@ -142,7 +142,7 @@ is saved:
 | `retention.delete` on, with billing on | how many workspaces locked for 12 months are due now, and the daily cap (at most 20) | that number |
 | `email.from_policy` = any | any workspace may send as any address through your relay | `any` |
 | A mail domain already in use changed | replies to mail sent before stop threading | the new domain |
-| `ai.allow_private_base_urls` on | workspace admins can point the AI provider and lookup servers inside your network | `allow private addresses` |
+| `ai.allow_private_base_urls` on | workspace admins can point the AI provider, lookup servers and webhooks inside your network | `allow private addresses` |
 | `problem_report.workspace` | reports of every workspace become conversations there (a slug nobody has is refused) | — |
 | Gmail or Microsoft 365 switched off | how many email channels in how many workspaces send through it; their replies wait | `gmail off`, `microsoft off` (only when a channel uses it) |
 | The server's AI provider switched off | how many workspaces run an AI feature on it | — |

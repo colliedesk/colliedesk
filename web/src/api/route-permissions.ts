@@ -21,4 +21,5 @@ saved_views:read saved-views saved-views/trash
 tags:read tags
 team:create_tokens sandbox
 team:read agents auth/invites roles roles/*
-workspace:export export`;
+workspace:export export
+workspace:update webhooks webhooks/*/deliveries`;

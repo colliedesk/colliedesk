@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/auth"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
@@ -208,7 +209,7 @@ func TestTokenTiersGateWhatAnAgentMayChange(t *testing.T) {
 // Every tier reads the invite and session lists and the channel settings, without links or secrets;
 // what the role may not read stays refused by the role.
 func TestTokensReadSettingsWithoutLinksOrSecrets(t *testing.T) {
-	api, service := testAPI(t)
+	api, service, _, _ := testAPIWithConfig(t, hookConfig(new(time.Duration)))
 	admin := createSession(t, api, service, "Settings Reads", "admin@settings-reads.example.com")
 	secret := connectEmail(t, api, admin, "support@settings-reads.example.com")
 	_, link := createContractInvite(t, api, admin, "invitee@settings-reads.example.com", "agent")
@@ -226,6 +227,18 @@ func TestTokensReadSettingsWithoutLinksOrSecrets(t *testing.T) {
 					t.Errorf("%s token GET %s leaks a credential: %s", tier, path, response.Body.String())
 				}
 			}
+		}
+	}
+	// Webhooks are a workspace setting, so only the tier that changes settings reads them: never with the
+	// signing secret.
+	hook := makeWebhook(t, api, admin, "http://127.0.0.1:1/x")
+	wantResponse(t, request(t, api, http.MethodPost, "/api/v1/webhooks/"+hook.Webhook.ID+"/test", nil, admin, nil), http.StatusCreated, "")
+	token := issueToken(t, api, admin, "settings token", "admin").Token
+	for _, path := range []string{"/api/v1/webhooks", "/api/v1/webhooks/" + hook.Webhook.ID + "/deliveries"} {
+		response := request(t, api, http.MethodGet, path, nil, token, nil)
+		wantResponse(t, response, http.StatusOK, "")
+		if strings.Contains(response.Body.String(), "whsec_") || strings.Contains(response.Body.String(), strings.TrimPrefix(hook.Secret, "whsec_")) {
+			t.Errorf("GET %s leaks the signing secret: %s", path, response.Body.String())
 		}
 	}
 }

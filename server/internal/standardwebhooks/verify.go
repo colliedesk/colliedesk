@@ -4,6 +4,7 @@ package standardwebhooks
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -60,4 +61,27 @@ func signingKeys(secret string) [][]byte {
 		keys = append(keys, decoded)
 	}
 	return keys
+}
+
+// NewSecret returns a new signing secret: whsec_ and 32 random bytes in base64.
+func NewSecret() string {
+	key := make([]byte, 32)
+	rand.Read(key) // never fails: crypto/rand panics instead
+	return "whsec_" + base64.StdEncoding.EncodeToString(key)
+}
+
+// Sign returns the webhook-timestamp and webhook-signature headers of body sent as message id at at,
+// one "v1,<signature>" for each secret, so a receiver that holds any of them accepts it while a secret
+// rotates.
+func Sign(secrets []string, id string, at time.Time, body []byte) (timestamp, signatures string) {
+	timestamp = strconv.FormatInt(at.Unix(), 10)
+	signed := append([]byte(id+"."+timestamp+"."), body...)
+	parts := make([]string, 0, len(secrets))
+	for _, secret := range secrets {
+		keys := signingKeys(secret)
+		mac := hmac.New(sha256.New, keys[len(keys)-1]) // the decoded key, what libraries use
+		mac.Write(signed)
+		parts = append(parts, "v1,"+base64.StdEncoding.EncodeToString(mac.Sum(nil)))
+	}
+	return timestamp, strings.Join(parts, " ")
 }
