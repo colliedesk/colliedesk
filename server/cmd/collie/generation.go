@@ -380,7 +380,7 @@ func newGeneration(p *process, loaded serverconfig.Loaded, config builtConfig, l
 			logger.Error("lifecycle.from is not an address with a name, like Chinh <chinh@colliedesk.com>; no trial email is sent", "error", err)
 		}
 	}
-	lifecycleConfig := lifecycle.Config{DB: db, Origin: origin, HelpCenterDomain: helpCenterDomain, ReplyWorkspace: config.LifecycleReplyWorkspace,
+	lifecycleConfig := lifecycle.Config{DB: db, Store: channelStore, Origin: origin, HelpCenterDomain: helpCenterDomain, ReplyWorkspace: config.LifecycleReplyWorkspace,
 		Since: config.LifecycleSince,
 		Founding: func() (int, bool) {
 			if foundingCounter == nil {

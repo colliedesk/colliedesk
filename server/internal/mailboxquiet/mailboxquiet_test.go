@@ -105,6 +105,15 @@ func (e *env) arrives(t *testing.T, m mailbox, when time.Time) {
 	e.exec(t, `INSERT INTO channel_inbound_events(workspace_id,channel_id,state,raw,received_at) VALUES($1,$2,'processed','{}',$3)`, m.WorkspaceID, m.ChannelID, when)
 }
 
+// customerWrites is arrives for an email that became a message, as a customer's does.
+func (e *env) customerWrites(t *testing.T, m mailbox, when time.Time) {
+	t.Helper()
+	e.exec(t, `WITH k AS (INSERT INTO contacts(workspace_id,name,email) VALUES($1,'Customer','customer@example.org') RETURNING id),
+		v AS (INSERT INTO conversations(workspace_id,contact_id,channel_id,subject) SELECT $1,k.id,$2,'Where is my order' FROM k RETURNING id),
+		m AS (INSERT INTO messages(workspace_id,conversation_id,kind,body,created_at) SELECT $1,v.id,'incoming','Hello',$3 FROM v RETURNING id)
+		INSERT INTO channel_inbound_events(workspace_id,channel_id,state,raw,received_at,message_id) SELECT $1,$2,'processed','{}',$3,m.id FROM m`, m.WorkspaceID, m.ChannelID, when)
+}
+
 // run is one pass of the worker at now; it returns how many emails went out.
 func (e *env) run(t *testing.T, worker mailboxquiet.Worker, now time.Time) int {
 	t.Helper()
@@ -469,7 +478,7 @@ func TestAQuietMailboxShowsInTheEmailSetupState(t *testing.T) {
 	if err != nil || state != channels.StateNeedsAttention || detail == nil || *detail != "no_recent_mail" {
 		t.Fatalf("quiet: state %q detail %v err %v, want needs_attention / no_recent_mail", state, detail, err)
 	}
-	e.arrives(t, m, lastEmail.Add(26*time.Hour))
+	e.customerWrites(t, m, lastEmail.Add(26*time.Hour))
 	if state, detail, err = e.store.EmailSetupState(context.Background(), m.WorkspaceID); err != nil || state != channels.StateWorking || detail != nil {
 		t.Fatalf("after the next email: state %q detail %v err %v, want working", state, detail, err)
 	}

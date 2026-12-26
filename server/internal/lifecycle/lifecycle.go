@@ -60,7 +60,10 @@ type Funnel interface {
 // Config wires a Service. Without Mailer or From the service sends nothing but still reads (the operator
 // console) and tracks the setup steps.
 type Config struct {
-	DB     *database.DB
+	DB *database.DB
+	// Store, when set, is the server's store with the channel types it runs: without them no email step can be
+	// read, and every workspace looks as if it had no mailbox (E2, the plan reminders and the step events).
+	Store  *store.Store
 	Mailer Mailer
 	// From is the sender, a person's address with a name ("Chinh <chinh@colliedesk.com>", setting
 	// lifecycle.from); ReplyTo, when set, is where answers go (lifecycle.reply_to), else From.
@@ -97,7 +100,10 @@ func New(config Config) *Service {
 		config.Logger = slog.Default()
 	}
 	s := &Service{config: config}
-	if config.DB != nil {
+	switch {
+	case config.Store != nil:
+		s.store = config.Store
+	case config.DB != nil:
 		s.store = store.NewWithDB(config.DB)
 	}
 	if from, err := mail.ParseAddress(strings.TrimSpace(config.From)); err == nil {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/auth"
+	"github.com/colliedesk/colliedesk/server/internal/channels/channelemail"
 	"github.com/colliedesk/colliedesk/server/internal/channels/registry"
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/database/databasetest"
@@ -84,7 +85,9 @@ type env struct {
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	pool := databasetest.Pool(t)
-	e := &env{db: database.New(pool), store: store.New(pool).WithChannels(registry.New(registry.Config{})), mailer: &recordingMailer{}, funnel: &recordingFunnel{}, founding: 7}
+	// The hosted cloud: mail is forwarded to Colliedesk and replies can leave.
+	email := channelemail.Config{HostedMailDomain: "mail.colliedesk.example", PlatformForwarding: true, Outbound: store.OutboundPolicy{Enabled: true}}
+	e := &env{db: database.New(pool), store: store.New(pool).WithChannels(registry.New(registry.Config{Email: email})), mailer: &recordingMailer{}, funnel: &recordingFunnel{}, founding: 7}
 	// The migration starts the sequence at the wall clock; the tests sign up at the fixed signedUp, so
 	// the sequence starts a day before it, whatever day the tests run.
 	e.exec(t, `UPDATE lifecycle_start SET since=$1`, signedUp.Add(-24*time.Hour))
@@ -94,7 +97,7 @@ func newEnv(t *testing.T) *env {
 
 // newService is one server process: a second one is a second replica.
 func (e *env) newService() *lifecycle.Service {
-	return lifecycle.New(lifecycle.Config{DB: e.db, Mailer: e.mailer, From: "Chinh <chinh@colliedesk.example>", ReplyTo: "chinh@replies.colliedesk.example",
+	return lifecycle.New(lifecycle.Config{DB: e.db, Store: e.store, Mailer: e.mailer, From: "Chinh <chinh@colliedesk.example>", ReplyTo: "chinh@replies.colliedesk.example",
 		ReplyWorkspace: e.replies, Origin: "https://app.colliedesk.example", Funnel: e.funnel,
 		Founding: func() (int, bool) { return e.founding, e.founding >= 0 }, Now: func() time.Time { return e.now }})
 }
@@ -120,6 +123,22 @@ func (e *env) workspace(t *testing.T, name string) workspace {
 		t.Fatal(err)
 	}
 	return workspace{ID: created.ID, Slug: created.Slug, Admin: admin}
+}
+
+// mailArrives records an email that became a message on the workspace's mailbox, as the inbound path does; direct
+// is the person's own test message, which passed no support mailbox.
+func (e *env) mailArrives(t *testing.T, w workspace, direct bool) {
+	t.Helper()
+	ctx := context.Background()
+	channel, err := e.store.UpsertEmailChannel(ctx, w.ID, "support@"+w.Slug+".example", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.exec(t, `WITH k AS (INSERT INTO contacts(workspace_id,name,email) VALUES($1,'Customer','customer-'||gen_random_uuid()||'@example.org') RETURNING id),
+		v AS (INSERT INTO conversations(workspace_id,contact_id,channel_id,subject) SELECT $1,k.id,$2,'Where is my order' FROM k RETURNING id),
+		m AS (INSERT INTO messages(workspace_id,conversation_id,kind,body) SELECT $1,v.id,'incoming','Hello' FROM v RETURNING id)
+		INSERT INTO channel_inbound_events(workspace_id,channel_id,state,raw,message_id) SELECT $1,$2,'processed',jsonb_build_object('direct',$3::boolean),m.id FROM m`,
+		w.ID, channel.ChannelID, direct)
 }
 
 func (e *env) answer(t *testing.T, w workspace, set string, args ...any) {

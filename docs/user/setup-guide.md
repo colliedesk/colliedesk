@@ -48,7 +48,7 @@ The steps follow your answers:
 
 | Step | In the plan | Done when | Opens |
 |---|---|---|---|
-| **Receive customer email** | Always | The email channel works: a customer message arrived. While nothing has arrived yet, the step reads "Waiting for the first email". | `/setup/email` |
+| **Receive customer email** | Always | The email channel works and a customer's email arrived through your support address. Until then the step reads "Waiting for the first email". Your own test message, Gmail's forwarding confirmation and mail that arrived under an earlier support address do not count. | `/setup/email` |
 | **Import from Freshdesk** (**Import from Help Scout**, **Move your Zendesk data**, **Move your data**; **Import your history** before you named a help desk) | Unless you answer "Only an email inbox" | An import finished and was not undone. While one runs it reads "Importing"; once you asked us to move your data, "Requested on Dec 2. We will email you." | `/setup/import` |
 | **Invite your team** (**Invite your teammate**, **Invite your 4 teammates**) | Unless you answer 1 person | As many teammates joined as you said you have besides you ("1 of 4 joined"); without an answer, one. | `/setup/invite` |
 | **Add a saved reply** | Always | The team has a shared saved reply, an imported one too. | `/setup/saved_replies` |
