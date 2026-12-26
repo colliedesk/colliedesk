@@ -43,15 +43,17 @@ export function useMailbox(channelID: string, refresh: () => Promise<unknown>, b
 // useInboundSecret creates the inbound secret a forwarder posts with, or replaces it after a question: a new
 // secret stops the old one at once (a forwarder still using it fails). The new secret is shown once.
 export function useInboundSecret(channelID: string, secretSet: boolean, refresh: () => Promise<unknown>) {
-  const rotate = useMutation({ mutationFn: () => channelsApi.emailSecret(channelID), onSuccess: refresh });
+  const rotate = useMutation({ mutationFn: (_making: 'create' | 'rotate') => channelsApi.emailSecret(channelID), onSuccess: refresh });
   const [asking, setAsking] = useState(false);
   return {
     created: rotate.data?.inbound_secret,
-    onRotate: () => (secretSet ? setAsking(true) : rotate.mutate()),
+    // What was pressed, not what the channel says now: it reads as set before the new secret shows.
+    pending: rotate.isPending ? rotate.variables : undefined,
+    onRotate: () => (secretSet ? setAsking(true) : rotate.mutate('create')),
     feedback: <>
       {rotate.isError && <p role="alert" className="error-copy">{rotate.error instanceof InvalidRequestError ? rotate.error.message : messages.settingsActionFailed}</p>}
       {asking && <Dialog alert title={emailMessages.rotateTitle} closeLabel={messages.cancel} onClose={() => setAsking(false)}
-        onSubmit={() => { setAsking(false); rotate.mutate(); }}
+        onSubmit={() => { setAsking(false); rotate.mutate('rotate'); }}
         footer={<><button type="button" autoFocus onClick={() => setAsking(false)}>{messages.cancel}</button>
           <button type="submit" className="danger-action">{emailMessages.rotateConfirm}</button></>}>
         <p>{emailMessages.rotateBody}</p>
