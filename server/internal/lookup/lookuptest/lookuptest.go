@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -108,6 +109,29 @@ func (s *Server) Requests() ([]*http.Request, []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]*http.Request(nil), s.seen...), append([]string(nil), s.bodies...)
+}
+
+// WaitClosed waits until every session opened so far has said goodbye: the client closes them in the background, so
+// its DELETE may arrive after the work is done. A test that counts requests calls it first.
+func (s *Server) WaitClosed(t testing.TB) {
+	t.Helper()
+	open := 0
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		requests, bodies := s.Requests()
+		open = 0
+		for i, request := range requests {
+			switch {
+			case request.Method == http.MethodDelete:
+				open--
+			case strings.Contains(bodies[i], `"method":"initialize"`):
+				open++
+			}
+		}
+		if open <= 0 {
+			return
+		}
+	}
+	t.Fatalf("%d sessions still open after 5 seconds", open)
 }
 
 // Calls are the tool calls received.
