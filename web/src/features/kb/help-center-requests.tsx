@@ -10,6 +10,7 @@ import { messages } from '../../messages';
 import { HelpTip } from '../../ui/help-tip';
 import { helpCentersApi, helpCentersKey } from './help-centers-api';
 import type { HelpCenterSummary } from './help-centers-api';
+import { kbMessages } from './kb-messages';
 import { teamLink, teamRel } from './team-link';
 import './help-center-requests.css';
 
@@ -101,7 +102,7 @@ function Suggestions({ center }: { center: HelpCenterSummary }) {
   </>;
 }
 
-// Links opens the two pages on the help center, and the channel's page in Settings when the role reads channels.
+// Links opens the two pages on the help center while it is on (off, both answer 404), and the channel's page in Settings when the role reads channels.
 function Links({ center }: { center: HelpCenterSummary }) {
   const holds = useHolds();
   const reads = holds('channels:read');
@@ -109,8 +110,10 @@ function Links({ center }: { center: HelpCenterSummary }) {
   const channel = channels.data?.items.find((each) => each.type === 'help_center_request' && each.help_center_id === center.id);
   const base = center.url.replace(/\/+$/, '');
   return <p className="hc-requests-on">
-    <a href={teamLink(`${base}/requests/new`)} target="_blank" rel={teamRel}>{text.form}</a>
-    <a href={teamLink(`${base}/requests`)} target="_blank" rel={teamRel}>{text.requests}</a>
+    {center.enabled
+      ? <><a href={teamLink(`${base}/requests/new`)} target="_blank" rel={teamRel}>{text.form}</a>
+        <a href={teamLink(`${base}/requests`)} target="_blank" rel={teamRel}>{text.requests}</a></>
+      : <span>{kbMessages.turnOnToOpen}.</span>}
     {channel && <span>{text.channel} <a href={`/settings/channels/${channel.id}`}>{text.channelName}</a></span>}
   </p>;
 }

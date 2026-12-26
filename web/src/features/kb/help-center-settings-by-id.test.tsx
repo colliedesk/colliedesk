@@ -104,19 +104,24 @@ test('an admin opens a second help center from the list and saves its brand on i
 }, 30_000);
 
 test('the general settings of a second help center are saved on it by id, without the primary-only approval and redirect', async () => {
+  let hardware = hardwareCenter;
   const calls = await openHardware({
-    'PATCH /api/v1/help-centers/99999999-9999-4999-8999-999999999992': (call) => json(200, { ...hardwareCenter, ...(call.body as object) }),
+    'GET /api/v1/help-centers': () => json(200, { help_centers: [primaryCenter, hardware], limit: 20 }),
+    'PATCH /api/v1/help-centers/99999999-9999-4999-8999-999999999992': (call) => { hardware = { ...hardware, ...(call.body as object) }; return json(200, hardware); },
   });
-  // Its address opens as the team's preview (team-link.ts); the words shown are the reader's address.
-  const address = screen.getByRole('link', { name: hardwareCenter.url });
-  expect(address).toHaveAttribute('href', `${hardwareCenter.url}?colliedesk_team=1`);
-  expect(address).toHaveAttribute('rel', 'noopener');
+  // Off, its address answers a 404, so it is text until the help center is on.
+  expect(screen.getByText(/^Address:/)).toHaveTextContent(`Address: ${hardwareCenter.url} Turn the help center on to open its public page.`);
+  expect(screen.queryByRole('link', { name: hardwareCenter.url })).not.toBeInTheDocument();
   const general = screen.getByRole('region', { name: 'General' });
   fireEvent.change(within(general).getByRole('textbox', { name: 'Title' }), { target: { value: 'Hardware answers' } });
   fireEvent.click(within(general).getByRole('checkbox', { name: 'Publish the help center' }));
   fireEvent.click(within(general).getByRole('button', { name: 'Save help center' }));
   await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
   expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ title: 'Hardware answers', enabled: true });
+  // Its address opens as the team's preview (team-link.ts); the words shown are the reader's address.
+  const address = await screen.findByRole('link', { name: hardwareCenter.url }, { timeout: 10_000 });
+  expect(address).toHaveAttribute('href', `${hardwareCenter.url}?colliedesk_team=1`);
+  expect(address).toHaveAttribute('rel', 'noopener');
   expect(calls.some((call) => call.method === 'PUT' && call.path === '/api/v1/help-center')).toBe(false);
   expect(screen.queryByRole('heading', { name: /Freshdesk/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: /approv/i })).not.toBeInTheDocument();

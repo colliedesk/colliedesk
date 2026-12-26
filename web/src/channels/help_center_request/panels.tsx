@@ -1,4 +1,5 @@
-import { useHelpCenterSettingsHref } from '../../features/kb/help-center-settings-link';
+import { useHelpCenterSettingsLink } from '../../features/kb/help-center-settings-link';
+import { kbMessages } from '../../features/kb/kb-messages';
 import { teamLink, teamRel } from '../../features/kb/team-link';
 import '../../features/kb/help-center-requests.css';
 import { HelpTip } from '../../ui/help-tip';
@@ -23,11 +24,14 @@ const primaryHref = '/knowledge/settings#help-center-requests-heading';
 
 function Pages({ channel }: ChannelPanelProps) {
   const config = channel.config as { form_url?: string; requests_url?: string };
-  const href = useHelpCenterSettingsHref(channel.help_center_id);
+  const settings = useHelpCenterSettingsLink(channel.help_center_id);
+  const href = settings?.href;
+  // Off, the help center's pages answer a 404: they are linked only while it is on.
+  const helpCenterOff = settings?.on === false;
   return <section className="settings-card" aria-label={text.form}>
     <div className="settings-body">
-      <p className="muted-copy">{channel.enabled ? text.on : text.off}</p>
-      {config.form_url && config.requests_url && <p className="hc-requests-on">
+      <p className="muted-copy">{!channel.enabled ? text.off : helpCenterOff ? `${kbMessages.turnOnToOpen}.` : text.on}</p>
+      {!helpCenterOff && config.form_url && config.requests_url && <p className="hc-requests-on">
         <a href={teamLink(config.form_url)} target="_blank" rel={teamRel}>{text.form}</a>
         <a href={teamLink(config.requests_url)} target="_blank" rel={teamRel}>{text.requests}</a></p>}
       {href && <p className="heading-with-tip"><a href={href}>{channel.help_center_name ? text.open(channel.help_center_name) : text.openAny}</a>

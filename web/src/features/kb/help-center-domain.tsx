@@ -49,8 +49,9 @@ function afterPress(button: HTMLElement | null, changed: HTMLElement | null) {
 
 // HelpCenterDomainSection shows the help center's custom domain in its card: its state and whether its
 // address really opens with the help center, the DNS records to set (each copyable), the last check and
-// what it found. Admins set, check and remove it; every agent sees it.
-export function HelpCenterDomainSection({ canManage, timezone }: { canManage: boolean; timezone: string }) {
+// what it found. Admins set, check and remove it; every agent sees it. on is whether the help center is on: off,
+// the domain answers a 404 like every address of it, whatever the last check found, so nothing links it.
+export function HelpCenterDomainSection({ canManage, on, timezone }: { canManage: boolean; on: boolean; timezone: string }) {
   const client = useQueryClient();
   const target = useHelpCenterTarget();
   const domainKey = keyOf(['help-center-domain'], target);
@@ -103,7 +104,7 @@ export function HelpCenterDomainSection({ canManage, timezone }: { canManage: bo
   const rowError = check.error ?? remove.error;
   // The address check opened the domain and it did not show this help center: the state says what visitors
   // see there (the warning under it keeps the whole finding, with what to do).
-  const addressFailed = domain.status === 'active' && !domain.awaiting_payment && domain.address_checked_at && domain.address_url ? domain.address_error : null;
+  const addressFailed = on && domain.status === 'active' && !domain.awaiting_payment && domain.address_checked_at && domain.address_url ? domain.address_error : null;
   return <section className="stacked-form hc-section" aria-labelledby="help-center-domain-heading">
     <h3 id="help-center-domain-heading">{domainMessages.heading}</h3>
     <p className="muted-copy">{domainMessages.description} <HelpTip label={domainMessages.heading} text={domainMessages.descriptionTip} /></p>
@@ -114,10 +115,11 @@ export function HelpCenterDomainSection({ canManage, timezone }: { canManage: bo
         <HelpTip label={domainMessages.cutoverLabel} text={domainMessages.cutoverTip} link={{ href: domainMessages.cutoverGuide, label: domainMessages.learnMore }} /></p>
     </>}
     <div className="hc-domain-outcome" ref={outcome}>
-      <p role="status" className="saved-state" data-on={domain.status === 'active' && !domain.awaiting_payment && !addressFailed ? 'true' : 'false'}>
+      <p role="status" className="saved-state" data-on={on && domain.status === 'active' && !domain.awaiting_payment && !addressFailed ? 'true' : 'false'}>
         {domain.status === 'active' && domain.awaiting_payment && domain.hostname ? domainMessages.verifiedUnpaid(domain.hostname)
+          : domain.status === 'active' && !on && domain.hostname ? domainMessages.verifiedOff(domain.hostname)
           : addressFailed ? addressCause(addressFailed) : domainMessages.state(domain.status, domain.hostname)}</p>
-      {domain.status === 'active' && domain.address_checked_at && domain.address_url && (domain.address_error
+      {on && domain.status === 'active' && domain.address_checked_at && domain.address_url && (domain.address_error
         ? <p className="warning-note">{domain.address_error}</p>
         : <p className="muted-copy">{domain.address_url.startsWith('https://') && <>{domainMessages.httpsWorks} </>}
             <a href={teamLink(domain.address_url)} target="_blank" rel={teamRel}>{domain.address_url}</a> {domainMessages.addressOpens}</p>)}

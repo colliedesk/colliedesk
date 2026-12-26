@@ -17,12 +17,22 @@ const channel = (helpCenterID: string, name: string, enabled = true): ChannelDet
 const open = (node: React.ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>);
 
 test('the channel page links its two pages and the help center card that turns it on or off, by id for a help center other than the primary', async () => {
-  serve({ 'GET /api/v1/help-centers': () => json(200, { help_centers: [primaryCenter, hardwareCenter], limit: 20 }) });
+  serve({ 'GET /api/v1/help-centers': () => json(200, { help_centers: [primaryCenter, { ...hardwareCenter, enabled: true }], limit: 20 }) });
   open(<Tabs.pages channel={channel(hardwareCenter.id, 'Hardware')} canManage timezone="UTC" />);
   expect(screen.getByText('Customers can submit requests and see them in My requests.')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Submit a request' })).toHaveAttribute('href', 'https://desk.example.com/help/acme/hardware/requests/new?colliedesk_team=1');
   expect(screen.getByRole('link', { name: 'My requests' })).toHaveAttribute('href', 'https://desk.example.com/help/acme/hardware/requests?colliedesk_team=1');
   expect(await screen.findByRole('link', { name: 'Open Hardware settings' })).toHaveAttribute('href', `/knowledge/settings/help-centers/${hardwareCenter.id}#help-center-requests-heading`);
+});
+
+test('while the help center is off its two request pages answer a 404, so the channel page says how to open them instead of linking them', async () => {
+  serve({ 'GET /api/v1/help-centers': () => json(200, { help_centers: [primaryCenter, { ...hardwareCenter, enabled: false }], limit: 20 }) });
+  open(<Tabs.pages channel={channel(hardwareCenter.id, 'Hardware')} canManage timezone="UTC" />);
+  expect(await screen.findByText('Turn the help center on to open its public page.')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Submit a request' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'My requests' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Customers can submit requests and see them in My requests.')).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Open Hardware settings' })).toBeInTheDocument();
 });
 
 test('the primary\'s channel, turned off, says so and links the primary card', async () => {

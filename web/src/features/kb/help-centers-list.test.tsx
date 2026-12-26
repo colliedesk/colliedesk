@@ -30,7 +30,10 @@ test('the help centers are listed, the primary first, each with its address and 
   expect(rows[0]).toHaveTextContent('Primary');
   expect(rows[0]).toHaveTextContent('On');
   // The address shown is the reader's; the link marks the team's own preview (team-link.ts).
-  expect(within(rows[1]!).getByRole('link', { name: hardwareCenter.url })).toHaveAttribute('href', `${hardwareCenter.url}?colliedesk_team=1`);
+  expect(within(rows[0]!).getByRole('link', { name: primaryCenter.url })).toHaveAttribute('href', `${primaryCenter.url}?colliedesk_team=1`);
+  // Off, its address answers a 404: the row shows it as text.
+  expect(rows[1]).toHaveTextContent(hardwareCenter.url);
+  expect(within(rows[1]!).queryByRole('link', { name: hardwareCenter.url })).not.toBeInTheDocument();
   expect(rows[1]).toHaveTextContent('Hardware');
   expect(rows[1]).toHaveTextContent('Off');
   expect(within(rows[0]!).queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();

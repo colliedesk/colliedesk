@@ -48,6 +48,26 @@ test('an admin turns Customer requests on from the primary card in one click: th
   expect(await screen.findByText('No request is waiting for its email to be confirmed.')).toBeInTheDocument();
 });
 
+test('while the help center is off its two request pages answer a 404, so they are linked only once the card turns it on', async () => {
+  let enabled = false;
+  serve({
+    'GET /api/v1/help-center': () => json(200, { ...settings, enabled, request_form: true }),
+    'PUT /api/v1/help-center': (call) => { enabled = (call.body as { enabled: boolean }).enabled; return json(200, { ...settings, enabled, request_form: true }); },
+    'GET /api/v1/help-centers': () => json(200, { help_centers: [{ ...primaryCenter, enabled, request_form: true }], limit: 20 }),
+    [`GET ${centerPath}/pending-requests`]: () => json(200, { count: 0, requests: [] }),
+    'GET /api/v1/channels': () => json(200, { items: [channel], types: [] }),
+  });
+  open(<HelpCenterSettings canManage workspaceName="Acme" timezone="UTC" />);
+  expect(await screen.findByRole('link', { name: 'Help center requests' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Submit a request' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'My requests' })).not.toBeInTheDocument();
+  expect(screen.getByText('Turn the help center on to open its public page.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Publish the help center' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save help center' }));
+  expect(await screen.findByRole('link', { name: 'Submit a request' })).toHaveAttribute('href', `${primaryCenter.url}/requests/new?colliedesk_team=1`);
+  expect(screen.queryByText(/Turn the help center on/)).not.toBeInTheDocument();
+});
+
 test('a server that sends no email refuses it: the box goes back to off and says what is missing, with the guide', async () => {
   serve({
     [`PATCH ${centerPath}`]: () => json(409, { error: { code: 'request_form_needs_email', message: 'needs email' } }),
