@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -14,6 +15,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 def run(script, *args, stdin=''):
     return subprocess.run([sys.executable, str(ROOT / '.github/scripts' / script), *args],
                           input=stdin, text=True, capture_output=True)
+
+
+def shell(script, *args):
+    return subprocess.run(['sh', str(ROOT / '.github/scripts' / script), *args], text=True, capture_output=True)
 
 
 class Shards(unittest.TestCase):
@@ -812,6 +817,53 @@ class GoBuildCache(unittest.TestCase):
         self.assertNotIn('needs:', workflow)
         self.assertRegex(workflow, r'go test -c -o \S+ \./\.\.\.')
         self.assertEqual([job for path, job, _ in self.saves() if path == 'go-cache.yml'], ['go-cache'])
+
+    def test_only_entries_this_commit_used_stay_in_the_cache(self):
+        # Each main run restored the last entry, added its own builds and saved both: 4.4 GB on
+        # 2026-12-26, for builds of 0.3 GB compressed, and every Go and e2e job took 90 to 105
+        # seconds to restore it.
+        with tempfile.TemporaryDirectory() as cache:
+            names = {'used-a': '00/aa-a', 'used-d': '00/bb-d', 'stale-a': '01/cc-a', 'stale-d': '01/dd-d'}
+            keep = ['README', 'trim.txt', 'testexpire.txt']
+            for name in [*names.values(), *keep]:
+                path = pathlib.Path(cache) / name
+                path.parent.mkdir(exist_ok=True)
+                path.write_text('x')
+            # Fresh files, as an entry saved minutes ago restores: Go leaves the time of a file
+            # younger than an hour alone when it uses it, so age must come first.
+            aged = shell('go-cache-prune.sh', 'age', cache)
+            self.assertEqual(aged.returncode, 0, aged.stderr)
+            for name in names.values():
+                self.assertGreater(time.time() - (pathlib.Path(cache) / name).stat().st_mtime, 3600, name)
+            # Go sets the time of an aged file it uses to now.
+            for name in ('used-a', 'used-d'):
+                os.utime(pathlib.Path(cache) / names[name])
+            swept = shell('go-cache-prune.sh', 'sweep', cache)
+            self.assertEqual(swept.returncode, 0, swept.stderr)
+            left = {str(p.relative_to(cache)) for p in pathlib.Path(cache).rglob('*') if p.is_file()}
+            self.assertEqual(left, {names['used-a'], names['used-d'], *keep})
+
+    def test_a_sweep_that_would_empty_the_cache_fails_and_deletes_nothing(self):
+        with tempfile.TemporaryDirectory() as cache:
+            path = pathlib.Path(cache) / 'aa-a'
+            path.write_text('x')
+            shell('go-cache-prune.sh', 'age', cache)
+            swept = shell('go-cache-prune.sh', 'sweep', cache)
+            self.assertNotEqual(swept.returncode, 0)
+            self.assertTrue(path.exists())
+
+    def test_an_empty_or_missing_cache_ages_without_failing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for cache in (directory, directory + '/none'):
+                self.assertEqual(shell('go-cache-prune.sh', 'age', cache).returncode, 0, cache)
+
+    def test_the_go_cache_is_aged_before_its_builds_and_swept_before_its_save(self):
+        workflow = (ROOT / '.github/workflows/go-cache.yml').read_text()
+        order = ['actions/cache/restore@', 'go-cache-prune.sh age', 'go test -c -o', "go test -list . ./...",
+                 'CGO_ENABLED=0 go build -tags e2e', 'go-cache-prune.sh sweep', 'actions/cache/save@']
+        at = [workflow.find(step) for step in order]
+        self.assertNotIn(-1, at, dict(zip(order, at)))
+        self.assertEqual(at, sorted(at))
 
     def test_a_pull_request_saves_once_for_a_go_sum_main_has_not_cached(self):
         ci = [(job, step) for path, job, step in self.saves() if path == 'ci.yml']
