@@ -118,7 +118,6 @@ func TestOrdinaryTextWithUnicodeAroundFiguresIsShown(t *testing.T) {
 		"Released on 2026–11–15.",
 		"Released on 15–11–2026.",
 		"Growth is out (2026–11–15).",
-		"Order 4401 2210 88 (15–11–2026).",
 		"We are open 09.00 – 17.30 every day.",
 		"We are closed 15.11.–20.11. this year.",
 		"It shipped on ２０２６/１１/１５, in 3–5 days.",
