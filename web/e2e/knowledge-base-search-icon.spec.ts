@@ -16,6 +16,14 @@ test('knowledge base search: the icon sits inside the field on Articles, Media a
   await expectSearchIconsInside(page, { width: 390, height: 844 });
 });
 
+test('knowledge base search: a typed query does not make Articles or Media scroll sideways (700 px)', { tag: '@journey' }, async ({ page }) => {
+  await expectSearchDoesNotWiden(page, { width: 700, height: 900 });
+});
+
+test('knowledge base search: a typed query does not make Articles or Media scroll sideways (390 px)', { tag: '@journey' }, async ({ page }) => {
+  await expectSearchDoesNotWiden(page, { width: 390, height: 844 });
+});
+
 async function expectSearchIconsInside(page: Page, viewport: { width: number; height: number }) {
   await page.setViewportSize(viewport);
   const suffix = `${Date.now()}-${process.pid}-${viewport.width}`;
@@ -74,10 +82,51 @@ async function expectSearchClearsWithAClick(page: Page, input: Locator, name: st
   await expect(row).toBeVisible();
   await input.fill('zzzz');
   await expect(row).toHaveCount(0);
+  await expectNoSidewaysScroll(page);
   await page.getByRole('button', { name: 'Clear search' }).click();
   await expect(input).toHaveValue('');
   await expect(input).toHaveAccessibleName(name);
   await expect(row).toBeVisible();
+  await input.fill('zzzz');
+  await expect(row).toHaveCount(0);
+  await page.getByRole('button', { name: 'Clear search' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await expect(row).toBeVisible();
+}
+
+async function expectSearchDoesNotWiden(page: Page, viewport: { width: number; height: number }) {
+  await page.setViewportSize(viewport);
+  const suffix = `${Date.now()}-${process.pid}-wide-${viewport.width}`;
+  const { url } = createWorkspaceWithSlug(`KB Search ${suffix}`, `admin-${suffix}@example.com`);
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
+  await expect(page).toHaveURL(`${servers.main}/`);
+  const headers = { Origin: servers.main };
+  const { id: collection } = await (await page.request.post(`${servers.main}/api/v1/kb/collections`, { headers, data: { name: 'Guides' } })).json() as { id: string };
+  expect((await page.request.post(`${servers.main}/api/v1/kb/articles`, { headers,
+    data: { collection_id: collection, title: 'Refunds', body_md: 'Refunds within 30 days.' } })).status()).toBe(201);
+  const upload = await page.request.post(`${servers.main}/api/v1/kb/images?name=${encodeURIComponent('Dot.png')}`,
+    { headers: { ...headers, 'Content-Type': 'image/png' }, data: pixel });
+  expect(upload.status()).toBe(201);
+
+  await page.goto(`${servers.main}/knowledge`);
+  const articles = page.getByRole('searchbox', { name: 'Search articles' });
+  await articles.fill('zzzz');
+  await expect(page.getByRole('button', { name: 'Clear search' })).toBeVisible();
+  await expectNoSidewaysScroll(page);
+
+  await page.goto(`${servers.main}/knowledge/media`);
+  const media = page.getByRole('searchbox', { name: 'Search media' });
+  await media.fill('zzzz');
+  await expect(page.getByRole('button', { name: 'Clear search' })).toBeVisible();
+  await expectNoSidewaysScroll(page);
+}
+
+async function expectNoSidewaysScroll(page: Page) {
+  const size = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+  expect(size.scroll, `page scrollWidth ${size.scroll} > clientWidth ${size.client}`).toBeLessThanOrEqual(size.client);
 }
 
 async function expectIconInsideField(page: Page, input: Locator, label: string) {

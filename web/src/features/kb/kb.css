@@ -836,6 +836,9 @@ span.kb-article-open { opacity: 0.35; }
 .kb-list > .kb-collection-head .button-row button svg { width: 14px; height: 14px; }
 .kb-list-tools { gap: var(--space-3); border-bottom: 0; padding: 0; }
 .kb-list-tools .kb-search { flex: 0 1 280px; }
+/* The clear button sits on the field's right edge: its tip hangs from that edge, as a centred tip
+   (always laid out, only transparent) reached past the window and the page scrolled sideways. */
+.kb-search .list-search-clear[data-tip]::after, .media-search .list-search-clear[data-tip]::after { left: auto; right: 0; translate: 0 0; }
 .kb-frame .segmented { border: 0; background: var(--surface-2); gap: 0; }
 /* 32 px to click (rule: controls >= 32 px with a mouse); the design draws 28. */
 .kb-frame .segmented label { min-height: 28px; padding: 0 var(--space-3); }

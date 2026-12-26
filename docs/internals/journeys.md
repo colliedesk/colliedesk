@@ -69,6 +69,8 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `knowledge base Filters: a date group's title spans the menu and From and To share a row (390 px)` (`web/e2e/knowledge-base-filters-layout.spec.ts`)
 - `knowledge base search: the icon sits inside the field on Articles, Media and the media picker (1280 px)` (`web/e2e/knowledge-base-search-icon.spec.ts`)
 - `knowledge base search: the icon sits inside the field on Articles, Media and the media picker (390 px)` (`web/e2e/knowledge-base-search-icon.spec.ts`)
+- `knowledge base search: a typed query does not make Articles or Media scroll sideways (700 px)` (`web/e2e/knowledge-base-search-icon.spec.ts`)
+- `knowledge base search: a typed query does not make Articles or Media scroll sideways (390 px)` (`web/e2e/knowledge-base-search-icon.spec.ts`)
 - `kb article list: at desktop width with 1, 4 and 8 columns, with bulk select and in a collection's order view, the head lines up with the cells, the title keeps the free width, the open button stays on its row` (`web/e2e/knowledge-base-list-grid.spec.ts`)
 - `kb article list: on a narrow window the head still lines up with the cells and the chosen columns give way in order` (`web/e2e/knowledge-base-list-grid.spec.ts`)
 - `kb article list: on a phone the status shows beside the title whichever column the person put first` (`web/e2e/knowledge-base-list-grid.spec.ts`)

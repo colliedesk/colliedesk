@@ -271,12 +271,14 @@ function Library({ search, go, onChanged, onUpload, tray }: { search: MediaSearc
   const [text, setText] = useState(search.q ?? '');
   useEffect(() => setText(search.q ?? ''), [search.q]);
   const typed = useRef<number | undefined>(undefined);
+  const searchBox = useRef<HTMLInputElement>(null);
   useEffect(() => () => window.clearTimeout(typed.current), []);
   const type = (value: string) => {
     setText(value);
     window.clearTimeout(typed.current);
     typed.current = window.setTimeout(() => go('library', { q: value.trim() || undefined }, true), typingDelayMs);
   };
+  const clear = () => { type(''); searchBox.current?.focus(); };
   const items = list.data?.pages.flatMap((page) => page.items) ?? [];
   const filtered = Boolean(search.q || search.kind || search.usage);
   const empty = list.isSuccess && items.length === 0 && !filtered;
@@ -301,9 +303,9 @@ function Library({ search, go, onChanged, onUpload, tray }: { search: MediaSearc
         {!empty && <div className="media-toolbar" role="search">
           <label className="list-search media-search">
             <SearchIcon />
-            <input type="search" value={text} placeholder={mediaMessages.searchPlaceholder} maxLength={200} aria-label={mediaMessages.search} aria-describedby="media-search-hint" onChange={(event) => type(event.target.value)} />
+            <input ref={searchBox} type="search" value={text} placeholder={mediaMessages.searchPlaceholder} maxLength={200} aria-label={mediaMessages.search} aria-describedby="media-search-hint" onChange={(event) => type(event.target.value)} />
             {text && <button type="button" className="list-search-clear" aria-label={messages.clearSearch} data-tip={messages.clearSearch}
-              onMouseDown={(event) => event.preventDefault()} onClick={() => type('')}><XIcon /></button>}
+              onMouseDown={(event) => event.preventDefault()} onClick={clear}><XIcon /></button>}
           </label>
           <span id="media-search-hint" className="sr-only">{mediaMessages.searchHint}</span>
           <fieldset className="segmented">

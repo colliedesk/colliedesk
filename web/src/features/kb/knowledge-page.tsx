@@ -78,12 +78,14 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
   const [text, setText] = useState(search.q ?? '');
   useEffect(() => setText(search.q ?? ''), [search.q]);
   const typed = useRef<number | undefined>(undefined);
+  const searchBox = useRef<HTMLInputElement>(null);
   useEffect(() => () => window.clearTimeout(typed.current), []);
   const type = (value: string) => {
     setText(value);
     window.clearTimeout(typed.current);
     typed.current = window.setTimeout(() => setSearch({ q: value.trim() || undefined }, true), typingDelayMs);
   };
+  const clear = () => { type(''); searchBox.current?.focus(); };
   // One form at a time: a new collection (inside the chosen one, or at the top), or editing the chosen one.
   const [form, setForm] = useState<'new' | 'new-inside' | 'edit' | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -221,10 +223,10 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
             </span>}
             <label className="list-search kb-search">
               <SearchIcon />
-              <input type="search" value={text} placeholder={kbMessages.searchPlaceholder} maxLength={200} aria-label={kbMessages.searchArticles} aria-describedby="kb-search-hint"
+              <input ref={searchBox} type="search" value={text} placeholder={kbMessages.searchPlaceholder} maxLength={200} aria-label={kbMessages.searchArticles} aria-describedby="kb-search-hint"
                 onChange={(event) => type(event.target.value)} />
               {text && <button type="button" className="list-search-clear" aria-label={messages.clearSearch} data-tip={messages.clearSearch}
-                onMouseDown={(event) => event.preventDefault()} onClick={() => type('')}><XIcon /></button>}
+                onMouseDown={(event) => event.preventDefault()} onClick={clear}><XIcon /></button>}
             </label>
             <span id="kb-search-hint" className="sr-only">{kbMessages.searchHint}</span>
             <fieldset className="segmented">
