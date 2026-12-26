@@ -135,7 +135,7 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 <!-- generated:toolsets -->
 | Toolset | Tools | For |
 |---|---|---|
-| `inbox` (default) | 63 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
+| `inbox` (default) | 64 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
 | `kb` | 72 | Writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics |
 | `help_center` | 19 | The public help centers: create, address and domain, languages, theme, analytics and Search Console |
 | `ai` | 50 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
@@ -145,7 +145,7 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
 | `team` | 13 | The team: invites, roles and members, sign-in sessions and tokens |
 | `workspace` | 23 | The workspace and your account: settings, name and address, reply targets, numbering, results, history and team reports, webhooks, billing, export and your own preferences |
-| `all` | 311 | Every tool |
+| `all` | 312 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL

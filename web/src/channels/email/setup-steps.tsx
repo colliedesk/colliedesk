@@ -80,7 +80,7 @@ export function ForwardStep({ channel, settings, canManage, timezone, provider, 
   const shown = providerSteps.find((item) => item.id === tab) ?? providerSteps[0];
   const prefix = useId();
   const secret = useInboundSecret(channel.id, settings.channel?.secret_set === true, refresh);
-  const received = channel.status.state === 'working' || Boolean(channel.last_inbound_at);
+  const received = channel.status.state === 'working' || Boolean(channel.last_inbound_at || settings.forwarding_check.arrived_at);
   // A test message, Gmail's forwarding confirmation, dropped spam or an answer to a reply+ address makes the
   // channel working, yet no customer mail came through the mailbox (the inbox says so too).
   const noCustomerMail = received && settings.mail_through_mailbox === false;

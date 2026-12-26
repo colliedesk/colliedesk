@@ -326,6 +326,19 @@ test('the check that comes back shows by itself, ticks step 2 and lets the perso
   expect(step(/Forward its mail to Colliedesk/).querySelector('.setup-num')).toHaveTextContent('✓');
 }, 15_000);
 
+test('a check that is back offers Continue at once, before the channel itself is read again', async () => {
+  // The settings say that the check is back; the channel still reads waiting.
+  waitingChannel();
+  channelsApi.email.mockResolvedValue(checked({ sent_at: minutesAgo(1), arrived_at: minutesAgo(0) }, { mail_through_mailbox: true }));
+  show(`${MAIN}/setup`, { step: 'forward' });
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  await waitFor(() => expect(within(forward).getByRole('status')).toHaveTextContent('Forwarding works'));
+  const onward = within(forward).getByRole('button', { name: 'Continue' });
+  expect(onward).toBeEnabled();
+  expect(onward).toHaveClass('primary-action');
+  expect(within(forward).getByRole('button', { name: 'Check again' })).not.toHaveClass('primary-action');
+});
+
 test('a check not back after two minutes says where to look, what each answer means and offers another', async () => {
   waitingChannel();
   channelsApi.email.mockResolvedValue(checked({ sent_at: minutesAgo(3) }));
