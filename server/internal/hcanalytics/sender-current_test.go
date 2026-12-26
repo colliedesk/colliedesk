@@ -9,10 +9,23 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/hcanalytics"
 )
 
-func enabledGA4(workspace string) hcanalytics.Target {
-	target := ga4Target(workspace)
-	target.Enabled = true
-	return target
+// startReloadedByHand is start whose Run has made its own first read already, and failed it, so only the
+// reloads the test makes decide what is loaded and in which order.
+func startReloadedByHand(t *testing.T, store *memoryStore, ga4 *stub) *hcanalytics.Sender {
+	t.Helper()
+	refused := make(chan struct{})
+	store.failList, store.listed = true, refused
+	sender := hcanalytics.New(store, hcanalytics.Options{GA4Base: ga4.server.URL, AllowDial: map[string]bool{ga4.address(): true},
+		Origin: "https://desk.example.com", FlushEvery: time.Hour})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { sender.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	<-refused
+	if err := sender.Reload(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	return sender
 }
 
 func settle() { time.Sleep(80 * time.Millisecond) }
@@ -20,7 +33,7 @@ func settle() { time.Sleep(80 * time.Millisecond) }
 // A periodic read that started before a team turned analytics off must not turn it back on.
 func TestAFullReloadThatStartedBeforeATeamTurnedAnalyticsOffKeepsItOff(t *testing.T) {
 	ga4 := newStub(t, http.StatusNoContent)
-	store := &memoryStore{targets: []hcanalytics.Target{enabledGA4("w1")}}
+	store := &memoryStore{targets: []hcanalytics.Target{ga4Target("w1")}}
 	sender := start(t, store, hcanalytics.Options{GA4Base: ga4.server.URL, AllowDial: map[string]bool{ga4.address(): true}, FlushEvery: time.Hour})
 	hold := make(chan struct{})
 	store.mu.Lock()
@@ -29,7 +42,7 @@ func TestAFullReloadThatStartedBeforeATeamTurnedAnalyticsOffKeepsItOff(t *testin
 	full := make(chan error, 1)
 	go func() { full <- sender.Reload(context.Background(), "") }()
 	<-store.listed // the full read holds the old, enabled target
-	off := enabledGA4("w1")
+	off := ga4Target("w1")
 	off.Enabled = false
 	store.mu.Lock()
 	store.targets, store.hold = []hcanalytics.Target{off}, nil
@@ -48,18 +61,97 @@ func TestAFullReloadThatStartedBeforeATeamTurnedAnalyticsOffKeepsItOff(t *testin
 	}
 }
 
+// A full read that began before the team turned analytics off ends last and still holds the older settings,
+// after another full read has seen them off.
+func TestAnOlderFullReloadThatEndsAfterANewerOneDoesNotTurnAnalyticsBackOn(t *testing.T) {
+	ga4 := newStub(t, http.StatusNoContent)
+	store := &memoryStore{targets: []hcanalytics.Target{ga4Target("w1")}}
+	sender := startReloadedByHand(t, store, ga4)
+	hold := make(chan struct{})
+	store.mu.Lock()
+	store.hold, store.listed = hold, make(chan struct{}, 1)
+	store.mu.Unlock()
+	older := make(chan error, 1)
+	go func() { older <- sender.Reload(context.Background(), "") }()
+	<-store.listed // the older full read holds the enabled target
+	off := ga4Target("w1")
+	off.Enabled = false
+	store.mu.Lock()
+	store.targets, store.hold = []hcanalytics.Target{off}, nil
+	store.mu.Unlock()
+	for _, workspace := range []string{"w1", ""} { // the save, then the newer full read
+		if err := sender.Reload(context.Background(), workspace); err != nil {
+			t.Fatal(err)
+		}
+	}
+	close(hold)
+	if err := <-older; err != nil {
+		t.Fatal(err)
+	}
+	sender.PageViewed(articleView("w1", "after turning it off"))
+	settle()
+	if hits := ga4.snapshot(); len(hits) != 0 {
+		t.Fatalf("GA4 got %d page views after the team turned analytics off", len(hits))
+	}
+}
+
+// Two saves right after each other each read the settings again. The read of the first save ends last and
+// still holds analytics on; the team turned it off with the second.
+func TestTheReloadOfAnEarlierSaveThatEndsLastDoesNotTurnAnalyticsBackOn(t *testing.T) {
+	ga4 := newStub(t, http.StatusNoContent)
+	store := &memoryStore{targets: []hcanalytics.Target{ga4Target("w1")}}
+	sender := startReloadedByHand(t, store, ga4)
+	hold := make(chan struct{})
+	store.mu.Lock()
+	store.holdOne, store.readOne = hold, make(chan struct{}, 1)
+	store.mu.Unlock()
+	first := make(chan error, 1)
+	go func() { first <- sender.Reload(context.Background(), "w1") }()
+	<-store.readOne // the read of the first save holds the enabled target
+	off := ga4Target("w1")
+	off.Enabled = false
+	store.mu.Lock()
+	store.targets, store.holdOne = []hcanalytics.Target{off}, nil
+	store.mu.Unlock()
+	if err := sender.Reload(context.Background(), "w1"); err != nil {
+		t.Fatal(err)
+	}
+	close(hold)
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	sender.PageViewed(articleView("w1", "after turning it off"))
+	settle()
+	if hits := ga4.snapshot(); len(hits) != 0 {
+		t.Fatalf("GA4 got %d page views after the team turned analytics off", len(hits))
+	}
+}
+
+// The settings a full read lists as off are not a target, whatever the store lists.
+func TestAFullReloadThatListsAnalyticsTurnedOffSendsNothing(t *testing.T) {
+	ga4 := newStub(t, http.StatusNoContent)
+	off := ga4Target("w1")
+	off.Enabled = false
+	sender := startReloadedByHand(t, &memoryStore{targets: []hcanalytics.Target{off}}, ga4)
+	sender.PageViewed(articleView("w1", "after turning it off"))
+	settle()
+	if hits := ga4.snapshot(); len(hits) != 0 {
+		t.Fatalf("GA4 got %d page views of a team whose analytics is off", len(hits))
+	}
+}
+
 // A page view queued, or waiting for a retry, when the team turns analytics off is not sent, and
 // the send in flight does not write its result over the new settings.
 func TestDeliveriesQueuedBeforeATeamTurnsAnalyticsOffAreNotSent(t *testing.T) {
 	ga4 := newStub(t, http.StatusNoContent)
 	ga4.hold = make(chan struct{})
-	store := &memoryStore{targets: []hcanalytics.Target{enabledGA4("w1")}}
+	store := &memoryStore{targets: []hcanalytics.Target{ga4Target("w1")}}
 	sender := start(t, store, hcanalytics.Options{GA4Base: ga4.server.URL, AllowDial: map[string]bool{ga4.address(): true},
 		Senders: 1, FlushEvery: time.Hour, Timeout: 10 * time.Second})
 	sender.PageViewed(articleView("w1", "in flight"))
 	ga4.wait(t, 1)
 	sender.PageViewed(articleView("w1", "queued"))
-	off := enabledGA4("w1")
+	off := ga4Target("w1")
 	off.Enabled = false
 	store.set(off)
 	if err := sender.Reload(context.Background(), "w1"); err != nil {
@@ -80,7 +172,7 @@ func TestDeliveriesQueuedBeforeATeamTurnsAnalyticsOffAreNotSent(t *testing.T) {
 
 func TestARetryAfterATeamRemovedTheSecretIsNotSent(t *testing.T) {
 	ga4 := newStub(t, http.StatusInternalServerError)
-	store := &memoryStore{targets: []hcanalytics.Target{enabledGA4("w1")}}
+	store := &memoryStore{targets: []hcanalytics.Target{ga4Target("w1")}}
 	sender := start(t, store, hcanalytics.Options{GA4Base: ga4.server.URL, AllowDial: map[string]bool{ga4.address(): true},
 		RetryDelays: []time.Duration{50 * time.Millisecond}, FlushEvery: time.Hour})
 	sender.PageViewed(articleView("w1", "fails"))
@@ -103,7 +195,7 @@ func TestAWorkspaceWhoseServiceKeepsFailingIsPausedAndOthersStillSend(t *testing
 	ga4 := newStub(t, http.StatusNoContent)
 	store := &memoryStore{targets: []hcanalytics.Target{
 		{WorkspaceID: "slow", Provider: hcanalytics.Plausible, Domain: "help.slow.example", BaseURL: hanging.server.URL, Enabled: true},
-		enabledGA4("w1")}}
+		ga4Target("w1")}}
 	sender := start(t, store, hcanalytics.Options{GA4Base: ga4.server.URL,
 		AllowDial: map[string]bool{ga4.address(): true, hanging.address(): true},
 		Senders:   1, Timeout: 30 * time.Millisecond, RetryDelays: []time.Duration{}, PauseAfter: 3, PauseFor: time.Hour, FlushEvery: time.Hour})
@@ -130,7 +222,7 @@ func TestAWorkspaceWhoseServiceKeepsFailingIsPausedAndOthersStillSend(t *testing
 	}
 
 	// Saving the settings again ends the pause.
-	store.set(hcanalytics.Target{WorkspaceID: "slow", Provider: hcanalytics.Plausible, Domain: "help.slow.example", BaseURL: hanging.server.URL + "/", Enabled: true}, enabledGA4("w1"))
+	store.set(hcanalytics.Target{WorkspaceID: "slow", Provider: hcanalytics.Plausible, Domain: "help.slow.example", BaseURL: hanging.server.URL + "/", Enabled: true}, ga4Target("w1"))
 	if err := sender.Reload(context.Background(), "slow"); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +235,7 @@ func TestARetryThatFindsTheQueueFullIsDroppedNotTheNewerPageView(t *testing.T) {
 	failing := newStub(t, http.StatusInternalServerError)
 	busy := newStub(t, http.StatusAccepted)
 	busy.hold = make(chan struct{})
-	store := &memoryStore{targets: []hcanalytics.Target{enabledGA4("w1"),
+	store := &memoryStore{targets: []hcanalytics.Target{ga4Target("w1"),
 		{WorkspaceID: "w2", Provider: hcanalytics.Plausible, Domain: "help.busy.example", BaseURL: busy.server.URL, Enabled: true}}}
 	sender := start(t, store, hcanalytics.Options{GA4Base: failing.server.URL,
 		AllowDial: map[string]bool{failing.address(): true, busy.address(): true},
@@ -168,7 +260,7 @@ func TestARetryThatFindsTheQueueFullIsDroppedNotTheNewerPageView(t *testing.T) {
 
 func TestTheSameReaderHasAnotherGA4IdInEachWorkspace(t *testing.T) {
 	ga4 := newStub(t, http.StatusNoContent)
-	store := &memoryStore{targets: []hcanalytics.Target{enabledGA4("w1"), enabledGA4("w3")}}
+	store := &memoryStore{targets: []hcanalytics.Target{ga4Target("w1"), ga4Target("w3")}}
 	sender := start(t, store, hcanalytics.Options{GA4Base: ga4.server.URL, AllowDial: map[string]bool{ga4.address(): true}, Senders: 1})
 	sender.PageViewed(articleView("w1", "one"))
 	ga4.wait(t, 1)
@@ -181,7 +273,7 @@ func TestTheSameReaderHasAnotherGA4IdInEachWorkspace(t *testing.T) {
 
 func TestResultsAFailedWriteCouldNotRecordAreWrittenByTheNextFlush(t *testing.T) {
 	ga4 := newStub(t, http.StatusNoContent)
-	store := &memoryStore{targets: []hcanalytics.Target{enabledGA4("w1")}, failRecord: 1}
+	store := &memoryStore{targets: []hcanalytics.Target{ga4Target("w1")}, failRecord: 1}
 	sender := start(t, store, hcanalytics.Options{GA4Base: ga4.server.URL, AllowDial: map[string]bool{ga4.address(): true}, FlushEvery: time.Hour})
 	sender.PageViewed(articleView("w1", "sent"))
 	ga4.wait(t, 1)
@@ -201,7 +293,7 @@ func TestResultsAFailedWriteCouldNotRecordAreWrittenByTheNextFlush(t *testing.T)
 // the workspace's last error.
 func TestATargetThatCannotBeReadKeepsTheLoadedOneOrSaysWhy(t *testing.T) {
 	ga4 := newStub(t, http.StatusNoContent)
-	store := &memoryStore{targets: []hcanalytics.Target{enabledGA4("w1")}}
+	store := &memoryStore{targets: []hcanalytics.Target{ga4Target("w1")}}
 	sender := start(t, store, hcanalytics.Options{GA4Base: ga4.server.URL, AllowDial: map[string]bool{ga4.address(): true}, FlushEvery: time.Hour})
 	problem := "The saved GA4 API secret cannot be opened on this server: enter it again and save."
 	store.set(hcanalytics.Target{WorkspaceID: "w1", Problem: problem}, hcanalytics.Target{WorkspaceID: "w9", Problem: problem})

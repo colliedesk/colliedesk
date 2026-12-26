@@ -78,13 +78,20 @@ type analyticsDesk struct {
 
 func newAnalyticsDesk(t *testing.T, name string, stub *analyticsStub, options hcanalytics.Options) analyticsDesk {
 	t.Helper()
+	return newAnalyticsDeskReading(t, name, stub, options, func(saved hcanalytics.Store) hcanalytics.Store { return saved })
+}
+
+// newAnalyticsDeskReading is newAnalyticsDesk whose sender reads the saved settings through what reading
+// makes of the store.
+func newAnalyticsDeskReading(t *testing.T, name string, stub *analyticsStub, options hcanalytics.Options, reading func(hcanalytics.Store) hcanalytics.Store) analyticsDesk {
+	t.Helper()
 	pool := testPool(t)
 	keys, _ := tokenseal.ParseKeys("k1:AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=")
 	options.Origin = testOrigin
 	if stub != nil {
 		options.GA4Base, options.AllowDial = stub.server.URL, map[string]bool{stub.host(): true}
 	}
-	d := analyticsDesk{pool: pool, sender: hcanalytics.New(store.New(pool).WithSealKeys(keys), options)}
+	d := analyticsDesk{pool: pool, sender: hcanalytics.New(reading(store.New(pool).WithSealKeys(keys)), options)}
 	api, service, _, _ := testAPIOnPool(t, pool, func(config *httpapi.Config) {
 		config.Google = google.Config{Keys: keys}
 		config.PageViews, config.Analytics = d.sender, d.sender
