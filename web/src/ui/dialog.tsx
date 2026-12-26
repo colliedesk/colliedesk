@@ -1,9 +1,9 @@
-import { useId, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { dialogKeys, keepDialogFocus, useReturnFocus } from './dialog-keys';
 import './controls.css';
 
-// Dialog is the frame of a form dialog: Escape closes, Tab stays inside, focus returns to what opened it.
+// Dialog is the frame of a form dialog: it holds the focus from the start, Escape closes, Tab stays inside, focus returns to what opened it.
 // alert makes it an alertdialog without a close button (a confirmation).
 export function Dialog({ title, titleTip, help, onClose, children, footer, onSubmit, alert, closeLabel, className = '' }: {
   title: string; titleTip?: ReactNode; help?: string; onClose: () => void; children: ReactNode; footer: ReactNode; onSubmit?: (event: FormEvent) => void; alert?: boolean;
@@ -12,9 +12,12 @@ export function Dialog({ title, titleTip, help, onClose, children, footer, onSub
   useReturnFocus();
   const root = useRef<HTMLFormElement>(null);
   const titleId = useId();
+  // Escape and Tab are heard only from inside, so a dialog where nothing asked for the focus (autoFocus) takes it itself.
+  // Not its first field: a phone would open its keyboard over the dialog.
+  useEffect(() => { if (!root.current?.contains(document.activeElement)) root.current?.focus(); }, []);
   return (
     <div className="dialog-backdrop" onMouseDown={keepDialogFocus}>
-      <form className={`dialog form-dialog ${className}`.trim()} role={alert ? 'alertdialog' : 'dialog'} aria-modal="true" aria-labelledby={titleId} ref={root}
+      <form className={`dialog form-dialog ${className}`.trim()} role={alert ? 'alertdialog' : 'dialog'} aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={root}
         onKeyDown={dialogKeys(root, onClose)} onSubmit={(event) => { event.preventDefault(); onSubmit?.(event); }} noValidate>
         <header><div>{titleTip ? <div className="heading-with-tip"><h2 id={titleId}>{title}</h2>{titleTip}</div> : <h2 id={titleId}>{title}</h2>}{help && <p>{help}</p>}</div>
           {!alert && <button type="button" className="icon-button" aria-label={closeLabel} onClick={onClose}>×</button>}</header>
