@@ -137,6 +137,21 @@ test('a wait for Freshdesk says when the import tries again', () => {
   expect(screen.getByText(/Freshdesk did not answer. The import tries again at/)).toBeInTheDocument();
 });
 
+test('an end the server could not record waits to try again and does not blame Freshdesk', () => {
+  page({ job: job({ state: 'retry_wait', phase: 'full', error_code: 'end_failed', next_run_at: '2026-10-22T09:30:00Z' }) });
+  expect(screen.getByText(/The server could not record the end of the import. It tries again at/)).toBeInTheDocument();
+  expect(screen.queryByText(/Freshdesk did not answer/)).not.toBeInTheDocument();
+});
+
+test('an import whose end kept failing says so once, shows its report and offers a new import', () => {
+  const report: ImportReport = { status: 'OK', tickets: { source: 10, imported: 10, failed: 0 }, messages: { source: 30, imported: 30, failed: 0 } };
+  page({ job: job({ state: 'failed', phase: 'full', has_report: true, imported_conversations: 10, error_code: 'end_failed', error_message: 'end import job: refused' }), report });
+  expect(screen.getByRole('alert')).toHaveTextContent('The server could not record the end of the import.');
+  expect(screen.getAllByText(/nothing is copied twice/)).toHaveLength(1);
+  expect(within(screen.getByRole('row', { name: /Tickets/ })).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['10', '10', '—']);
+  expect(screen.getByRole('button', { name: 'New import' })).toBeInTheDocument();
+});
+
 test('an import that lost its key asks for it again and goes on', () => {
   const { onSetKey } = page({ job: job({ state: 'waiting_key', phase: 'full', has_key: false }) });
   fireEvent.change(screen.getByLabelText('API key of a Freshdesk admin'), { target: { value: 'again' } });
@@ -442,6 +457,24 @@ test('a failed undo can be tried again', () => {
   expect(onUndo).toHaveBeenCalledWith(job().id);
 });
 
+const undoJob = (over: Partial<ImportJob>) => job({ id: '33333333-3333-4333-8333-333333333333', kind: 'undo', undo_of: job().id, phase: 'undo', ...over });
+
+test('a stopped undo says so and can be tried again', () => {
+  const { onUndo } = page({ job: undoJob({ state: 'cancelled' }) });
+  expect(screen.queryByText('Removing the imported data…')).not.toBeInTheDocument();
+  expect(screen.getByText('The undo stopped before it finished. Try it again; what it already removed stays removed.')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Try undo again' }));
+  expect(onUndo).toHaveBeenCalledWith(job().id);
+});
+
+test('a finished undo whose report cannot be read says the import is removed', () => {
+  const { onNewImport } = page({ job: undoJob({ state: 'finished', has_report: true }) });
+  expect(screen.getByRole('status')).toHaveTextContent('Import removed. What your team changed since stays.');
+  fireEvent.click(screen.getByRole('button', { name: 'New import' }));
+  expect(onNewImport).toHaveBeenCalled();
+});
+
 test('an import refused for storage says what to do and leads to the plan on the hosted cloud', () => {
   page({ showBilling: true, job: job({ state: 'failed', phase: 'full', error_code: 'storage_cap', has_interim_report: true }) });
   expect(screen.getByRole('alert')).toHaveTextContent('Move to a plan with more storage');
@@ -698,6 +731,14 @@ test('a Freshdesk that does not answer is retried, and Try now runs a pass', () 
   expect(onSyncNow).toHaveBeenCalled();
 });
 
+test('a sync the server could not record says so and does not blame Freshdesk', () => {
+  page({ job: syncing({ last_error_code: 'end_failed', last_error_message: 'the server could not record the end of the sync pass', last_error_at: '2026-10-22T09:30:00Z' }) });
+  expect(screen.getByRole('status')).toHaveTextContent('Could not record the last sync, retrying');
+  expect(screen.getByText(/The server could not record the last sync\. Colliedesk tries again at Oct 22, 9:46 AM; nothing is lost meanwhile\./)).toBeInTheDocument();
+  expect(screen.queryByText(/Freshdesk has not answered|Can’t reach Freshdesk/)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Try now' })).toBeInTheDocument();
+});
+
 test('Stop sync asks first and keeps the safe answer focused', () => {
   const { onCancel } = page({ job: syncing() });
   fireEvent.click(screen.getByRole('button', { name: 'Stop sync' }));
@@ -791,6 +832,24 @@ test('a switch stopped by the knowledge base limit says what the server says', (
     { state: 'sync_paused', phase: 'switch', status: 'OK', error_code: 'knowledge_base_limit', error_message: 'The knowledge base holds more articles than your plan allows.' }), report: okReport });
   expect(screen.getByRole('alert')).toHaveTextContent('The knowledge base holds more articles than your plan allows.');
   expect(screen.queryByRole('button', { name: 'Switch anyway' })).not.toBeInTheDocument();
+});
+
+test('a switch whose end the server could not record says so and tries again', () => {
+  const { onSwitch } = page({ job: syncing({ state: 'switch_paused', last_error_code: 'end_failed' },
+    { state: 'sync_paused', phase: 'switch', status: 'OK', error_code: 'end_failed', error_message: 'update import job: refused' }), report: okReport });
+  expect(screen.getByRole('alert')).toHaveTextContent('The server could not record the end of the switch. The Freshdesk key is kept; try again. If it stops the same way, report the problem.');
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(onSwitch).toHaveBeenCalledWith(job().id);
+});
+
+test('a switch whose end was not recorded never heads a report with missing items "Import complete"', () => {
+  const report: ImportReport = { status: 'UNVERIFIED', tickets: { source: 10, imported: 9, failed: 0, unresolved_ids: ['1007'] } };
+  page({ job: syncing({ state: 'switch_paused', last_error_code: 'end_failed' },
+    { state: 'sync_paused', phase: 'switch', status: 'UNVERIFIED', error_code: 'end_failed', error_message: 'update import job: refused' }), report });
+  expect(screen.getByRole('heading', { name: 'Switch not finished' })).toBeInTheDocument();
+  const first = screen.getByRole('region', { name: 'Import done, not verified' });
+  expect(within(first).getByRole('row', { name: /^Tickets/ })).toHaveTextContent('9');
+  expect(screen.queryByText(/Import complete/)).not.toBeInTheDocument();
 });
 
 test('a switch whose storage is full on the last catch-up offers Plan and billing', () => {
