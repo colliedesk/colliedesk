@@ -32,18 +32,22 @@ async function expectSearchIconsInside(page: Page, viewport: { width: number; he
   expect(upload.status()).toBe(201);
 
   await page.goto(`${servers.main}/knowledge`);
-  await expect(page.getByRole('searchbox', { name: 'Search articles' })).toBeVisible();
+  const articles = page.getByRole('searchbox', { name: 'Search articles' });
+  await expect(articles).toBeVisible();
   for (const theme of ['light', 'dark'] as const) {
     await setTheme(page, theme);
-    await expectIconInsideField(page, page.getByRole('searchbox', { name: 'Search articles' }), `Articles ${viewport.width} ${theme}`);
+    await expectIconInsideField(page, articles, `Articles ${viewport.width} ${theme}`);
   }
+  await expectSearchClearsWithAClick(page, articles, 'Search articles', page.getByRole('link', { name: /^Refunds/ }));
 
   await page.goto(`${servers.main}/knowledge/media`);
-  await expect(page.getByRole('searchbox', { name: 'Search media' })).toBeVisible();
+  const media = page.getByRole('searchbox', { name: 'Search media' });
+  await expect(media).toBeVisible();
   for (const theme of ['light', 'dark'] as const) {
     await setTheme(page, theme);
-    await expectIconInsideField(page, page.getByRole('searchbox', { name: 'Search media' }), `Media ${viewport.width} ${theme}`);
+    await expectIconInsideField(page, media, `Media ${viewport.width} ${theme}`);
   }
+  await expectSearchClearsWithAClick(page, media, 'Search media', page.getByRole('button', { name: /^Dot\.png,/ }));
 
   await page.goto(`${servers.main}/knowledge/articles/${article}`);
   await writeInMarkdown(page);
@@ -65,14 +69,23 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
 }
 
+async function expectSearchClearsWithAClick(page: Page, input: Locator, name: string, row: Locator) {
+  await expect(input).toHaveAccessibleName(name);
+  await expect(row).toBeVisible();
+  await input.fill('zzzz');
+  await expect(row).toHaveCount(0);
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(input).toHaveValue('');
+  await expect(input).toHaveAccessibleName(name);
+  await expect(row).toBeVisible();
+}
+
 async function expectIconInsideField(page: Page, input: Locator, label: string) {
   const field = input.locator('xpath=ancestor::label[1]');
   const icon = field.locator('svg').first();
   await expect(icon).toBeVisible();
   await input.fill('refund policy for annual plans');
   const [fieldBox, iconBox, inputBox] = await Promise.all([field, icon, input].map(async (item) => (await item.boundingBox())!));
-  const range = (box: { y: number; height: number }) => `${Math.round(box.y)}–${Math.round(box.y + box.height)}`;
-  console.log(`${label}: icon y ${range(iconBox)}; field y ${range(fieldBox)}; input y ${range(inputBox)}`);
   // The icon sits in the field, not above it, and stays inside the field's edges.
   expect.soft(iconBox.y, `${label}: icon top`).toBeGreaterThanOrEqual(fieldBox.y - 0.5);
   expect.soft(iconBox.y + iconBox.height, `${label}: icon bottom`).toBeLessThanOrEqual(fieldBox.y + fieldBox.height + 0.5);

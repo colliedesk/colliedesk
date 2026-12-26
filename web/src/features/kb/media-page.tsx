@@ -5,7 +5,8 @@ import { useNavigate } from '@tanstack/react-router';
 import { api } from '../../api/client';
 import { formatBytes } from '../../lib/format-bytes';
 import { formatDate } from '../../lib/format-date';
-import { SearchIcon } from '../../ui/icons';
+import { messages } from '../../messages';
+import { SearchIcon, XIcon } from '../../ui/icons';
 import { typingDelayMs } from '../inbox/inbox-filters';
 import { Icon } from './editor/icons';
 import { kbApi } from './kb-api';
@@ -300,8 +301,9 @@ function Library({ search, go, onChanged, onUpload, tray }: { search: MediaSearc
         {!empty && <div className="media-toolbar" role="search">
           <label className="list-search media-search">
             <SearchIcon />
-            <span className="sr-only">{mediaMessages.search}</span>
-            <input type="search" value={text} placeholder={mediaMessages.searchPlaceholder} maxLength={200} aria-describedby="media-search-hint" onChange={(event) => type(event.target.value)} />
+            <input type="search" value={text} placeholder={mediaMessages.searchPlaceholder} maxLength={200} aria-label={mediaMessages.search} aria-describedby="media-search-hint" onChange={(event) => type(event.target.value)} />
+            {text && <button type="button" className="list-search-clear" aria-label={messages.clearSearch} data-tip={messages.clearSearch}
+              onMouseDown={(event) => event.preventDefault()} onClick={() => type('')}><XIcon /></button>}
           </label>
           <span id="media-search-hint" className="sr-only">{mediaMessages.searchHint}</span>
           <fieldset className="segmented">

@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { api } from '../../api/client';
 import type { KBListColumn } from '../../api/schemas';
 import { messages } from '../../messages';
-import { SearchIcon } from '../../ui/icons';
+import { SearchIcon, XIcon } from '../../ui/icons';
 import { typingDelayMs } from '../inbox/inbox-filters';
 import { usePreloadEditor } from './editor-part';
 import { ArticleRow } from './article-row';
@@ -221,9 +221,10 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
             </span>}
             <label className="list-search kb-search">
               <SearchIcon />
-              <span className="sr-only">{kbMessages.searchArticles}</span>
-              <input type="search" value={text} placeholder={kbMessages.searchPlaceholder} maxLength={200} aria-describedby="kb-search-hint"
+              <input type="search" value={text} placeholder={kbMessages.searchPlaceholder} maxLength={200} aria-label={kbMessages.searchArticles} aria-describedby="kb-search-hint"
                 onChange={(event) => type(event.target.value)} />
+              {text && <button type="button" className="list-search-clear" aria-label={messages.clearSearch} data-tip={messages.clearSearch}
+                onMouseDown={(event) => event.preventDefault()} onClick={() => type('')}><XIcon /></button>}
             </label>
             <span id="kb-search-hint" className="sr-only">{kbMessages.searchHint}</span>
             <fieldset className="segmented">
