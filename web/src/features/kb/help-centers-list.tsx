@@ -46,7 +46,10 @@ function HelpCenterRow({ center, canManage }: { center: HelpCenterSummary; canMa
   return <li className="hc-list-row">
     <span className="hc-list-name"><strong>{name}</strong>{center.primary && <span className="hc-list-primary">{text.primary}</span>}
       <span className="saved-state" data-on={center.enabled ? 'true' : 'false'}>{center.enabled ? text.on : text.off}</span></span>
-    <a className="muted-copy hc-address" href={teamLink(center.url)} target="_blank" rel={teamRel}>{center.url}</a>
+    {/* Off, the address answers like one that does not exist: text, next to Off and Turn on. */}
+    {center.enabled
+      ? <a className="muted-copy hc-address" href={teamLink(center.url)} target="_blank" rel={teamRel}>{center.url}</a>
+      : <span className="muted-copy hc-address">{center.url}</span>}
     {failed && (servingChannels(failed)
       ? <ServedBy channels={servingChannels(failed)!} />
       : <p role="alert" className="error-copy">{reason(failed, text.actionFailed)}</p>)}

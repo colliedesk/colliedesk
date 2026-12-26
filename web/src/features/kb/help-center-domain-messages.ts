@@ -31,6 +31,7 @@ export const domainMessages = {
   trialLabel: 'the trial',
   trialTip: 'Trial pages are hidden from search engines, and serving them on your domain would cost it its place in search results.',
   verifiedUnpaid: (hostname: string) => `${hostname} is verified. The help center serves there once you pay for a plan; until then it stays on its own address.`,
+  verifiedOff: (hostname: string) => `${hostname} is verified. The help center serves there once you turn it on.`,
   state: (status: Status, hostname: string | null) => status === 'active'
     ? `The help center is served on ${hostname}.`
     : status === 'pending' ? `${hostname} is waiting for its DNS records. It starts serving as soon as a check finds them.` : 'No custom domain is set.',

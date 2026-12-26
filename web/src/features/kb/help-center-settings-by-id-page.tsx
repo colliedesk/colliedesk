@@ -7,6 +7,7 @@ import { useSaveFeedback } from '../settings/save-feedback';
 import { Icon } from './editor/icons';
 import { HelpCenterAnalyticsSection } from './help-center-analytics';
 import { Brand } from './help-center-card';
+import { HelpCenterAddress } from './help-center-address';
 import { HelpCenterDomainSection } from './help-center-domain';
 import { HelpCenterHomeOrderSection } from './help-center-home-order';
 import { HelpCenterRequests } from './help-center-requests';
@@ -21,7 +22,6 @@ import { KBHead } from './kb-ui';
 import { reason } from './kb-tree';
 import { LanguagesSection } from './languages-page';
 import './help-center-card.css';
-import { teamLink, teamRel } from './team-link';
 
 // Knowledge base → Settings → one help center other than the primary (/knowledge/settings/help-centers/<id>):
 // the same sections as the primary's card, each reading and saving this help center's settings by its id.
@@ -49,7 +49,7 @@ export function HelpCenterSettingsByIdRoute({ helpCenterId }: { helpCenterId: st
         <HelpCenterHomeOrderSection />
         <section className="settings-card" aria-label={text.settingsOf(heading)}>
           <div className="settings-body">
-            <HelpCenterDomainSection canManage={canManage} timezone={timezone} />
+            <HelpCenterDomainSection canManage={canManage} on={center.enabled} timezone={timezone} />
             <HelpCenterSearchConsoleSection canManage={canManage} />
             <HelpCenterAnalyticsSection canManage={canManage} timezone={timezone} />
             <LanguagesSection />
@@ -76,7 +76,7 @@ function General({ center, canManage, workspaceName }: { center: HelpCenterSumma
   const feedback = useSaveFeedback({ pending: save.isPending, saved: save.isSuccess, error: save.isError ? reason(save.error, messages.settingsActionFailed) : undefined });
   return <>
     <p role="status" className="saved-state" data-on={center.enabled ? 'true' : 'false'}>{center.enabled ? kbMessages.helpCenterOn : kbMessages.helpCenterOff}</p>
-    <p className="muted-copy hc-address">{kbMessages.helpCenterAddress} <a href={teamLink(center.url)} target="_blank" rel={teamRel}>{center.url}</a></p>
+    <HelpCenterAddress url={center.url} on={center.enabled} />
     {canManage
       ? <form className="stacked-form" onSubmit={(event) => { event.preventDefault(); if (!feedback.pending) save.mutate({ title: title.trim(), enabled }); }}>
           <label className="field-inline"><input type="checkbox" checked={enabled} onChange={(event) => { feedback.touch(); setEnabled(event.target.checked); }} /><span>{kbMessages.helpCenterEnable}</span></label>

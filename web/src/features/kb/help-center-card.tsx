@@ -5,6 +5,7 @@ import { useScrollToHashWhenReady } from '../../lib/scroll-to-hash';
 import { messages } from '../../messages';
 import { useSaveFeedback } from '../settings/save-feedback';
 import { kbApi } from './kb-api';
+import { HelpCenterAddress } from './help-center-address';
 import { HelpCenterAnalyticsSection } from './help-center-analytics';
 import { HelpCenterApproval } from './help-center-approval';
 import { HelpCenterShowTags } from './help-center-show-tags';
@@ -16,7 +17,6 @@ import { HelpCenterFreshdeskRedirectSection } from './help-center-freshdesk-redi
 import { HelpCenterSearchConsoleSection } from './help-center-search-console';
 import { kbMessages } from './kb-messages';
 import './help-center-card.css';
-import { teamLink, teamRel } from './team-link';
 
 // The brand settings are a chunk of their own (with their styles and the preview), asked for as soon as this
 // card's chunk runs, so the card's switch and title never wait for them. A plain import rather than
@@ -51,7 +51,11 @@ export function HelpCenterSettings({ canManage, workspaceName, timezone = 'UTC' 
   const save = useMutation({
     // The language is not edited here yet, so the one stored is sent back as it is.
     mutationFn: ({ enabled, title }: { enabled: boolean; title: string }) => kbApi.saveHelpCenter({ enabled, title, locale: settings.data?.locale || 'en' }),
-    onSuccess: (saved) => client.setQueryData(['help-center'], saved),
+    onSuccess: (saved) => {
+      client.setQueryData(['help-center'], saved);
+      // The list of help centers and Customer requests read whether it is on from there.
+      void client.invalidateQueries({ queryKey: helpCentersKey });
+    },
   });
   const [enabled, setEnabled] = useState(false);
   const [title, setTitle] = useState('');
@@ -67,7 +71,7 @@ export function HelpCenterSettings({ canManage, workspaceName, timezone = 'UTC' 
   const on = settings.data.enabled;
   return <>
     <p role="status" className="saved-state" data-on={on ? 'true' : 'false'}>{on ? kbMessages.helpCenterOn : kbMessages.helpCenterOff}</p>
-    <p className="muted-copy hc-address">{kbMessages.helpCenterAddress} <a href={teamLink(settings.data.url)} target="_blank" rel={teamRel}>{settings.data.url}</a></p>
+    <HelpCenterAddress url={settings.data.url} on={on} />
     {canManage
       ? <form className="stacked-form" onSubmit={(event) => { event.preventDefault(); if (!feedback.pending) save.mutate({ enabled, title: title.trim() }); }}>
           <label className="field-inline"><input type="checkbox" checked={enabled} onChange={(event) => { feedback.touch(); setEnabled(event.target.checked); }} /><span>{kbMessages.helpCenterEnable}</span></label>
@@ -83,7 +87,7 @@ export function HelpCenterSettings({ canManage, workspaceName, timezone = 'UTC' 
     <HelpCenterShowTags field="show_author" settings={settings.data} canManage={canManage} />
     <HelpCenterFeedbackConversations settings={settings.data} canManage={canManage} />
     <PrimaryRequests canManage={canManage} timezone={timezone} />
-    <HelpCenterDomainSection canManage={canManage} timezone={timezone} />
+    <HelpCenterDomainSection canManage={canManage} on={on} timezone={timezone} />
     <HelpCenterSearchConsoleSection canManage={canManage} />
     <HelpCenterAnalyticsSection canManage={canManage} timezone={timezone} />
     <HelpCenterFreshdeskRedirectSection />
