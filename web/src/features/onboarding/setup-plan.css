@@ -2,13 +2,11 @@
    setup flow's chunk, never in the first bundle. Tokens only. */
 /* About: the screen is one form, spaced as the column it stands in. */
 .about-team { display: grid; align-content: start; gap: var(--space-8); }
-/* About: the progress row holds "Skip all questions" at its right end; it wraps under on a phone. */
-.about-progress-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
-.about-control { display: grid; gap: var(--space-4); justify-items: start; }
+.about-control { display: grid; gap: var(--space-8); justify-items: start; }
+.about-question { margin-bottom: var(--space-2); padding: 0; color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; }
 .about-control fieldset { min-width: 0; margin: 0; border: 0; padding: 0; display: grid; gap: var(--space-1); }
 .about-control .check-row { min-height: 36px; font-size: var(--fs-ui); }
 .about-number input { width: 8rem; }
-.about-value { color: var(--text-2); font-size: var(--fs-small); }
 
 /* The plan: a summary with its Edit link, the count, then one row per step. */
 .plan-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }

@@ -252,9 +252,10 @@ that suit you for a call, with a time zone.
 
 During the trial, **Move my data for me** on [your setup plan](setup-guide.md) sends the same request for any
 help desk: Freshdesk (with its address), Help Scout, Zendesk, or another one you name (up to 60 characters).
-The help desk is filled in from what you answered on **About your team**.
+The help desk is filled in from what you answered on **About your team**. The form also asks, all optional, your
+tickets a month, the month your current plan renews and what hurts most (this needs `workspace:update`).
 
-- The email to support also carries your About your team answers (how many agents, the help desk you use,
+- The email to support also carries your answers about the team (how many agents, the help desk you use,
   tickets a month, when your plan renews and what hurts most) and your current plan, so we can answer in
   one reply. Whether the move is done for you depends on your plan; we tell you in that reply.
 - Until an import finishes, the plan's import step shows **Requested on** the date and runs; it is done once

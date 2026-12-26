@@ -6,7 +6,8 @@ import { afterEach, expect, test, vi } from 'vitest';
 import type { Me, SetupProgress } from '../../api/schemas';
 import { permissionsOf, rolesOf } from '../../test-roles';
 import { noAnswers, setupProgress, setupStep } from '../../test-setup-progress';
-import { AboutTeam, renewalMonth } from './about-team';
+import { AboutTeam } from './about-team';
+import { renewalMonth } from './renewal-month';
 import { SetupPlan } from './setup-plan';
 import { SavedRepliesStep } from './setup-saved-replies-step';
 import { TagsStep } from './setup-tags-step';
@@ -150,7 +151,7 @@ test('with no answer the plan says how to tailor it and still lists the steps', 
   serve();
   plan(setupProgress());
   expect(screen.getByText('Tell us about your team to tailor this plan.')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Answer 5 questions' })).toHaveAttribute('href', '/setup/about/agents');
+  expect(screen.getByRole('link', { name: 'Answer 2 questions' })).toHaveAttribute('href', '/setup/about/agents');
   expect(screen.getByRole('link', { name: 'Import your history' })).toBeInTheDocument();
   expect(rows()).toHaveLength(6);
 });
@@ -224,7 +225,7 @@ test('an import running or done takes Move my data for me away, a request sent o
 
 test('the move form asks for what each help desk needs and says why a send failed, keeping what was typed', async () => {
   serve({ 'POST /api/v1/billing/migration-request': () => json(503, { error: { code: 'mail_unavailable', message: 'No mail.' } }) });
-  wrap(<MoveMyData progress={{ answers: noAnswers, migration_request: null }} canRequest timezone="UTC" open />);
+  wrap(<MoveMyData progress={{ answers: noAnswers, migration_request: null }} canRequest canAnswer timezone="UTC" open />);
   // No answer starts on Freshdesk, whose address is needed.
   fireEvent.click(screen.getByRole('button', { name: 'Send to Colliedesk' }));
   expect(screen.getByLabelText('Freshdesk address')).toHaveAccessibleDescription('Enter your Freshdesk address.');
@@ -239,81 +240,136 @@ test('the move form asks for what each help desk needs and says why a send faile
 
 test('the move form says to wait after five requests in an hour', async () => {
   serve({ 'POST /api/v1/billing/migration-request': () => json(429, { error: { code: 'rate_limited', message: 'Too many.' } }) });
-  wrap(<MoveMyData progress={{ answers: { ...noAnswers, current_tool: 'zendesk' }, migration_request: null }} canRequest timezone="UTC" open />);
+  wrap(<MoveMyData progress={{ answers: { ...noAnswers, current_tool: 'zendesk' }, migration_request: null }} canRequest canAnswer timezone="UTC" open />);
   fireEvent.click(screen.getByRole('button', { name: 'Send to Colliedesk' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('You just sent one. Try again in a minute.');
 });
 
 test('a person without billing:manage is told to ask an admin, with no form', () => {
   serve();
-  wrap(<MoveMyData progress={{ answers: noAnswers, migration_request: null }} canRequest={false} timezone="UTC" />);
+  wrap(<MoveMyData progress={{ answers: noAnswers, migration_request: null }} canRequest={false} canAnswer timezone="UTC" />);
   expect(screen.getByText('Ask an admin to request the move.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Move my data for me' })).not.toBeInTheDocument();
 });
 
-const about = (question: Parameters<typeof AboutTeam>[0]['question'], answers = noAnswers, edit = false) => {
+const about = (answers = noAnswers, edit = false) => {
   const navigate = vi.fn();
-  const view = wrap(<AboutTeam question={question} progress={setupProgress({}, { answers })} timezone="UTC" edit={edit} navigate={navigate} heading={createRef()} />);
+  const view = wrap(<AboutTeam progress={setupProgress({}, { answers })} edit={edit} navigate={navigate} heading={createRef()} />);
   return { navigate, ...view };
 };
 
-test('About your team asks one question a screen: a quick pick fills the number, Continue saves it and opens the next', async () => {
-  const calls = serve({ 'PATCH /api/v1/workspace/onboarding': () => json(200, { ...noAnswers, agent_count: 4 }) });
-  const { navigate } = about('agents');
-  expect(screen.getByRole('heading', { level: 1, name: 'How many people answer support?' })).toBeInTheDocument();
-  expect(screen.getByRole('progressbar', { name: 'About your team' })).toHaveTextContent('Question 1 of 5');
-  // Nothing chosen: Continue waits and says why; the first question has no Back.
-  expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Continue' })).toHaveAccessibleDescription('Pick an answer to continue, or skip.');
+test('About your team asks how many people and which tool on one screen, saves both in one call and opens the plan', async () => {
+  const calls = serve({ 'PATCH /api/v1/workspace/onboarding': () => json(200, { ...noAnswers, agent_count: 5, current_tool: 'freshdesk' }) });
+  const { navigate } = about();
+  expect(screen.getByRole('heading', { level: 1, name: 'About your team' })).toBeInTheDocument();
+  const people = screen.getByRole('group', { name: 'How many people answer support?' });
+  const tool = screen.getByRole('group', { name: 'What do you use for support today?' });
+  // The other three questions wait for the moment they are of use: the form that asks us to move the data.
+  for (const later of [/tickets/i, /renew/i, /hurts/i]) expect(screen.queryByText(later)).not.toBeInTheDocument();
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  // Nothing chosen: the main button waits and says why; nothing to go back to.
+  const main = screen.getByRole('button', { name: 'See your plan' });
+  expect(main).toBeDisabled();
+  expect(main).toHaveAccessibleDescription('Answer one to continue, or skip.');
   expect(screen.queryByRole('link', { name: 'Back' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('radio', { name: '4–6' }));
-  expect(screen.getByLabelText('Number of people')).toHaveValue(4);
-  fireEvent.change(screen.getByLabelText('Number of people'), { target: { value: '5' } });
-  expect(screen.getByRole('radio', { name: '4–6' })).toBeChecked();
-  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/setup/about/tool'));
-  expect(calls).toEqual([{ path: '/api/v1/workspace/onboarding', method: 'PATCH', body: { agent_count: 5 } }]);
+  // A quick pick fills the number, which stays editable.
+  fireEvent.click(within(people).getByRole('radio', { name: '4–6' }));
+  expect(within(people).getByLabelText('Number of people')).toHaveValue(4);
+  fireEvent.change(within(people).getByLabelText('Number of people'), { target: { value: '5' } });
+  expect(within(people).getByRole('radio', { name: '4–6' })).toBeChecked();
+  fireEvent.click(within(tool).getByRole('radio', { name: 'Freshdesk' }));
+  fireEvent.click(main);
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/setup'));
+  expect(calls).toEqual([{ path: '/api/v1/workspace/onboarding', method: 'PATCH', body: { agent_count: 5, current_tool: 'freshdesk' } }]);
 });
 
-test('a number out of range is refused under the box, and a failed save keeps the answer with Try again', async () => {
+test('one of the two answers is enough, and only that one is sent', async () => {
+  const calls = serve({ 'PATCH /api/v1/workspace/onboarding': () => json(200, { ...noAnswers, current_tool: 'zendesk' }) });
+  const { navigate } = about();
+  fireEvent.click(screen.getByRole('radio', { name: 'Zendesk' }));
+  fireEvent.click(screen.getByRole('button', { name: 'See your plan' }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/setup'));
+  expect(calls[0].body).toEqual({ current_tool: 'zendesk' });
+});
+
+test('a number out of range is refused under the box, and a failed save keeps the answers with Try again', async () => {
   serve({ 'PATCH /api/v1/workspace/onboarding': () => json(500, {}) });
-  about('agents');
+  about();
+  fireEvent.click(screen.getByRole('radio', { name: 'Freshdesk' }));
   fireEvent.change(screen.getByLabelText('Number of people'), { target: { value: '0' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  fireEvent.click(screen.getByRole('button', { name: 'See your plan' }));
   expect(screen.getByLabelText('Number of people')).toHaveAccessibleDescription('Enter a number from 1 to 1000.');
   expect(screen.getByLabelText('Number of people')).toHaveFocus();
   fireEvent.change(screen.getByLabelText('Number of people'), { target: { value: '12' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Your answer was not saved. Try again, or skip.');
+  fireEvent.click(screen.getByRole('button', { name: 'See your plan' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your answers were not saved. Try again, or skip.');
   expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
   expect(screen.getByLabelText('Number of people')).toHaveValue(12);
+  expect(screen.getByRole('radio', { name: 'Freshdesk' })).toBeChecked();
 });
 
-test('Skip clears an answer given before, Skip all records that the questions were seen and opens the plan', async () => {
+test('Skip records that the questions were seen, which the welcome email waits for, and opens the plan', async () => {
   const calls = serve({ 'PATCH /api/v1/workspace/onboarding': () => json(200, noAnswers) });
-  const { navigate, unmount } = about('tool', { ...noAnswers, current_tool: 'zendesk' });
-  expect(screen.getByRole('radio', { name: 'Zendesk' })).toBeChecked();
-  expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/setup/about/agents');
+  const { navigate } = about();
   fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/setup/about/tickets'));
-  expect(calls[0]).toEqual({ path: '/api/v1/workspace/onboarding', method: 'PATCH', body: { current_tool: null } });
-  unmount();
-  const next = about('pain');
-  fireEvent.click(screen.getByRole('button', { name: 'Skip all questions' }));
-  await waitFor(() => expect(next.navigate).toHaveBeenCalledWith('/setup'));
-  expect(calls[1]).toEqual({ path: '/api/v1/workspace/onboarding', method: 'PATCH', body: {} });
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/setup'));
+  expect(calls).toEqual([{ path: '/api/v1/workspace/onboarding', method: 'PATCH', body: {} }]);
 });
 
-test('the last question opens the plan, and from Edit answers it goes back to it', async () => {
-  serve({ 'PATCH /api/v1/workspace/onboarding': () => json(200, noAnswers) });
-  const { unmount } = about('pain');
-  expect(screen.getByRole('button', { name: 'See your plan' })).toBeInTheDocument();
+test('Edit answers starts from the answers given, sends what changed and clears an emptied number', async () => {
+  const calls = serve({ 'PATCH /api/v1/workspace/onboarding': () => json(200, noAnswers) });
+  const { navigate } = about({ ...noAnswers, agent_count: 5, current_tool: 'zendesk', pain: 'cost' }, true);
+  expect(screen.getByRole('radio', { name: 'Zendesk' })).toBeChecked();
+  expect(screen.getByLabelText('Number of people')).toHaveValue(5);
+  expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/setup');
+  expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Number of people'), { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save and go back to your plan' }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith('/setup'));
+  expect(calls).toEqual([{ path: '/api/v1/workspace/onboarding', method: 'PATCH', body: { agent_count: null } }]);
+});
+
+const optional = { tickets: 'Tickets a month (optional)', renewal: 'Month your current plan renews (optional)', pain: 'What hurts most today (optional)' };
+
+test('Move my data asks tickets, renewal and what hurts most, and saves them before the request that carries them', async () => {
+  const sent = { tool: 'zendesk', tool_name: null, freshdesk_address: null, times: '', requested_at: '2026-12-02T09:00:00Z' };
+  const calls = serve({ 'PATCH /api/v1/workspace/onboarding': () => json(200, noAnswers), 'POST /api/v1/billing/migration-request': () => json(201, sent) });
+  wrap(<MoveMyData progress={{ answers: { ...noAnswers, current_tool: 'zendesk', pain: 'cost' }, migration_request: null }} canRequest canAnswer timezone="UTC" open />);
+  // An answer given before is there already, and is not sent again.
+  expect(screen.getByLabelText(optional.pain)).toHaveValue('cost');
+  fireEvent.change(screen.getByLabelText(optional.tickets), { target: { value: '100_500' } });
+  fireEvent.change(screen.getByLabelText(optional.renewal), { target: { value: '3' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send to Colliedesk' }));
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[0]).toEqual({ path: '/api/v1/workspace/onboarding', method: 'PATCH', body: { tickets_per_month: '100_500', renewal_month: renewalMonth(3, 'UTC') } });
+  expect(calls[1]).toEqual({ path: '/api/v1/billing/migration-request', method: 'POST', body: { tool: 'zendesk', times: '' } });
+});
+
+test('Move my data sends only the request when the three questions are left out, and hides them from a person who may not answer', async () => {
+  const sent = { tool: 'zendesk', tool_name: null, freshdesk_address: null, times: '', requested_at: '2026-12-02T09:00:00Z' };
+  const calls = serve({ 'POST /api/v1/billing/migration-request': () => json(201, sent) });
+  const progress = { answers: { ...noAnswers, current_tool: 'zendesk' as const }, migration_request: null };
+  const { unmount } = wrap(<MoveMyData progress={progress} canRequest canAnswer timezone="UTC" open />);
+  fireEvent.click(screen.getByRole('button', { name: 'Send to Colliedesk' }));
+  await waitFor(() => expect(calls).toEqual([{ path: '/api/v1/billing/migration-request', method: 'POST', body: { tool: 'zendesk', times: '' } }]));
   unmount();
-  const edit = about('pain', { ...noAnswers, pain: 'cost' }, true);
-  expect(screen.getByRole('button', { name: 'Back to your plan' })).toBeEnabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Back to your plan' }));
-  await waitFor(() => expect(edit.navigate).toHaveBeenCalledWith('/setup'));
-  unmount();
+  wrap(<MoveMyData progress={progress} canRequest canAnswer={false} timezone="UTC" open />);
+  for (const label of Object.values(optional)) expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+});
+
+test('answers that could not be saved stop the request with the reason, and Try again sends both', async () => {
+  let fail = true;
+  const sent = { tool: 'zendesk', tool_name: null, freshdesk_address: null, times: '', requested_at: '2026-12-02T09:00:00Z' };
+  const calls = serve({ 'PATCH /api/v1/workspace/onboarding': () => (fail ? json(500, {}) : json(200, noAnswers)), 'POST /api/v1/billing/migration-request': () => json(201, sent) });
+  wrap(<MoveMyData progress={{ answers: { ...noAnswers, current_tool: 'zendesk' }, migration_request: null }} canRequest canAnswer timezone="UTC" open />);
+  fireEvent.change(screen.getByLabelText(optional.pain), { target: { value: 'slow_replies' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send to Colliedesk' }));
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  expect(calls.map((call) => call.method)).toEqual(['PATCH']);
+  expect(screen.getByLabelText(optional.pain)).toHaveValue('slow_replies');
+  fail = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(calls.map((call) => call.method)).toEqual(['PATCH', 'PATCH', 'POST']));
 });
 
 test('the renewal month is the next time that month comes round, in the person\'s timezone', () => {
@@ -396,6 +452,6 @@ test('without workspace:update the plan has no step menu and no Edit answers', (
 test('without workspace:update an empty plan does not ask the questions either', () => {
   serve();
   plan(setupProgress(), me('agent'));
-  expect(screen.queryByRole('link', { name: 'Answer 5 questions' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Answer 2 questions' })).not.toBeInTheDocument();
   expect(screen.queryByText('Tell us about your team to tailor this plan.')).not.toBeInTheDocument();
 });

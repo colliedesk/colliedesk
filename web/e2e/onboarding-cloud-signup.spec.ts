@@ -136,10 +136,10 @@ test('cloud signup: a verified identity starts a trial, the same email cannot st
   const opened: string[] = [];
   visitor.on('framenavigated', (frame) => { if (frame === visitor.mainFrame()) opened.push(new URL(frame.url()).pathname); });
   await visitor.getByRole('button', { name: 'Start free trial' }).click();
-  await expect(visitor.getByRole('heading', { level: 1, name: 'How many people answer support?' })).toBeVisible();
+  await expect(visitor.getByRole('heading', { level: 1, name: 'About your team' })).toBeVisible();
   await expect(visitor).toHaveURL(/\/setup\/about\/agents$/);
   await visitor.waitForLoadState('networkidle');
-  await expect(visitor.getByRole('heading', { level: 1, name: 'How many people answer support?' })).toBeVisible();
+  await expect(visitor.getByRole('heading', { level: 1, name: 'About your team' })).toBeVisible();
   await expect(visitor).toHaveURL(/\/setup\/about\/agents$/);
   expect(opened.filter((path) => !path.startsWith('/setup'))).toEqual([]);
   expect(identityCalls).toEqual(['/api/v1/auth/cloud/exchange', '/api/v1/auth/cloud/signup']);

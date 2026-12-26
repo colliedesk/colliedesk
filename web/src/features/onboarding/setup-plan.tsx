@@ -105,7 +105,7 @@ export function SetupPlan({ progress, me, heading, navigate }: { progress: Setup
           {plan.map((step) => <span key={step.key} data-done={step.status === 'done' || undefined} />)}
         </div></div>}
     <ol className="plan-steps" aria-label={p.stepsLabel}>{plan.map(row)}</ol>
-    {moving && <MoveMyData progress={progress} canRequest={can(me, 'billing:manage')} timezone={timezone} />}
+    {moving && <MoveMyData progress={progress} canRequest={can(me, 'billing:manage')} canAnswer={canChange} timezone={timezone} />}
     {offers.length > 0 && <section className="plan-group" aria-labelledby="plan-try-more"><h2 id="plan-try-more">{p.tryMore}</h2><ol className="plan-steps">{offers.map(row)}</ol></section>}
     <p className="sr-only" role="status">{dismiss.said}</p>
     <footer className="setup-flow-actions"><div className="setup-flow-buttons">

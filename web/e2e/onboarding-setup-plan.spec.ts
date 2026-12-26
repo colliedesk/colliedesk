@@ -6,8 +6,8 @@ import { FakeFreshdesk, ticketSubject } from './support/fake-freshdesk';
 import { IdentityProvider } from './support/identity-provider';
 import { signUp } from './support/signup';
 
-// The personal setup plan (#242, docs/user/setup-guide.md): a team that signed up answers About your team, one
-// question a screen, and the plan that follows is built from its words: "2 agents, moving from Freshdesk", the import
+// The personal setup plan (#242, docs/user/setup-guide.md): a team that signed up answers About your team, two
+// questions on one screen, and the plan that follows is built from its words: "2 agents, moving from Freshdesk", the import
 // named after Freshdesk, an invite for the one teammate. Each step is done on its own screen and the plan says where
 // it stands; once every step is done the plan says it is complete and Quick start is gone. The stand-ins are the
 // identity provider, the Freshdesk API v2 and Mailpit as the SMTP relay.
@@ -25,39 +25,28 @@ test('setup plan: sign-up answers shape the plan, import, invite, a saved reply 
     expect((await signUp(page, provider, adminEmail, `Plan Desk ${suffix}`)).status()).toBe(201);
     const headers = { Origin: baseURL };
 
-    // About your team: a quick pick fills the number, every answer is saved as the person goes, one is skipped.
+    // About your team: two questions on one screen; a quick pick fills the number.
     await page.goto(`${baseURL}/setup/about/agents`);
-    await expect(page.getByRole('heading', { level: 1, name: 'How many people answer support?' })).toBeFocused();
+    await expect(page.getByRole('heading', { level: 1, name: 'About your team' })).toBeFocused();
     await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
-    await expect(page.getByRole('progressbar', { name: 'About your team' })).toHaveText('Question 1 of 5');
-    const next = page.getByRole('button', { name: 'Continue' });
-    await expect(next).toBeDisabled();
+    const seePlan = page.getByRole('button', { name: 'See your plan' });
+    await expect(seePlan).toBeDisabled();
     await page.getByText('2–3', { exact: true }).click();
     await expect(page.getByLabel('Number of people')).toHaveValue('2');
-    await next.click();
-    await expect(page).toHaveURL(`${baseURL}/setup/about/tool`);
     await page.getByRole('radio', { name: 'Freshdesk' }).check();
-    await next.click();
-    await expect(page).toHaveURL(`${baseURL}/setup/about/tickets`);
-    await page.getByRole('button', { name: 'Skip', exact: true }).click();
-    await expect(page).toHaveURL(`${baseURL}/setup/about/renewal`);
-    await page.getByLabel('Month').selectOption({ label: 'December' });
-    await expect(page.getByText(/^Renews in December \d{4}$/)).toBeVisible();
-    await next.click();
-    await page.getByRole('radio', { name: 'The price' }).check();
-    await page.getByRole('button', { name: 'See your plan' }).click();
+    await seePlan.click();
 
     // The plan says the answers back, in order: email, the import from Freshdesk, one teammate, then the rest.
     await expect(page).toHaveURL(`${baseURL}/setup`);
     await expect(page.getByRole('heading', { level: 1, name: 'Your setup plan' })).toBeVisible();
-    await expect(page.getByText(/^2 agents, moving from Freshdesk, renewal in December( \d{4})?\.$/)).toBeVisible();
+    await expect(page.getByText('2 agents, moving from Freshdesk.')).toBeVisible();
     const steps = page.getByRole('list', { name: 'Plan steps' }).getByRole('listitem');
     await expect(steps.locator('.plan-step-text > a')).toHaveText(['Receive customer email', 'Import from Freshdesk',
       'Invite your teammate', 'Add a saved reply', 'Add reason tags', 'Answer your first email']);
     await expect(page.getByText('0 of 6 done')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Start: Receive customer email' })).toBeVisible();
     const answers = await (await page.request.get(`${baseURL}/api/v1/workspace/setup`)).json() as { answers: Record<string, unknown>; plan: string[] };
-    expect(answers.answers).toMatchObject({ agent_count: 2, current_tool: 'freshdesk', tickets_per_month: null, pain: 'cost' });
+    expect(answers.answers).toMatchObject({ agent_count: 2, current_tool: 'freshdesk', tickets_per_month: null, renewal_month: null, pain: null });
     expect(answers.plan).toEqual(['email', 'import', 'invite', 'saved_replies', 'tags', 'first_reply']);
 
     // A saved reply from an example, saved on its screen.
@@ -159,4 +148,24 @@ test('setup plan: sign-up answers shape the plan, import, invite, a saved reply 
   } finally {
     await fake.stop();
   }
+});
+
+test('Move my data for me asks tickets, renewal and what hurts most, and the request to support carries them', { tag: '@onboarding' }, async ({ page }) => {
+  const suffix = uniqueSuffix();
+  expect((await signUp(page, provider, `move-${suffix}@acme.example`, `Move Desk ${suffix}`)).status()).toBe(201);
+  await page.goto(`${baseURL}/setup/about/agents`);
+  await page.getByRole('radio', { name: 'Zendesk' }).check();
+  await page.getByRole('button', { name: 'See your plan' }).click();
+  const card = page.getByRole('region', { name: 'Move my data for me' });
+  await card.getByRole('button', { name: 'Move my data for me' }).click();
+  await expect(card.getByLabel('Help desk')).toHaveValue('zendesk');
+  await card.getByLabel('Tickets a month (optional)').selectOption({ label: '100–500' });
+  await card.getByLabel('Month your current plan renews (optional)').selectOption({ label: 'December' });
+  await card.getByLabel('What hurts most today (optional)').selectOption({ label: 'The price' });
+  await card.getByRole('button', { name: 'Send to Colliedesk' }).click();
+  await expect(card.getByRole('status')).toContainText('Requested on');
+  // Saved as the team's answers: the plan says them back, and what hurts most is kept to the request.
+  await expect(page.getByText(/^Moving from Zendesk, 100–500 tickets a month, renewal in December( \d{4})?\.$/)).toBeVisible();
+  const { answers } = await (await page.request.get(`${baseURL}/api/v1/workspace/setup`)).json() as { answers: Record<string, unknown> };
+  expect(answers).toMatchObject({ agent_count: null, current_tool: 'zendesk', tickets_per_month: '100_500', pain: 'cost' });
 });
