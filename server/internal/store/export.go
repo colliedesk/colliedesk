@@ -91,6 +91,9 @@ func (s *Store) ExportWorkspace(ctx context.Context, workspaceID string, sink ex
 	if err := exportSavedReplies(ctx, tx, workspaceID, sink); err != nil {
 		return err
 	}
+	if err := exportWebhooks(ctx, tx, workspaceID, sink); err != nil {
+		return err
+	}
 	if err := exportKB(ctx, tx, workspaceID, sink); err != nil {
 		return err
 	}
@@ -296,6 +299,30 @@ func exportSavedReplies(ctx context.Context, tx pgx.Tx, workspaceID string, sink
 		return err
 	}
 	return exportArrivalRules(ctx, tx, workspaceID, sink)
+}
+
+// exportWebhooks writes the webhooks without their signing secrets; the delivery log is operation
+// data kept 30 days and is not exported.
+func exportWebhooks(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
+	rows, err := tx.Query(ctx, `SELECT id::text,name,url,events,include_message,enabled,off_reason,off_at,created_by_agent_id::text,created_at,updated_at
+		FROM webhooks WHERE workspace_id=$1 ORDER BY created_at,id`, workspaceID)
+	if err != nil {
+		return fmt.Errorf("export webhooks: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var record export.Webhook
+		if err := rows.Scan(&record.ID, &record.Name, &record.URL, &record.Events, &record.IncludeMessage, &record.Enabled, &record.OffReason,
+			&record.OffAt, &record.CreatedByAgentID, &record.CreatedAt, &record.UpdatedAt); err != nil {
+			return fmt.Errorf("export webhooks: %w", err)
+		}
+		record.OffAt = domain.UTCOptional(record.OffAt)
+		record.CreatedAt, record.UpdatedAt = domain.UTC(record.CreatedAt), domain.UTC(record.UpdatedAt)
+		if err := sink.Webhook(record); err != nil {
+			return err
+		}
+	}
+	return rowsError("export webhooks", rows)
 }
 
 // exportArrivalRules writes every rule, the trash included, with its tags, then every run of a rule

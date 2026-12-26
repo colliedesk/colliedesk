@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/httpapi"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -28,12 +29,13 @@ type reportFixture struct {
 	support         string // the HC Labs support desk's admin session
 	other           string // a third, unrelated workspace
 	ownConversation string // an Acme conversation that must never leave Acme
+	pool            *pgxpool.Pool
 }
 
 func newReportFixture(t *testing.T, mutate func(*httpapi.Config)) reportFixture {
 	t.Helper()
 	clock := &testClock{now: trialStart}
-	api, service, _, _ := testAPIWithConfig(t, func(config *httpapi.Config) {
+	api, service, pool, _ := testAPIWithConfig(t, func(config *httpapi.Config) {
 		config.Now = clock.Now
 		config.Version = reportBuildName
 		config.ProblemReportWorkspace = supportSlug
@@ -42,7 +44,7 @@ func newReportFixture(t *testing.T, mutate func(*httpapi.Config)) reportFixture 
 		}
 	})
 	service = service.WithClock(clock.Now)
-	f := reportFixture{api: api, clock: clock}
+	f := reportFixture{api: api, clock: clock, pool: pool}
 	f.support = createSession(t, api, service, "HC Labs Support", "support@hclabs.example.com")
 	if got := workspaceSlug(t, api, f.support); got != supportSlug {
 		t.Fatalf("support workspace slug %q, want %q", got, supportSlug)
