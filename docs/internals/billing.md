@@ -282,6 +282,13 @@ and workspaces without an email channel never reach it.
   that is imported history (`origin IS NOT NULL`) or inbound mail that came through the platform
   forwarder (`email_meta.via = 'platform'`) and whose authentication verdict is not `fail`.
   Refusal: HTTP 403 `trial_outbound_restricted`.
+- **Said before the reply is written.** `trial_reply_refusal` of `GET /conversations/{id}` runs the send
+  route's own steps with `PrepareRequest.Check` (`trialReplyRefusal` in `store/channel-outbound.go`): the
+  live chat first, then the channel that carries the reply, then `checkTrialOutbound`, which then reads the
+  cap without its lock. Nothing is written. Never judge it from the conversation's channel or in the web app.
+  `TestAConversationSaysBeforeTheReplyWhatTheTrialWillAnswer` reads the field and sends the reply in every
+  state; a new rule for trial replies adds its state there. Only a trial pays for it
+  (`TestOnlyATrialPaysForTheForeseenRefusal`). It names no address: a reader of a conversation may lack `contacts:read`.
 - **Cc addresses are recipients too.** A trial reply with an unverified domain may copy only
   addresses found on mail that qualifies above: its sender or its Cc line (`email_meta.from`,
   `email_meta.cc`), or the `from` and `cc` of imported history. Anything else is the same 403

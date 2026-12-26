@@ -168,10 +168,18 @@ test('live chat on a trial: the reply in the chat is delivered, and the email af
     await agentSeesInChat(chat, first);
 
     // Once the visitor left, the next reply would go by email to an address nobody verified: the trial refuses it.
+    // The conversation says so before the reply is written, and never that replies go by email.
     await visitor.close();
-    await expect(page.locator('.live-line')).toContainText(`· Replies go by email to ${customer}`, { timeout: 30_000 });
-    await reply(page, `Following up on ${suffix} by email.`);
-    await expect(page.getByRole('alert').filter({ hasText: /trial/i })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('status').filter({ hasText: 'This customer typed their email address' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.live-line')).toContainText(/ left /, { timeout: 30_000 });
+    await expect(page.locator('.live-line')).not.toContainText('Replies go by email');
+    const later = `Following up on ${suffix} by email.`;
+    await page.getByLabel('Message body').last().fill(later);
+    await expect(page.getByRole('button', { name: 'Send reply' })).toBeDisabled();
+    const refused = await page.request.post(`${baseURL}/api/v1/conversations/${new URL(page.url()).pathname.split('/').at(-1)}/messages`,
+      { headers: { Origin: baseURL }, data: { kind: 'outgoing', body: later } });
+    expect(refused.status()).toBe(403);
+    expect(await refused.text()).toContain('This customer typed their email address');
   } finally {
     site.close();
   }

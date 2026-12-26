@@ -372,6 +372,7 @@ export const messages = {
   buyPlan: (plan: string) => `Buy ${plan}`,
   trialExtendedNote: 'Your trial was extended after your Freshdesk import.',
   choosePlan: 'Choose a plan',
+  verifySendingDomain: 'Verify your sending domain in Settings',
   storageWarning: (percent: number, used: string, limit: string) =>
     `Storage is ${percent}% full (${used} of ${limit}). New attachments are refused at the limit. Choose a plan to remove it.`,
   signOut: 'Sign out',

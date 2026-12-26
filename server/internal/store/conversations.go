@@ -248,23 +248,42 @@ func (s *Store) StartConversation(ctx context.Context, workspaceID string, in Ne
 
 func (s *Store) GetConversation(ctx context.Context, workspaceID, id string) (domain.Conversation, error) {
 	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.Conversation, error) {
-		item, err := s.withChannelRef(ctx, tx, workspaceID)(getConversation(ctx, tx, workspaceID, id))
-		if err != nil {
-			return item, err
-		}
-		// Which statuses would tell the customer, and which arrival rules ran, are read for one
-		// conversation, not for a list.
-		if item.ArrivalRules, item.TimeRules, err = arrivalRuleRuns(ctx, tx, workspaceID, item.ID); err != nil {
-			return item, err
-		}
-		if importID, err := SyncedFromFreshdesk(ctx, tx, workspaceID, item.ID); err != nil {
-			return item, err
-		} else if importID != "" {
-			freshdesk := "freshdesk"
-			item.SyncedFrom = &freshdesk
-		}
-		return item, s.attachStatusNotices(ctx, tx, workspaceID, &item)
+		return s.getConversationDetail(ctx, tx, workspaceID, id)
 	})
+}
+
+// GetTrialConversation is GetConversation for a workspace on the trial, with what the trial would refuse a
+// reply to it with now; nil when it would not. A conversation Freshdesk still answers is refused for that.
+func (s *Store) GetTrialConversation(ctx context.Context, workspaceID, id string) (domain.Conversation, *domain.TrialOutboundError, error) {
+	var refusal *domain.TrialOutboundError
+	item, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.Conversation, error) {
+		item, err := s.getConversationDetail(ctx, tx, workspaceID, id)
+		if err != nil || item.SyncedFrom != nil {
+			return item, err
+		}
+		refusal, err = s.trialReplyRefusal(ctx, tx, workspaceID, item.ID)
+		return item, err
+	})
+	return item, refusal, err
+}
+
+func (s *Store) getConversationDetail(ctx context.Context, tx pgx.Tx, workspaceID, id string) (domain.Conversation, error) {
+	item, err := s.withChannelRef(ctx, tx, workspaceID)(getConversation(ctx, tx, workspaceID, id))
+	if err != nil {
+		return item, err
+	}
+	// Which statuses would tell the customer, and which arrival rules ran, are read for one
+	// conversation, not for a list.
+	if item.ArrivalRules, item.TimeRules, err = arrivalRuleRuns(ctx, tx, workspaceID, item.ID); err != nil {
+		return item, err
+	}
+	if importID, err := SyncedFromFreshdesk(ctx, tx, workspaceID, item.ID); err != nil {
+		return item, err
+	} else if importID != "" {
+		freshdesk := "freshdesk"
+		item.SyncedFrom = &freshdesk
+	}
+	return item, s.attachStatusNotices(ctx, tx, workspaceID, &item)
 }
 
 // withChannelRef returns a function that gives a conversation read in tx its channel_ref.

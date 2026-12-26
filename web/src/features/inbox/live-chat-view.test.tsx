@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import type { Conversation, Message } from '../../api/schemas';
 import { ConversationList } from './conversation-list';
@@ -92,6 +93,18 @@ test('says the visitor is here, typing, left with the email, or ended', () => {
     .toEqual({ words: 'Ana Nguyen left 3 min ago · No email: replies reach only an open chat', urgent: true });
   expect(line(chat({ state: 'ended', ended_at: '2026-11-29T10:01:00Z', contact: { ...chat().contact, email: null } })))
     .toEqual({ words: 'Chat ended at 10:01 AM · No email: replies reach only an open chat', urgent: true });
+});
+
+test('it does not say replies go by email while the trial refuses them', async () => {
+  const client = new QueryClient();
+  act(() => setLiveChats([chat({ state: 'live', visitor: { here: false, typing: false, seen_at: '2026-11-29T09:59:00Z' } })]));
+  render(<QueryClientProvider client={client}><LiveChatLine conversationId={conversationId} timezone="UTC" /></QueryClientProvider>);
+  const line = () => document.querySelector('.live-line')?.textContent;
+  expect(line()).toBe('Ana Nguyen left 3 min ago · Replies go by email to ana@example.com');
+  act(() => { client.setQueryData(['conversations', 'one', conversationId], { id: conversationId, trial_reply_refusal: { code: 'trial_outbound_restricted' } }); });
+  await waitFor(() => expect(line()).toBe('Ana Nguyen left 3 min ago'));
+  act(() => { client.setQueryData(['conversations', 'one', conversationId], { id: conversationId, trial_reply_refusal: null }); });
+  await waitFor(() => expect(line()).toBe('Ana Nguyen left 3 min ago · Replies go by email to ana@example.com'));
 });
 
 test('the line ages by itself between answers: typing fades, a visitor who stopped asking has left, the minutes count up', async () => {

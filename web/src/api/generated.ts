@@ -11590,6 +11590,24 @@ export interface components {
              */
             purges_at: string | null;
         };
+        TrialReplyRefusal: {
+            /**
+             * @description The error code the send route would answer.
+             * @enum {string}
+             */
+            code: "trial_outbound_restricted" | "trial_outbound_limit";
+            /**
+             * @description The `reason` of that error (see Error); null when it has none.
+             * @enum {string|null}
+             */
+            reason: "contact_address_differs" | "mail_not_via_hosted_address" | "sender_authentication_failed" | "address_not_confirmed" | null;
+            /** @description Why the reply cannot go now, for a person to read. */
+            why: string;
+            /** @description What lets it go: verifying the sending domain needs channels:update, choosing a plan needs billing:manage. */
+            what_to_do: string;
+            /** @description Only on trial_outbound_limit: when the trial takes a reply again; null otherwise. */
+            retry_after_seconds: number | null;
+        };
         /** @description One rule that ran on the conversation, named as it was then. */
         ArrivalRuleRun: {
             /** @description Only on a rule after a wait, as it was when it ran; since is when the wait began. */
@@ -14534,6 +14552,8 @@ export interface components {
              * @enum {string|null}
              */
             synced_from?: "freshdesk" | null;
+            /** @description What POST /conversations/{id}/messages would refuse a reply without `cc` or files with now, because the workspace is on the trial, so nobody writes a reply that cannot go. null when the trial would take it, and always null for a workspace that is not on the trial. A reply into an open live chat is taken. Notes always work. Only on GET /conversations/{id}; missing in lists and on a change's answer. */
+            trial_reply_refusal?: null | components["schemas"]["TrialReplyRefusal"];
             /** @description The arrival rules that ran when the customer's message opened it, oldest first: the one that matched, after any that failed and were skipped. Only on GET /conversations/{id}; missing when none ran. */
             arrival_rules?: components["schemas"]["ArrivalRuleRun"][];
             /** @description The rules after a wait that ran on it, oldest first, each with its wait. Only on GET /conversations/{id}; missing when none ran. */
@@ -16724,10 +16744,10 @@ export interface components {
                 /** @description Only on trial_outbound_restricted caused by Cc: exactly the addresses the trial refused to copy. */
                 refused_cc?: string[];
                 /**
-                 * @description Only on trial_outbound_restricted when the customer did write, but the trial cannot count the mail. `contact_address_differs`: the customer wrote from another address than the contact's (a contact merged into this one), and the reply would go to `reply_to`, which never wrote. `mail_not_via_hosted_address`: the mail was posted to the workspace's own inbound URL, or read from its connected Gmail inbox (where the account can add any message), not received at its hosted forwarding address, so nothing proves who sent it. `sender_authentication_failed`: the mail arrived at the forwarding address but failed sender verification (SPF, DKIM or DMARC).
+                 * @description Only on trial_outbound_restricted when the customer did write, but the trial cannot count the mail. `contact_address_differs`: the customer wrote from another address than the contact's (a contact merged into this one), and the reply would go to `reply_to`, which never wrote. `mail_not_via_hosted_address`: the mail was posted to the workspace's own inbound URL, or read from its connected Gmail inbox (where the account can add any message), not received at its hosted forwarding address, so nothing proves who sent it. `sender_authentication_failed`: the mail arrived at the forwarding address but failed sender verification (SPF, DKIM or DMARC). `address_not_confirmed`: the customer typed the address (a web form, a help chat), so nothing proves it is theirs.
                  * @enum {string}
                  */
-                reason?: "contact_address_differs" | "mail_not_via_hosted_address" | "sender_authentication_failed";
+                reason?: "contact_address_differs" | "mail_not_via_hosted_address" | "sender_authentication_failed" | "address_not_confirmed";
                 /** @description Only with reason contact_address_differs: the address the reply would go to. */
                 reply_to?: string;
                 /** @description Only on order_stale: the collections under the parent now, in their current order. */
@@ -17399,7 +17419,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Permission or CSRF check failed. A caller without the operation's permission gets error code `permission_missing` with `missing_permissions`, `missing_from` (`token` or `person`) and `ask` (who in the workspace holds them); an agent token on an action only a person makes gets `person_only` with `where`. On `POST /conversations/{id}/messages` a trial workspace gets error code `trial_outbound_restricted` for a reply to a conversation the customer did not start (unless it verified its sending domain), or for a `cc` address the customer never wrote from or copied (then `refused_cc` lists them), or when the customer wrote from another address than the contact's after a merge (then `reason` is `contact_address_differs` and `reply_to` names the contact's address). When the customer wrote but the mail does not count, `reason` says why: `mail_not_via_hosted_address` (posted to the workspace's own inbound URL, or read from its Gmail inbox) or `sender_authentication_failed` (sender verification failed). Nothing was stored. */
+        /** @description Permission or CSRF check failed. A caller without the operation's permission gets error code `permission_missing` with `missing_permissions`, `missing_from` (`token` or `person`) and `ask` (who in the workspace holds them); an agent token on an action only a person makes gets `person_only` with `where`. On `POST /conversations/{id}/messages` a trial workspace gets error code `trial_outbound_restricted` for a reply to a conversation the customer did not start (unless it verified its sending domain), or for a `cc` address the customer never wrote from or copied (then `refused_cc` lists them), or when the customer wrote from another address than the contact's after a merge (then `reason` is `contact_address_differs` and `reply_to` names the contact's address). When the customer wrote but the mail does not count, `reason` says why: `mail_not_via_hosted_address` (posted to the workspace's own inbound URL, or read from its Gmail inbox), `sender_authentication_failed` (sender verification failed) or `address_not_confirmed` (the customer typed the address in a web form or help chat). Nothing was stored. `trial_reply_refusal` of GET /conversations/{id} says the same before a reply is written. */
         Error403: {
             headers: {
                 [name: string]: unknown;

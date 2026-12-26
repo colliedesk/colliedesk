@@ -435,6 +435,8 @@ the list's title names the view on screen.
 - A conversation an import keeps in sync with Freshdesk says **Synced from Freshdesk ticket #<number>: reply
   there until your team switches.** Its box opens on **Private note** and **Send reply** stays off until an
   admin selects **I have switched** ([Keep in sync until you switch](import-freshdesk.md#keep-in-sync-until-you-switch)).
+- On the hosted cloud trial, a conversation whose customer the trial may not email yet says why above the box, with
+  what you can do, and **Send reply** stays off; private notes work ([Who you can write to](billing.md#limits-during-the-trial)).
 - Messages support Markdown.
 - **An unsent reply is kept.** What you type stays in this browser for you and that conversation, so a
   reload, the browser's Back or a trip to Settings finds it in the box again. It is removed as soon as you

@@ -71,7 +71,7 @@ link to continue it.
   agent, does not take another seat.
 - **Replies by email.** Up to 200 people in any 24 hours. Each reply counts the customer and
   everyone you copy, so a reply with two people in Cc counts 3. A reply that would pass the limit
-  is refused with the time to wait, and your text stays in the composer. A reply that left and then
+  is refused with the time to wait, which the conversation says above the reply box, and your text stays there. A reply that left and then
   bounced still counts, and retrying a failed delivery counts again.
 - **Who you can write to.** During the trial a reply goes only to customers who wrote to you first
   (mail that came in through your Colliedesk address, or imported history). To write to anyone,
@@ -81,8 +81,15 @@ link to continue it.
     Colliedesk **forwarding address**, so nothing proves who sent it. Forward your mailbox to the forwarding address shown in
     **Settings → Channels → Email**; mail that arrives there counts.
   - The mail failed sender verification (SPF, DKIM or DMARC), so it may not come from that address.
+  - The customer typed their address in a [web form](web-form.md) or a [help chat](help-chat.md), so nothing proves it is theirs.
+    While they are in the live chat, a reply goes into the chat and works.
 
-  In both cases verifying your sending domain or choosing a plan lets you reply.
+  The conversation says all this above the reply box before you write: **Send reply** is off, a private note
+  still works, and the links there are the ways out you may take (**Verify your sending domain in Settings** needs
+  `channels:update`, **Choose a plan** needs `billing:manage`; without either it says to ask an admin). When a reply
+  can go again, the notice goes by itself within seconds, without a reload.
+
+  In each case verifying your sending domain or choosing a plan lets you reply.
 
   One reply needs no customer: the answer to your own
   [test message](email-channel.md#send-yourself-a-test-message). It goes only to you, so the trial
@@ -329,4 +336,8 @@ pages carries the trial's end date; **Plan and billing** does not repeat it.
   person comes back to after paying.
 - A trial reply refused because the customer's mail does not count carries an API reason:
   `mail_not_via_hosted_address` when the mail was posted to the inbound URL instead of the
-  forwarding address, and `sender_authentication_failed` when it failed SPF, DKIM or DMARC.
+  forwarding address, `sender_authentication_failed` when it failed SPF, DKIM or DMARC, and
+  `address_not_confirmed` when the customer typed the address in a web form or help chat.
+- `GET /api/v1/conversations/{id}` says the same before a reply is written: `trial_reply_refusal` has the
+  `code`, the `reason`, `why` and `what_to_do` (and `retry_after_seconds` for the daily limit), and is null
+  when the trial would take a reply without copies or files. `colliedesk_conversation_get` shows it to an AI agent.
