@@ -2,7 +2,9 @@
 // channel pages, never in the first bundle.
 export const setupMessages = {
   title: 'Connect your support email',
-  intro: 'Each email becomes a conversation. About 5 minutes.',
+  intro: 'Each email becomes a conversation.',
+  // Said only on a server with forwarding addresses: elsewhere a forwarder has to be set up first.
+  introTime: 'About 5 minutes.',
   adminsOnly: 'Only an admin can connect email. Ask one to continue.',
   stepOf: (n: number) => `Step ${n} of 4`,
   change: 'Change',

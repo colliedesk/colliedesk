@@ -28,7 +28,7 @@ function show(props: Partial<InboxStartProps> & { cloud?: { billing?: unknown; f
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const permissions = (rest.me ?? admin).permissions;
   client.setQueryData(['me'], { timezone: cloud?.timezone ?? 'UTC', permissions, plan: cloud ? { ...trialPlan, trial_extended: cloud.extended ?? false } : null });
-  client.setQueryData(['public-config'], { billing: { enabled: Boolean(cloud) } });
+  client.setQueryData(['public-config'], { billing: { enabled: Boolean(cloud) }, features: { hosted_mail: { enabled: Boolean(cloud) } } });
   if (cloud?.billing) client.setQueryData(['billing'], cloud.billing);
   if (cloud?.founding) client.setQueryData(['founding'], cloud.founding);
   const all: InboxStartProps = { setup: setup(), me: admin, ...rest };
@@ -70,6 +70,13 @@ test('the email step carries the gradual path in one line under the import link,
   expect(within(pane).getByText('Your first import extends your trial to 30 days.')).toBeInTheDocument();
   expect(within(pane).queryByRole('region', { name: 'Move at your own pace' })).not.toBeInTheDocument();
   expect(primaries(pane)).toHaveLength(1);
+});
+
+test('the email step on a server without forwarding addresses promises no minutes: a forwarder has to be set up first', () => {
+  const pane = show({ step: 'email' });
+  expect(within(pane).getByRole('link', { name: 'Connect your support email' })).toHaveAttribute('href', '/setup/email');
+  expect(within(pane).queryByText('5 min')).not.toBeInTheDocument();
+  expect(pane.querySelector('.inbox-start-time')).toBeNull();
 });
 
 test('the other way in shows only while its step is still to do', () => {

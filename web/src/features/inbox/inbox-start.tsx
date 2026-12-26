@@ -13,6 +13,7 @@ import { preloadSetupStep } from '../onboarding/setup-flow-part';
 import { stepPath } from '../onboarding/setup-flow-path';
 import { setupMessages } from '../onboarding/setup-messages';
 import { mayTake, stepIsDone, visibleSteps } from '../onboarding/setup-steps';
+import { useStepTime } from '../onboarding/step-time';
 import { planMessages } from '../onboarding/setup-plan-messages';
 import { inboxStartMessages as m } from './inbox-start-messages';
 import './inbox-start.css';
@@ -35,6 +36,7 @@ export interface InboxStartProps {
 export function InboxStart({ setup, me, step, admins, onTestMessage }: InboxStartProps) {
   const client = useQueryClient();
   const trialExtends = useTrialExtends();
+  const stepTime = useStepTime();
   const [testing, setTesting] = useState(false);
   const [testFailed, setTestFailed] = useState<string>();
   const testInFlight = useRef(false);
@@ -93,7 +95,7 @@ export function InboxStart({ setup, me, step, admins, onTestMessage }: InboxStar
       <div className="inbox-start-actions">
         <a className="button primary-action" href={stepPath(step)} onClick={() => track('onboarding_step_started', { step })} onPointerEnter={go} onFocus={go}>
           {begun ?? ((step === 'import' && named) || setupMessages.emptyInboxAction[step] || setupMessages.title[step])}</a>
-        {!begun && <span className="inbox-start-time">{setupMessages.time[step]}</span>}
+        {!begun && stepTime(step) && <span className="inbox-start-time">{stepTime(step)}</span>}
       </div>
       {step === 'import' && <>
         {trialLine}

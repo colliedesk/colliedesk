@@ -77,6 +77,7 @@ export function ForwardStep({ channel, settings, canManage, timezone, provider, 
   const hosted = settings.hosted_address;
   const tab: Provider = provider ?? (hosted ? 'gmail' : 'other');
   const shown = providerSteps.find((item) => item.id === tab) ?? providerSteps[0];
+  const instructions = (!hosted && shown.inboundURLSteps) || shown.steps;
   const prefix = useId();
   const secret = useInboundSecret(channel.id, settings.channel?.secret_set === true, refresh);
   const received = channel.status.state === 'working' || Boolean(channel.last_inbound_at);
@@ -94,7 +95,7 @@ export function ForwardStep({ channel, settings, canManage, timezone, provider, 
       {!hosted && tab !== 'other'
         ? <p className="muted-copy">{m.needsForwarder(shown.label)} <button type="button" className="link-action" onClick={() => onProvider('other')}>{m.openOther}</button>
             {' '}<HelpTip label={m.forwarder} text={m.needsForwarderWhy(shown.label)} /></p>
-        : <ol className="setup-instructions">{shown.steps.map((text, index) => <li key={text}>
+        : <ol className="setup-instructions">{instructions.map((text, index) => <li key={text}>
             {shown.warning?.before === index && <p role="note" className="warning-note">{shown.warning.text}</p>}
             <span>{text}</span>
             {index === 0 && shown.open && <> <a href={shown.open.href} target="_blank" rel="noreferrer">{shown.open.label} ↗</a></>}

@@ -13,6 +13,7 @@ import { firstOpenStep, stepPath } from './setup-flow-path';
 import { planMessages as p } from './setup-plan-messages';
 import { setupMessages } from './setup-messages';
 import { canAnswerTest, nothingToDo, offerKeys, stepIsSettled, visibleSteps } from './setup-steps';
+import { useStepTime } from './step-time';
 import { useDismissStep } from './use-dismiss-step';
 import { useTestMessage } from './use-test-message';
 import { messages } from '../../messages';
@@ -42,6 +43,7 @@ interface PlanRowProps {
 // Start for the next one, and a menu to dismiss it or bring it back. A done step has no menu.
 function PlanRow({ step, progress, timezone, next, main, dismiss, canChange }: PlanRowProps) {
   const stateID = useId();
+  const stepTime = useStepTime();
   const title = stepTitle(step, progress.answers);
   const dismissed = step.status === 'dismissed';
   const busy = dismiss.busy === step.key;
@@ -50,7 +52,7 @@ function PlanRow({ step, progress, timezone, next, main, dismiss, canChange }: P
     <StepMark status={step.status} />
     <span className="plan-step-text"><a href={href} aria-describedby={stateID}>{title}</a><span id={stateID} className="plan-step-state">{stepWords(step, progress, timezone)}</span></span>
     {next ? <span className="plan-step-end"><a className={main ? 'button primary-action' : 'button'} href={href} aria-label={p.startStep(title)}>{p.start}</a></span>
-      : step.status === 'not_started' ? <span className="plan-step-end plan-step-time">{setupMessages.time[step.key]}</span> : <span className="plan-step-end" />}
+      : step.status === 'not_started' ? <span className="plan-step-end plan-step-time">{stepTime(step.key)}</span> : <span className="plan-step-end" />}
     {step.status === 'done' || !canChange ? <span /> : <RowMenu label={title} items={[{ key: dismissed ? 'restore' : 'dismiss', label: dismissed ? p.bringBack : p.dismiss,
       onSelect: () => dismiss.change(step.key, title, dismissed) }]} />}
     {dismiss.failed?.key === step.key && <p role="alert" className="error-copy alert-line">{dismiss.failed.text}</p>}

@@ -37,7 +37,8 @@ and in Settings → Account → Preferences leads. It shows:
 - The steps in order, each with where it stands: to do, running (a dashed ring: an import running or a move
   asked for, an invite sent, an address waiting for its first email), **Done**, **Needs attention** or
   **Dismissed**. The step to do next has **Start**; the others show the minutes they take. Each name opens the
-  step's screen of the [setup flow](#setup-flow).
+  step's screen of the [setup flow](#setup-flow). On a server without forwarding addresses the email step
+  shows no minutes, because someone has to [set up a forwarder](email-channel.md#on-your-own-server-the-inbound-url) first.
 - **Move my data for me** while your history is still to move (below).
 - **Try more**: **Turn on AI drafts**, **Set reply targets** and **Connect your AI agent**, which never hold the
   plan back.

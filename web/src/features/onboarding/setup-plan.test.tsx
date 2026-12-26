@@ -71,6 +71,20 @@ test('the plan says the answers back with Edit answers, counts done and dismisse
   expect(within(tryMore).queryByRole('link', { name: /^Start/ })).not.toBeInTheDocument();
 });
 
+test('the plan shows minutes for the email step only on a server with forwarding addresses', async () => {
+  const importFirst = setupProgress({}, { plan: ['import', 'email', 'invite'] });
+  const emailRow = () => document.querySelector('[data-step="email"]') as HTMLElement;
+  serve({ 'GET /api/v1/config': () => json(200, { ...config, features: { hosted_mail: { enabled: true } } }) });
+  const hosted = plan(importFirst);
+  await waitFor(() => expect(emailRow()).toHaveTextContent('5 min'));
+  hosted.unmount();
+  serve();
+  const { client } = plan(importFirst);
+  await waitFor(() => expect(client.getQueryData(['public-config'])).toBeDefined());
+  expect(emailRow()).not.toHaveTextContent(/\d min/);
+  expect(document.querySelector('[data-step="invite"]')).toHaveTextContent('1 min');
+});
+
 test('with a mailbox the plan starts with the test message, above the steps, and opens its conversation', async () => {
   const conversation = '77777777-7777-4777-8777-777777777777';
   const calls = serve({ 'POST /api/v1/channels/email/test-message': () => json(201, { conversation_id: conversation, message_id: '88888888-8888-4888-8888-888888888888', sent_to: 'sam@example.com' }) });

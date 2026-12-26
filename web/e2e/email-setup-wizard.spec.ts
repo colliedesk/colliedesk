@@ -110,6 +110,9 @@ test('email setup: Gmail\'s forwarding confirmation shows its code and confirm l
   await page.getByRole('textbox', { name: 'Support address' }).fill(support);
   await page.getByRole('button', { name: 'Save support address' }).click();
   const forward = page.getByRole('group', { name: 'Forward its mail to Colliedesk' });
+  // This server has no forwarding addresses: the step says what to set up, and nothing points at an address.
+  await expect(forward).toContainText("Your mailbox can't send here by itself. Set up a forwarder");
+  await expect(forward).not.toContainText('address above');
   await forward.getByRole('button', { name: 'Create inbound secret' }).click();
   const secret = await forward.getByRole('textbox', { name: /Inbound secret/ }).inputValue();
   const inboundURL = await forward.getByRole('textbox', { name: 'Inbound URL' }).inputValue();
