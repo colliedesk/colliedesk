@@ -95,7 +95,7 @@ func helpCenterThemeUpdateSpec() Spec {
 			`header_links, footer_links and social_links left out keep what is saved too. ` +
 			`home_label and solutions_label left out keep what is saved; they show on the primary language's pages, other languages keep their translation. ` +
 			themeContrastRule + `A failing pair is refused with the nearest passing color; colliedesk_help_center_theme_check tries a theme first. ` +
-			`The logo and favicon must be images of the media library outside its trash; one the theme already has may stay while it is in the trash, so sending the theme back whole still saves. They are kept while the help center names them and kept no more once it names another. Fonts are stacks of the reader's own system fonts. ` +
+			`The logo and favicon must be images of the media library outside its trash; one the theme already has may stay while it is in the trash, so sending the theme back whole still saves. They are kept while the help center names them and kept no more once it names another. Fonts are the reader's own system fonts, except that the serif ones start with Noto Serif, which the help center serves. ` +
 			`Custom CSS follows the theme on every page; one that could load anything is refused with its line and column. custom_css is required: send the CSS to keep, or null or "" to clear it. ` +
 			`contact_off left out keeps what is saved; true hides the contact link on every page. ` +
 			`show_article_counts left out keeps what is saved. ` +

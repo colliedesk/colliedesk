@@ -70,6 +70,9 @@ type PrepareRequest struct {
 	Recipient      Recipient
 	// Retry is set when an agent requeues a failed delivery.
 	Retry bool
+	// Check asks what Prepare would decide for a reply nobody wrote yet (MessageID is empty): a type that
+	// names RepliesVia, and email, answer or refuse as they would, and write and lock nothing.
+	Check bool
 	// Host is the store queuing the reply, with the rules it runs under (outbound policy, plan
 	// limits). An adapter that keeps its own tables asserts the interface it needs of it.
 	Host any

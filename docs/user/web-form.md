@@ -8,7 +8,7 @@ opens a conversation with the text as an incoming message, subject `Web form: <s
 
 You can reply from the conversation. On a Colliedesk Cloud **trial**, a reply to a web form
 conversation is refused, because the form cannot prove who owns
-the address; a paid plan has no such rule. Self-hosted installs have no trial.
+the address: the conversation says so above the reply box before you write. A paid plan has no such rule. Self-hosted installs have no trial.
 
 It works the same on self-hosted installs and on Colliedesk Cloud.
 
@@ -148,7 +148,7 @@ Answers:
 - `400`: the `Idempotency-Key` header is not 1 to 200 printable characters without spaces.
 
 On a Colliedesk Cloud trial, a reply to a web form conversation is refused with the error
-`trial_outbound_restricted`.
+`trial_outbound_restricted` and the reason `address_not_confirmed`.
 
 ### Article suggestions
 

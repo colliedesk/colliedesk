@@ -46,6 +46,9 @@ type Config struct {
 	PlatformForwarding bool
 	// Cloud refuses sender names of brands, as the hosted cloud does for workspace names.
 	Cloud bool
+	// ServerSender is the address the server's own mail leaves from (noreply@MAIL_FROM_DOMAIN); a forwarding
+	// check comes back from it. Empty when the server has none.
+	ServerSender string
 	// Outbound says whether replies can be sent now (store.OutboundPolicy).
 	Outbound store.OutboundPolicy
 	// Sender sends replies; nil sends nothing (a test of the frame).
@@ -291,6 +294,8 @@ func (c config) Remove(ctx context.Context, tx pgx.Tx, channel channels.Channel)
 type snapshot struct {
 	Support string
 	Own     []string
+	// CheckCode is the code of the channel's forwarding checks; empty when none was sent.
+	CheckCode string
 }
 
 func (c config) Snapshot(ctx context.Context, tx pgx.Tx, channel channels.Channel) (any, error) {
@@ -302,7 +307,11 @@ func (c config) Snapshot(ctx context.Context, tx pgx.Tx, channel channels.Channe
 	if err != nil {
 		return snapshot{}, err
 	}
-	return snapshot{Support: settings.SupportAddress, Own: own}, nil
+	code, err := store.ForwardingCheckCodeTx(ctx, tx, channel.WorkspaceID, channel.ID)
+	if err != nil {
+		return snapshot{}, err
+	}
+	return snapshot{Support: settings.SupportAddress, Own: own, CheckCode: code}, nil
 }
 
 // ownAddress reports whether mail from address comes from the workspace itself.
@@ -311,6 +320,11 @@ func (s snapshot) ownAddress(address string) bool {
 		return true
 	}
 	return slices.ContainsFunc(s.Own, func(own string) bool { return mailpkg.SameMailbox(address, own) })
+}
+
+// carriesCheck reports whether parsed holds the code of the channel's forwarding checks.
+func (s snapshot) carriesCheck(parsed mailpkg.Inbound) bool {
+	return s.CheckCode != "" && (strings.Contains(parsed.Subject, s.CheckCode) || strings.Contains(parsed.Body, s.CheckCode))
 }
 
 // Envelope is what the inbound route learned of a message beside its bytes, kept in the journal so a
@@ -408,11 +422,20 @@ func (i inbound) Parse(_ context.Context, _ channels.Channel, snapshotOf any, ra
 	if _, ok := ParseForwardingConfirmation(parsed.FromAddress, parsed.Subject, parsed.Body, parsed.Authentication); ok {
 		parsed.Direct = true
 	}
+	// A mailbox that forwards by itself keeps the sender of the forwarding check. A person who sends the check
+	// on by hand is a new sender: that proves nothing about the mailbox, so it counts as mail around it.
+	checkBack := false
+	if own.carriesCheck(parsed) {
+		checkBack = !parsed.Direct && i.a.config.ServerSender != "" && strings.EqualFold(parsed.FromAddress, i.a.config.ServerSender)
+		parsed.Direct = !checkBack
+	}
 	in.Summary, _ = json.Marshal(Envelope{MessageID: parsed.MessageID, From: parsed.FromAddress, Platform: parsed.Platform, Direct: parsed.Direct, Cc: parsed.Cc,
 		SupportAddress: supportAddress, Gmail: parsed.Gmail})
 	switch {
 	case own.ownAddress(parsed.FromAddress):
 		in.DropReason = mailpkg.DropOwnAddress
+	case checkBack:
+		in.DropReason = mailpkg.DropForwardingCheck
 	case parsed.DropReason == mailpkg.DropMailerDaemon && len(parsed.BouncedMessageIDs) > 0:
 		in.Kind = channels.KindDeliveryUpdate
 		in.Delivery = &channels.DeliveryUpdate{References: parsed.BouncedMessageIDs, Recipients: parsed.BouncedRecipients, Reason: bounceReason}

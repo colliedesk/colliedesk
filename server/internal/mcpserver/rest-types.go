@@ -102,6 +102,8 @@ type restConversation struct {
 	MayTellCustomer bool `json:"may_tell_customer"`
 	// SyncedFrom is "freshdesk" while an import keeps the conversation in sync (#98); replies are refused.
 	SyncedFrom *string `json:"synced_from"`
+	// TrialReplyRefusal is why the trial would refuse a reply now (GET one conversation only).
+	TrialReplyRefusal *domain.TrialReplyRefusal `json:"trial_reply_refusal"`
 	// Satisfaction is its newest rating request and the customer's answer (#120).
 	Satisfaction *domain.Satisfaction `json:"satisfaction"`
 	// ArrivalRules are the arrival rules that ran as it opened (GET one conversation only).

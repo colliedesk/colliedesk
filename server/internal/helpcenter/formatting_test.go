@@ -38,7 +38,7 @@ func TestArticleFormattingRendersWithHelpCenterClasses(t *testing.T) {
 // The page's policy stays exactly what it was before articles could hold formatting: colours and
 // alignment come from the style sheet's classes, so no inline style is ever allowed.
 func TestPagePolicyAllowsNoInlineStyle(t *testing.T) {
-	want := "default-src 'none'; img-src 'self'; style-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; media-src 'self'; script-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+	want := "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; media-src 'self'; script-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 	if contentSecurityPolicy != want {
 		t.Fatalf("policy %q, want %q", contentSecurityPolicy, want)
 	}

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { setupProgress as setupFixture } from './../../test-setup-progress';
-import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { OutboundRefusedError } from '../../api/outbound-error';
 import { ReplyConflictError } from '../../api/client';
 import { InboxRoute } from './inbox-route';
@@ -2025,4 +2025,149 @@ test.each([[false, true], [true, false]])('a reply that would not be emailed is 
   await waitFor(() => expect(api.messages).toHaveBeenCalled());
   await new Promise((done) => setTimeout(done, 50));
   expect(screen.queryByText(/Outgoing email is not configured/) !== null).toBe(said);
+});
+
+// On the trial the conversation itself says whether a reply could go (trial_reply_refusal): the box says so
+// before anything is written, and follows the server without a reload.
+describe('a reply the trial would refuse', () => {
+  const mailbox = { id: '55555555-5555-4555-8555-555555555555', name: 'Support', enabled: true };
+  const row = { ...conversation('11111111-1111-4111-8111-111111111111', 'Typed in a form'), channel: 'web_form' as const,
+    channel_ref: { ...mailbox, type: 'web_form', deleted: false, replies_via: { ...mailbox, type: 'email', instead_of: null } } };
+  const typed = { code: 'trial_outbound_restricted', reason: 'address_not_confirmed', why: 'This customer typed their email address, so Colliedesk cannot confirm it is theirs.',
+    what_to_do: 'To reply to this customer now, verify your sending domain in Settings or choose a plan.', retry_after_seconds: null };
+  const capped = { code: 'trial_outbound_limit', reason: null, why: 'The trial emails up to 200 people in 24 hours, counting everyone copied.',
+    what_to_do: 'Try again later, or upgrade to remove this limit.', retry_after_seconds: 7200 };
+  const open = (refusal: unknown, { plan = 'trial', permissions = permissionsOf('admin') }: { plan?: string; permissions?: string[] } = {}) => {
+    api.me.mockReset();
+    api.me.mockResolvedValue({ timezone: 'UTC', plan: { plan }, agent: { id: '66666666-6666-4666-8666-666666666666', email: 'sam@example.com', display_name: 'Sam', roles: rolesOf('admin'), timezone_override: null, public_name: null }, permissions });
+    api.conversations.mockReset();
+    api.conversations.mockResolvedValue({ items: [row], page: 1, page_size: 50 });
+    api.conversation.mockReset();
+    api.conversation.mockResolvedValue({ ...row, trial_reply_refusal: refusal });
+    api.emailChannel.mockReset();
+    api.emailChannelOf.mockReset();
+    const settings = { channel: { support_address: 'support@desk.example', domain_verified_at: null }, inbound_url: 'https://desk.example.com/x',
+      smtp: { configured: true, host: '', port: 587, starttls: true, authenticated: false }, from_policy: 'verified', sending_from: null };
+    api.emailChannel.mockResolvedValue(settings as never);
+    api.emailChannelOf.mockResolvedValue(settings);
+    api.agents.mockResolvedValue({ items: [] });
+    api.tags.mockResolvedValue({ items: [] });
+    api.messages.mockReset();
+    api.messages.mockResolvedValue({ items: [] });
+    api.timeEntries.mockResolvedValue({ items: [], deleted_count: 0 });
+    drafts.list.mockReset();
+    drafts.list.mockResolvedValue({ items: [], next_before: null });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><InboxRoute /></QueryClientProvider>);
+    return client;
+  };
+  const notice = async (words: RegExp) => (await screen.findByText(words)).closest('.composer-notice') as HTMLElement;
+  const box = () => screen.getAllByLabelText('Message body').at(-1)!;
+  const send = () => screen.getAllByRole('button', { name: 'Send reply' }).at(-1)!;
+  const say = (text: string) => fireEvent.change(box(), { target: { value: text } });
+  const readAgain = (client: QueryClient, refusal: unknown) => {
+    api.conversation.mockResolvedValue({ ...row, trial_reply_refusal: refusal });
+    return act(async () => { await client.invalidateQueries({ queryKey: ['conversations', 'one'] }); });
+  };
+
+  test('an admin reads why with both ways out; Send reply is off, a private note goes', async () => {
+    open(typed);
+    const said = await notice(/typed their email address/);
+    expect(within(said).getByRole('link', { name: 'Verify your sending domain in Settings' })).toHaveAttribute('href', `/settings/channels/${mailbox.id}?tab=replies`);
+    expect(within(said).getByRole('link', { name: 'Choose a plan' })).toHaveAttribute('href', '/settings/billing');
+    // The one reason that holds the reply back is said, once.
+    expect(document.querySelectorAll('.composer-notice')).toHaveLength(1);
+    say('Hello');
+    expect(send()).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: /^Send and resolve/ }).at(-1)).toBeDisabled();
+    api.createMessage.mockReset();
+    api.createMessage.mockResolvedValue({ id: 'm1' });
+    fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true });
+    expect(api.createMessage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Private note/ }).at(-1)!);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add private note' }).at(-1)!);
+    await waitFor(() => expect(api.createMessage.mock.calls[0]?.slice(0, 3)).toEqual([row.id, 'note', 'Hello']));
+  });
+
+  test.each([
+    ['a role that may do neither is told whom to ask', permissionsOf('agent'), [], true],
+    ['a role that manages channels only verifies the domain', [...permissionsOf('agent'), 'channels:update'], ['Verify your sending domain in Settings'], false],
+    ['a role that manages billing only chooses a plan', [...permissionsOf('agent'), 'billing:manage'], ['Choose a plan'], false],
+  ])('%s', async (_name, permissions, links, asks) => {
+    open(typed, { permissions });
+    const said = await notice(/typed their email address/);
+    expect(within(said).queryAllByRole('link').map((link) => link.textContent)).toEqual(links);
+    expect(said.textContent?.includes('Ask an admin to choose a plan.')).toBe(asks);
+  });
+
+  test('the daily limit says when it ends and offers only a plan, since a verified domain does not lift it', async () => {
+    open(capped);
+    const said = await notice(/up to 200 people in 24 hours/);
+    expect(said).toHaveTextContent('Try again in about 2 hours');
+    expect(within(said).getAllByRole('link').map((link) => link.textContent)).toEqual(['Choose a plan']);
+  });
+
+  test('the text and the Reply tab stay while the state changes under the person', async () => {
+    const client = open(null);
+    await waitFor(() => expect(api.conversation).toHaveBeenCalled());
+    say('Half a reply');
+    await waitFor(() => expect(send()).toBeEnabled());
+    await readAgain(client, typed);
+    await notice(/typed their email address/);
+    expect(send()).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: /^Reply/, pressed: true }).length).toBeGreaterThan(0);
+    expect(box()).toHaveValue('Half a reply');
+    await readAgain(client, null);
+    await waitFor(() => expect(screen.queryByText(/typed their email address/)).toBeNull());
+    expect(send()).toBeEnabled();
+    expect(box()).toHaveValue('Half a reply');
+  });
+
+  test('a reply refused after all reads the conversation again: the notice takes the place of the error', async () => {
+    open(null);
+    await waitFor(() => expect(api.conversation).toHaveBeenCalled());
+    api.createMessage.mockReset();
+    api.createMessage.mockRejectedValue(new OutboundRefusedError('trial_outbound_restricted', 'server text'));
+    say('Hello');
+    await waitFor(() => expect(send()).toBeEnabled());
+    api.conversation.mockResolvedValue({ ...row, trial_reply_refusal: typed });
+    fireEvent.click(send());
+    await notice(/typed their email address/);
+    await waitFor(() => expect(document.querySelectorAll('.composer-notice')).toHaveLength(1));
+    expect(box()).toHaveValue('Hello');
+  });
+
+  test('a change to the conversation keeps the notice until it is read again', async () => {
+    const client = open(typed);
+    await notice(/typed their email address/);
+    api.conversation.mockReturnValue(new Promise(() => {}));
+    api.updateConversation.mockReset();
+    api.updateConversation.mockResolvedValue({ ...row, status: 'resolved' });
+    fireEvent.click(screen.getAllByRole('button', { name: /^Resolve/ })[0]!);
+    await waitFor(() => expect(client.getQueryData<{ status: string }>(['conversations', 'one', row.id])?.status).toBe('resolved'));
+    expect(screen.getByText(/typed their email address/)).toBeInTheDocument();
+  });
+
+  test('a reply draft left for the person cannot be sent either', async () => {
+    open(typed);
+    drafts.list.mockResolvedValue({ items: [{ id: 'd1', conversation_id: row.id, source: 'written', status: 'ready', outcome: null, text: 'Drafted words', cc: [], files: [], written_by: { agent_name: 'Sam', token_label: 'Claude' }, created_at: '2026-10-14T00:00:00Z' }], next_before: null });
+    await screen.findByText('Drafted words');
+    await notice(/typed their email address/);
+    expect(within(screen.getByText('Drafted words').closest('section')!).getByRole('button', { name: /^Send/ })).toBeDisabled();
+  });
+
+  test('a plan chosen meanwhile ends it at once, whatever the last read of the conversation said', async () => {
+    const client = open(typed);
+    await notice(/typed their email address/);
+    act(() => { client.setQueryData(['me'], (now: object) => ({ ...now, plan: { plan: 'team' } })); });
+    await waitFor(() => expect(screen.queryByText(/typed their email address/)).toBeNull());
+  });
+
+  test('off the trial a listed conversation is not read again for it', async () => {
+    open(typed, { plan: 'team' });
+    await waitFor(() => expect(api.messages).toHaveBeenCalled());
+    say('Hello');
+    await waitFor(() => expect(send()).toBeEnabled());
+    expect(api.conversation).not.toHaveBeenCalled();
+  });
 });

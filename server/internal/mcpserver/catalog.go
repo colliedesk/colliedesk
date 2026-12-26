@@ -72,7 +72,7 @@ func Catalog() []Spec {
 		workspaceSettingsGetSpec(), workspaceSettingsUpdateSpec(), myKBSettingsSetSpec(), teamMemberUpdateSpec(),
 		invitesListSpec(), inviteCreateSpec(), inviteResendSpec(), inviteRevokeSpec(), sessionsListSpec(), sessionRevokeSpec(),
 		rolesListSpec(), roleSaveSpec(), roleDeleteSpec(), roleResetSpec(), roleRestoreSpec(),
-		helpCenterCreateSpec(), helpCenterUpdateSpec(), helpCenterDeleteSpec(), helpCenterThemeUpdateSpec(), helpCenterSearchConsoleUpdateSpec(), helpCenterAnalyticsSetSpec(), helpCenterAnalyticsTestSpec(), helpCenterDomainSetSpec(), helpCenterDomainCheckSpec(), webFormGetSpec(), webFormUpdateSpec(), emailChannelGetSpec(), emailChannelUpdateSpec(), emailDomainVerifySpec(), emailTestMessageSendSpec(), emailForwardingConfirmationGetSpec(), billingGetSpec(),
+		helpCenterCreateSpec(), helpCenterUpdateSpec(), helpCenterDeleteSpec(), helpCenterThemeUpdateSpec(), helpCenterSearchConsoleUpdateSpec(), helpCenterAnalyticsSetSpec(), helpCenterAnalyticsTestSpec(), helpCenterDomainSetSpec(), helpCenterDomainCheckSpec(), webFormGetSpec(), webFormUpdateSpec(), emailChannelGetSpec(), emailChannelUpdateSpec(), emailDomainVerifySpec(), emailTestMessageSendSpec(), emailForwardingCheckSendSpec(), emailForwardingConfirmationGetSpec(), billingGetSpec(),
 		importsListSpec(), importGetSpec(), importPreviewSpec(), importStartSpec(), importCancelSpec(), importKeySetSpec(), importReportSpec(), importUndoSpec(),
 		importPeopleListSpec(), importPersonLinkSpec(), importSyncSpec(), importSwitchSpec(),
 		aiSettingsGetSpec(), aiModelsListSpec(), aiProviderAddSpec(), aiProviderUpdateSpec(), aiProviderKeySetSpec(), aiProviderCheckSpec(), aiProviderRemoveSpec(), aiSlotSetSpec(), aiUsageGetSpec(), aiAutomaticLimitsSetSpec(),

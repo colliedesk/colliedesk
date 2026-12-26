@@ -29,7 +29,7 @@ const preview = {
 };
 
 function open(canManage: boolean) {
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><HelpCenterThemeForm canManage={canManage} /></QueryClientProvider>);
+  return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><HelpCenterThemeForm canManage={canManage} /></QueryClientProvider>);
 }
 
 test('a refused save shows each message next to its control and moves the focus to the first one', async () => {
@@ -356,6 +356,75 @@ test('the preview shows custom CSS as it is typed, and while the server refuses 
   expect(screen.getByTitle('Preview of the help center')).toBeInTheDocument();
   expect(screen.getByRole('alert')).toHaveTextContent('The preview keeps the last custom CSS it could show.');
   expect((calls.filter((call) => call.method === 'POST').at(-1)?.body as { theme: { custom_css: string } }).theme.custom_css).toBe('a{background:url(x)}');
+});
+
+test('a first preview the server fails to make says so with Retry, and Retry shows the saved brand', async () => {
+  let fail = true;
+  serve({ 'GET /api/v1/help-center/theme': () => json(200, saved), 'POST /api/v1/help-center/theme/preview': () => (fail ? json(500) : json(200, preview)) });
+  open(true);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('The preview could not be shown: the server did not send it.');
+  fail = false;
+  fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+  await screen.findByTitle('Preview of the help center');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test('a preview made for another web address is not shown, says so, and Retry asks again', async () => {
+  let elsewhere = true;
+  const calls = serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(200, elsewhere ? { ...preview, html: preview.html.replaceAll(window.location.origin, 'https://app.example.com') } : preview),
+  });
+  open(true);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('The preview could not be shown: it does not match this page. If Retry does not help, reload the page; changes you have not saved are lost.');
+  expect(screen.queryByTitle('Preview of the help center')).not.toBeInTheDocument();
+  elsewhere = false;
+  fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+  await screen.findByTitle('Preview of the help center');
+  expect(calls.filter((call) => call.method === 'POST')).toHaveLength(2);
+});
+
+test('a first preview refused for a field says so in the panel and beside that field', async () => {
+  const message = 'The logo must be an image of the media library, outside its trash.';
+  serve({
+    'GET /api/v1/help-center/theme': () => json(200, saved),
+    'POST /api/v1/help-center/theme/preview': () => json(422, { error: { code: 'media_not_found', message: 'The logo and favicon must be images of the media library, outside its trash. Nothing was saved.', fields: { logo_media_id: message } } }),
+  });
+  open(true);
+  const alert = await screen.findByText('The preview could not be shown: a setting is not accepted. The field marked in the form says why.');
+  expect(alert).toHaveAttribute('role', 'alert');
+  expect(within(alert).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  expect(screen.getByText(`Not in the preview yet: ${message}`)).toBeInTheDocument();
+});
+
+test('a preview refused for a link says so at that link, counting the rows the preview left out', async () => {
+  const reason = 'Use a public https address.';
+  serve({
+    'GET /api/v1/help-center/theme': () => json(200, { ...saved, header_links: [{ label: 'One', url: 'https://one.example/' }, { label: 'Two', url: 'https://two.example/' }] }),
+    'POST /api/v1/help-center/theme/preview': ({ body }) => ((body as { theme: { header_links: unknown[] } }).theme.header_links.length === 1
+      ? json(422, { error: { code: 'validation_failed', message: 'Nothing was saved.', fields: { 'header_links.0.url': reason } } }) : json(200, preview)),
+  });
+  open(true);
+  await screen.findByTitle('Preview of the help center');
+  // Without its address the first link is not sent, so the second one is the first the server counts.
+  fireEvent.change(screen.getAllByLabelText('Address')[0]!, { target: { value: '' } });
+  expect(await screen.findByText(`Not in the preview yet: ${reason}`)).toBeInTheDocument();
+  expect(screen.getAllByLabelText('Address')[0]).not.toHaveAttribute('aria-invalid');
+  expect(screen.getAllByLabelText('Address')[1]).toHaveAttribute('aria-invalid', 'true');
+});
+
+test('a saved brand whose first preview is refused never claims to show an earlier one, and names a step the reader has', async () => {
+  const refuse = () => json(422, { error: { code: 'validation_failed', message: 'Nothing was saved.', fields: { custom_css: 'line 1, column 1: url() is not allowed.' } } });
+  serve({ 'GET /api/v1/help-center/theme': () => json(200, { ...saved, custom_css: 'a{background:url(x)}' }), 'POST /api/v1/help-center/theme/preview': refuse });
+  const admin = open(true);
+  expect(await screen.findByRole('alert')).toHaveTextContent('The preview could not be shown: a setting is not accepted. The field marked in the form says why.');
+  expect(screen.getByText('Not in the preview yet: line 1, column 1: url() is not allowed.')).toBeInTheDocument();
+  admin.unmount();
+  // Someone who is not an admin has no form to look at.
+  open(false);
+  expect(await screen.findByRole('alert')).toHaveTextContent('The preview could not be shown: a saved setting is not accepted. An admin can change it here.');
 });
 
 test('the custom CSS field counts bytes of UTF-8, as the server limits it, and marks a text over 32,768 bytes', async () => {

@@ -143,9 +143,6 @@ async function planLimitFailure(response: Response): Promise<PlanLimitError> {
   return new PlanLimitError('This action is not included in your plan.');
 }
 
-const refusalReasons: readonly OutboundRefusalReason[] = ['contact_address_differs', 'mail_not_via_hosted_address', 'sender_authentication_failed'];
-const refusalReason = (value: unknown) => refusalReasons.find((known) => known === value);
-
 async function outboundRefusal(response: Response): Promise<Error> {
   try {
     const body = await response.json() as { error?: { code?: unknown; message?: unknown; retry_after_seconds?: unknown; refused_cc?: unknown; reply_to?: unknown; reason?: unknown } };
@@ -158,10 +155,11 @@ async function outboundRefusal(response: Response): Promise<Error> {
     // The knowledge base's video uploads: the answer says which upload holds the place, or whose it is.
     if (['too_many_uploads', 'not_your_upload', 'server_busy', 'ai_checks_rate_limited', 'ai_drafts_rate_limited', 'rate_limited', 'resend_too_soon', 'email_limit'].includes(String(code)) && typeof message === 'string' && message)
       return new ConflictError(message, { code, retry_after: response.headers.get('Retry-After') });
+    // The server's message explains its reason, also one this app does not know yet.
     if (code === 'trial_outbound_restricted' || code === 'trial_outbound_limit') {
       const refusedCc = Array.isArray(refused) ? refused.filter((item): item is string => typeof item === 'string') : [];
       return new OutboundRefusedError(code, typeof message === 'string' ? message : '', typeof retry === 'number' ? retry : undefined, refusedCc,
-        typeof replyTo === 'string' && replyTo ? replyTo : undefined, refusalReason(reason));
+        typeof replyTo === 'string' && replyTo ? replyTo : undefined, typeof reason === 'string' ? reason as OutboundRefusalReason : undefined);
     }
   } catch {
     // An unreadable body is an ordinary failure.

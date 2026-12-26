@@ -8,10 +8,15 @@ import (
 	"io"
 	"time"
 
+	"github.com/colliedesk/colliedesk/server/internal/channels/helpchat"
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/email"
+	"github.com/colliedesk/colliedesk/server/internal/google"
+	"github.com/colliedesk/colliedesk/server/internal/httpapi"
 	"github.com/colliedesk/colliedesk/server/internal/lifecycle"
 	"github.com/colliedesk/colliedesk/server/internal/mailgate"
+	"github.com/colliedesk/colliedesk/server/internal/microsoft"
+	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -58,7 +63,11 @@ func lifecycleCommand(ctx context.Context, pool *pgxpool.Pool, origin string, ar
 		since = &parsed
 	}
 	db := database.New(pool)
-	service := lifecycle.New(lifecycle.Config{DB: db, Mailer: mailgate.Gate{DB: db, SMTP: email.SMTPSender{Config: mailConfig.SMTP}},
+	channelStore, err := lifecycleStore(db, mailConfig)
+	if err != nil {
+		return err
+	}
+	service := lifecycle.New(lifecycle.Config{DB: db, Store: channelStore, Mailer: mailgate.Gate{DB: db, SMTP: email.SMTPSender{Config: mailConfig.SMTP}},
 		From: settings("lifecycle.from"), ReplyTo: settings("lifecycle.reply_to"), ReplyWorkspace: settings("lifecycle.reply_workspace"),
 		Origin: origin, HelpCenterDomain: settings("HELP_CENTER_DOMAIN"), Since: since, Now: func() time.Time { return now }})
 	sent, err := service.RunOnce(ctx)
@@ -67,4 +76,19 @@ func lifecycleCommand(ctx context.Context, pool *pgxpool.Pool, origin string, ar
 	}
 	_, err = fmt.Fprintf(output, "trial emails at %s: %d sent\n", now.Format(time.RFC3339), sent)
 	return err
+}
+
+// lifecycleStore is the store with the channel types the server runs, so the pass reads each workspace's email
+// step as the server's own does.
+func lifecycleStore(db *database.DB, mailConfig email.Config) (*store.Store, error) {
+	googleConfig, err := google.ConfigFromEnv(settings)
+	if err != nil {
+		return nil, err
+	}
+	microsoftConfig, err := microsoft.ConfigFromEnv(settings, googleConfig.Keys)
+	if err != nil {
+		return nil, err
+	}
+	config := httpapi.Config{Email: mailConfig, Google: googleConfig, Microsoft: microsoftConfig}
+	return store.NewWithDB(db).WithChannels(httpapi.Channels(config, httpapi.Outbound(config), helpchat.Config{})), nil
 }

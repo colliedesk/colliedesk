@@ -34,7 +34,9 @@ model picks the right tools and finishes a task in few calls is measured by hand
   throw a good token away over a database outage (`TestMCPAnswers401ForEveryRefusedToken`,
   `TestMCPAnswers503WhileTheDatabaseIsDown`).
 - **Stateless.** `StreamableHTTPOptions{Stateless: true, JSONResponse: true}`: no `Mcp-Session-Id`,
-  no server state, `GET` and `DELETE` answer 405. One handler serves protocol `2025-11-25`
+  no server state, `GET` and `DELETE` answer 405. The one exception is `subscriptions/listen`, which the
+  SDK always answers as an event stream; it is not kept alive (`noKeepAlive`), so an idle one does not
+  hold up a graceful stop (`TestAListenStreamIsNotKeptAlive`). One handler serves protocol `2025-11-25`
   (`initialize`) and `2026-07-28` (`server/discover`); `TestToolsListIsTheCatalogInFixedOrderWithAnnotations`
   runs both. The SDK lists tools sorted by name, which is what makes the order fixed.
 - **Toolsets.** Every workspace tool is in exactly one toolset (`toolsets` in `toolsets.go`, which sets
@@ -261,11 +263,11 @@ instructions; `/mcp` never registers them. See [operator console internals](oper
   Claude Code and Codex commands of the guides in a clean `node:22` container and, given a model API
   key, asks each to call `colliedesk_whoami`. Neither is in CI: CI has no model key, and the hosts
   are downloaded at pinned versions that a person bumps when checking a guide.
-- **SDK dependency.** `github.com/modelcontextprotocol/go-sdk` v1.8.0 (Apache-2.0, compatible with
-  AGPL-3.0-only). It pulls `golang.org/x/sys` v0.41.0, which carries an OSV advisory (Windows
-  only); `go.mod` asks for a later one so the PR gate stays clean. The SDK's stateless-session behaviour
-  has changed between minor releases (`MCPGODEBUG=allowsessionsinstateless`, removed in 1.9), so
-  upgrade it as its own change and rerun `internal/mcpserver`.
+- **SDK dependency.** `github.com/modelcontextprotocol/go-sdk` v1.9.1 (Apache-2.0, compatible with
+  AGPL-3.0-only). It pulls an older `golang.org/x/sys` with an OSV advisory (Windows only); `go.mod`
+  asks for a later one so the PR gate stays clean. The SDK's stateless-session behaviour has changed
+  between minor releases (`MCPGODEBUG=allowsessionsinstateless`, removed in 1.9), so upgrade it as its
+  own change and rerun `internal/mcpserver`.
 
 ## Performance
 

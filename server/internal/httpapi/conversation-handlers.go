@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/colliedesk/colliedesk/server/internal/auth"
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 )
 
@@ -101,8 +102,25 @@ func newContactProblem(contact *store.NewContact, withBody bool) string {
 	return ""
 }
 
+// conversationDetail is one conversation as GET answers it: with what the trial would refuse a reply with,
+// null when it would take one. Only a workspace on the trial pays for the check.
+type conversationDetail struct {
+	domain.Conversation
+	TrialReplyRefusal *domain.TrialReplyRefusal `json:"trial_reply_refusal"`
+}
+
 func (a *API) getConversation(response http.ResponseWriter, request *http.Request) {
-	item, err := a.store.GetConversation(request.Context(), principal(request).Workspace.ID, request.PathValue("id"))
+	who := principal(request)
+	var item conversationDetail
+	var err error
+	if who.Access.Plan == domain.PlanTrial {
+		var refusal *domain.TrialOutboundError
+		if item.Conversation, refusal, err = a.store.GetTrialConversation(request.Context(), who.Workspace.ID, request.PathValue("id")); refusal != nil {
+			item.TrialReplyRefusal = refusal.Foreseen()
+		}
+	} else {
+		item.Conversation, err = a.store.GetConversation(request.Context(), who.Workspace.ID, request.PathValue("id"))
+	}
 	if err != nil {
 		writeStoreError(response, err)
 		return

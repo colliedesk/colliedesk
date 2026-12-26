@@ -31,7 +31,7 @@ const connected: EmailChannelSettings = {
     admin_consent_redirect_uri: 'https://desk.example.com/api/v1/channels/email/microsoft/admin-consent',
     admin_consent_url: null, large_attachment_bytes: 3145728, server_credentials_refused: false, connection: null,
   },
-  mail_through_mailbox: false,
+  mail_through_mailbox: false, forwarding_check: { available: false, sent_at: null, arrived_at: null },
   answers_before_forwarding: 'colliedesk',
   mail_switch: { imported: false, mailboxes: [] },
 };

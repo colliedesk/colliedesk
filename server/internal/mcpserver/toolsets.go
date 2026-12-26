@@ -42,7 +42,7 @@ var toolsets = []Toolset{
 		"colliedesk_kb_collections_list", "colliedesk_kb_articles_search", "colliedesk_kb_article_get", "colliedesk_kb_article_ask", "colliedesk_docs_search", "colliedesk_problem_report",
 		"colliedesk_setup_progress_get", "colliedesk_setup_step_dismiss", "colliedesk_onboarding_answers_set", "colliedesk_setup_guide_set",
 		"colliedesk_email_channel_get", "colliedesk_email_channel_update", "colliedesk_email_domain_verify", "colliedesk_email_test_message_send",
-		"colliedesk_email_forwarding_confirmation_get", "colliedesk_gmail_connect", "colliedesk_microsoft_connect", "colliedesk_invite_create",
+		"colliedesk_email_forwarding_check_send", "colliedesk_email_forwarding_confirmation_get", "colliedesk_gmail_connect", "colliedesk_microsoft_connect", "colliedesk_invite_create",
 	}},
 	{Name: "kb", Doc: "writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics", Tools: []string{
 		"colliedesk_kb_collection_create", "colliedesk_kb_collection_update", "colliedesk_kb_collection_delete",

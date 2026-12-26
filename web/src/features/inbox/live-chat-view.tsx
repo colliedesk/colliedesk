@@ -5,6 +5,7 @@ import { formatDate, formatListTime, stampTitle } from '../../lib/format-date';
 import { useMinuteNow } from '../../lib/use-now';
 import { Avatar } from '../../ui/avatar';
 import { ChatIcon, CheckCircleIcon, ClockIcon, LockIcon, MailIcon } from '../../ui/icons';
+import { useHeldConversation } from './held-conversation';
 import type { LiveChat } from './live-chats';
 import { MarkdownBody } from './markdown-body';
 import { PlainTextBody } from './plain-text-body';
@@ -101,10 +102,12 @@ export function UnlessInLiveChat({ conversationId, children }: { conversationId:
 // whether the reply goes into the chat or by email (or nowhere, without an address). Read out only when it changes.
 export function LiveChatLine({ conversationId, timezone }: { conversationId: string; timezone: string }) {
   const chat = useLiveChat(conversationId);
+  // The trial refuses the email that would continue the chat.
+  const refused = Boolean(useHeldConversation(conversationId)?.trial_reply_refusal);
   // While the visitor is here the line looks again every few seconds: typing fades, a chat that stopped asking is
   // gone, the minutes since they left count up, all without waiting for the server's next answer.
   const now = useSeconds(Boolean(chat && chat.state !== 'ended'));
-  const line = chat ? sentence(fresh(chat, now.getTime()), timezone, now) : undefined;
+  const line = chat ? sentence(fresh(chat, now.getTime()), timezone, now, refused) : undefined;
   // The minutes count up every minute; only a change of state is read out.
   const [said, setSaid] = useState<{ state?: string; words: string }>({ words: '' });
   if (line && line.state !== said.state) setSaid({ state: line.state, words: line.words });
@@ -139,10 +142,10 @@ function useSeconds(on: boolean): Date {
   return new Date();
 }
 
-function sentence(chat: LiveChat, timezone: string, now: Date) {
+function sentence(chat: LiveChat, timezone: string, now: Date, refused: boolean) {
   const name = chat.contact.name;
   const answered = chat.answered_by ? text.answeredBy(chat.answered_by.name) : '';
-  const after = chat.contact.email ? text.byEmail(chat.contact.email) : text.noEmail;
+  const after = refused ? '' : chat.contact.email ? text.byEmail(chat.contact.email) : text.noEmail;
   if (chat.state === 'ended') return { state: 'ended', icon: <CheckCircleIcon />, urgent: !chat.contact.email, words: text.ended(timeOf(chat.ended_at ?? chat.requested_at, timezone)) + after };
   if (!chat.visitor.here) return { state: 'left', icon: <ClockIcon />, urgent: !chat.contact.email, words: text.left(name, minutesSince(chat.visitor.seen_at ?? chat.requested_at, now)) + after };
   if (chat.visitor.typing) return { state: 'typing', icon: null, urgent: true, words: text.isTyping(name) + answered };

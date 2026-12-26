@@ -703,12 +703,15 @@ docs/user/knowledge-base.md › Analytics.
 - **Targets live in memory.** `Run` loads the enabled targets at start and every 30 s (`FlushEvery`)
   under `PrivilegeHelpCenterAnalytics`, which lists only workspace ids; each target and its sealed API
   secret are read in their own workspace. A save calls `Reload` for its workspace at once.
-- **Old settings never send.** Each `Reload` raises a generation and stamps its workspace; a full
-  load keeps what a later `Reload` loaded, since its own read may hold the settings before that save
-  (`reloadAll`). A delivery carries the target it was made for, and a sender checks it is still the
-  loaded one before the send, before a retry and before recording the result (`current`): a save that
-  turns analytics off, removes the secret or changes the service drops what waits with the old
-  settings. Only a request already on the wire can still arrive.
+- **Old settings never send.** Reads of the saved settings overlap: two saves in a row, or a save during
+  the full load. Each read gets a number when it begins, after the save it follows. One that a later read
+  of that help center overtook changes nothing there, since it may hold the settings before that save
+  (`ReloadIn`, `reloadAll`;
+  `TestNoPageViewIsSentAfterATeamTurnedAnalyticsOffWhileAnEarlierSaveIsStillEnding`). A delivery carries
+  the target it was made for, and a sender checks it is still the loaded one before the send, before a
+  retry and before recording the result (`current`): a save that turns analytics off, removes the secret
+  or changes the service drops what waits with the old settings. Only a request already on the wire can
+  still arrive.
 - **One failing service never holds the others.** `PauseAfter` (5) failed sends in a row pause a
   workspace for `PauseFor` (5 min): its page views are not queued, it is logged, and the failure that paused it is the last error.
   New settings end the pause. A retry goes back in the queue only when there is room, since a newer
