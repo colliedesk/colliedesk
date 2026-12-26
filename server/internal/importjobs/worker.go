@@ -538,29 +538,7 @@ func (r *jobRun) undo(ctx context.Context) error {
 	if r.job.AccountSource == nil {
 		return r.end(ctx, StateFailed, "", CodeImportError, "The import to undo has no Freshdesk account.", nil, nil)
 	}
-	// The Freshdesk agents of an undone import go with it, in the transaction that ends it. So does its results
-	// baseline: the importer's undo forgets it too, but not for an import that brought nothing in.
-	forget := func(ctx context.Context, tx pgx.Tx) error {
-		if err := results.MarkImportUndone(ctx, tx, r.item.workspaceID, *r.job.AccountSource); err != nil {
-			return err
-		}
-		return forgetPeople(ctx, tx, r.item.workspaceID, *r.job.AccountSource)
-	}
-	if r.job.endFailures > 0 {
-		// The undo committed what it removed, and its ledger with it, before its end was refused: running it
-		// again would find no import. Only the end runs again, keeping the report endFailed saved.
-		return r.endAnd(ctx, forget, StateFinished, "", "", "", nil, nil)
-	}
 	result, err := r.worker.undo(ctx, r.worker.options.Pool, r.worker.options.Storage, freshdesk.UndoOptions{WorkspaceSlug: r.job.slug, Source: *r.job.AccountSource})
-	if errors.Is(err, freshdesk.ErrNoImport) {
-		// Nothing of the import is left: an earlier run or undo removed it and could not record its end. That is
-		// what this undo was asked for, so it ends, with the report of that undo when one was saved.
-		report, markdown, err := r.earlierUndoReport(ctx)
-		if err != nil {
-			return err
-		}
-		return r.endAnd(ctx, forget, StateFinished, "", "", "", report, markdown)
-	}
 	if err != nil {
 		return r.fail(ctx, err)
 	}
@@ -572,20 +550,11 @@ func (r *jobRun) undo(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return r.endAnd(ctx, forget, StateFinished, "", "", "", encoded, &markdown)
-}
-
-// earlierUndoReport is the newest report an earlier undo of the same import saved; nil when none did.
-func (r *jobRun) earlierUndoReport(ctx context.Context) (report []byte, markdown *string, err error) {
-	err = r.worker.options.DB.InWorkspace(ctx, r.item.workspaceID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT report, report_markdown FROM import_jobs
-			WHERE workspace_id=$1 AND kind='undo' AND undo_of=$2 AND id<>$3 AND report IS NOT NULL
-			ORDER BY created_at DESC LIMIT 1`, r.item.workspaceID, r.job.UndoOf, r.item.id).Scan(&report, &markdown)
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil, nil
-	}
-	return report, markdown, err
+	// The Freshdesk agents of an undone import go with it, in the transaction that ends it.
+	return r.endAnd(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return forgetPeople(ctx, tx, r.item.workspaceID, *r.job.AccountSource)
+	},
+		StateFinished, "", "", "", encoded, &markdown)
 }
 
 // fail turns a run error into the job's next state: retry what may pass later, end the rest.
@@ -680,7 +649,8 @@ func (r *jobRun) endAnd(ctx context.Context, also func(context.Context, pgx.Tx) 
 	case err == nil:
 		r.ends(ctx, state, status, code, report)
 		return nil
-	case errors.Is(err, errLeaseLost):
+	case errors.Is(err, errLeaseLost), r.job.Kind == KindUndo:
+		// An undo has committed what it removed: its refused end is not counted or written again (#978).
 		return err
 	}
 	err = fmt.Errorf("end import job: %w", err)
@@ -692,12 +662,12 @@ func (r *jobRun) endAnd(ctx context.Context, also func(context.Context, pgx.Tx) 
 	return r.endFailed(ctx, err, status, report, markdown)
 }
 
-// endFailed counts a refused write that closes a run over Freshdesk (the end of an import or an undo, the
-// start of a sync, the check of a switch), apart from the crash count: a rerun walks the account again and
+// endFailed counts a refused write that closes a run over Freshdesk (the end of an import, the start of a
+// sync, the check of a switch), apart from the crash count: a rerun walks the account again and
 // its progress clears that one. The job waits and runs again (the ledger skips what is done) until the end
 // failed maxEndFailures times in a row; then it stops without that write, keeping the run's report: a switch
-// pauses with its key, so the team can switch again, and any other job fails. An undo keeps its report while
-// it waits: its rerun only ends it. status is the report's, for the switch that pauses with it.
+// pauses with its key, so the team can switch again, and any other import fails. status is the report's, for
+// the switch that pauses with it.
 func (r *jobRun) endFailed(ctx context.Context, cause error, status string, report []byte, markdown *string) error {
 	if errors.Is(cause, errLeaseLost) {
 		return cause
@@ -706,21 +676,15 @@ func (r *jobRun) endFailed(ctx context.Context, cause error, status string, repo
 	failures := r.job.endFailures + 1
 	now := r.now()
 	if failures < maxEndFailures {
-		kept, keptMarkdown := []byte(nil), (*string)(nil)
-		if r.job.Kind == KindUndo {
-			kept, keptMarkdown = report, markdown
-		}
-		message := fmt.Sprintf("The server could not record the end of the %s (%d of %d tries); it tries again: %v", r.job.Kind, failures, maxEndFailures, cause)
-		return errors.Join(cause, withReport(kept, keptMarkdown, func(report []byte, markdown *string) error {
-			return r.update(ctx, `state='retry_wait', end_failures=$4, error_code=$5, error_message=$6, next_run_at=$7,
-				claim_token=NULL, lease_until=NULL, updated_at=$8, report=COALESCE($9, report), report_markdown=COALESCE($10, report_markdown)`,
-				failures, CodeEndFailed, message, now.Add(time.Duration(failures)*time.Minute), now, report, markdown)
-		}))
+		message := fmt.Sprintf("The server could not record the end of the import (%d of %d tries); it tries again: %v", failures, maxEndFailures, cause)
+		return errors.Join(cause, r.update(ctx, `state='retry_wait', end_failures=$4, error_code=$5, error_message=$6, next_run_at=$7,
+			claim_token=NULL, lease_until=NULL, updated_at=$8`,
+			failures, CodeEndFailed, message, now.Add(time.Duration(failures)*time.Minute), now))
 	}
 	if r.job.Phase == PhaseSwitch {
 		return errors.Join(cause, r.pauseSwitch(ctx, cause, status, report, markdown, failures))
 	}
-	message := fmt.Sprintf("The server could not record the end of the %s %d times, so it was given up: %v", r.job.Kind, failures, cause)
+	message := fmt.Sprintf("The server could not record the end of the import %d times, so it was given up: %v", failures, cause)
 	err := r.updateAnd(ctx, nil, endSQL+`, report=COALESCE($9, report), report_markdown=COALESCE($10, report_markdown), end_failures=$11`,
 		StateFailed, nil, CodeEndFailed, message, now, report, markdown, failures)
 	switch {

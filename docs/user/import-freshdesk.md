@@ -598,9 +598,7 @@ provider bills those calls.
 If the server cannot record the end of an import (a database fault, not a Freshdesk problem), the page
 says so and when the import tries again. After three tries the import stops with what it brought in kept
 and its reconcile report shown; start a new import to finish it (nothing is copied twice), or report the
-problem. An undo whose end cannot be recorded says when it tries again, and removes nothing twice. If it stops, or
-someone stops it, **Try undo again** finishes it: when nothing of the import is left, it ends as **Import removed**,
-with the counts of what went if the server could save them. A sync pass or a switch that cannot be recorded: see [Keep in sync until you switch](#keep-in-sync-until-you-switch).
+problem. A sync pass or a switch that cannot be recorded: see [Keep in sync until you switch](#keep-in-sync-until-you-switch).
 
 **Stop import** stops it within a minute; what was imported stays. Start a new import to finish it, or
 undo it. Only one import or undo runs in a workspace at a time.
