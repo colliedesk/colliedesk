@@ -61,7 +61,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   api.me.mockResolvedValue(me());
-  api.config.mockResolvedValue({ billing: { enabled: false }, cloud_sign_in: { enabled: false, publishable_key: null }, product_analytics: { enabled: false, key: null, host: null, realm: 'self-hosted' } });
+  api.config.mockResolvedValue({ billing: { enabled: false }, cloud_sign_in: { enabled: false, publishable_key: null }, product_analytics: { enabled: false, key: null, host: null, realm: 'self-hosted' }, features: { hosted_mail: { enabled: true } } });
   api.messages.mockResolvedValue({ items: [] });
   channelsApi.events.mockResolvedValue({ items: [], next_cursor: null });
   channelsApi.emailForwardingConfirmation.mockRejectedValue(new Error('API 404'));
@@ -79,8 +79,8 @@ function waitingChannel(change: Record<string, unknown> = {}) {
 
 function show(path: string, search: ChannelsSearch = {}, navigate = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><ChannelsRoute path={path} search={search} navigate={navigate} /></QueryClientProvider>);
-  return { navigate, client };
+  const { unmount } = render(<QueryClientProvider client={client}><ChannelsRoute path={path} search={search} navigate={navigate} /></QueryClientProvider>);
+  return { navigate, client, unmount };
 }
 
 const step = (name: RegExp) => screen.getByRole('group', { name });
@@ -627,6 +627,46 @@ test('step 2 on a server without a hosted address names the forwarder in one lin
   expect(within(panel).getByRole('button', { name: 'Set it up under Other / own server' })).toBeInTheDocument();
   expect(within(panel).getByRole('button', { name: 'About Forwarder' }))
     .toHaveAccessibleDescription('Gmail forwards to an email address. This server receives mail at an inbound URL instead, so a forwarder sits between them.');
+});
+
+test('step 2 on a server without a hosted address says a mailbox cannot send here by itself and what to set up, never an address above', async () => {
+  waitingChannel();
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { hosted_address: null }));
+  show(`${MAIN}/setup`);
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  const steps = within(within(forward).getByRole('tabpanel', { name: 'Other / own server' })).getAllByRole('listitem').map((item) => item.textContent);
+  expect(steps).toEqual([
+    "Your mailbox can't send here by itself. Set up a forwarder (Cloudflare Email Worker, Postmark, Amazon SES, or a pipe on your server) that posts each message to the inbound URL below, with the inbound secret.",
+    'Send a message to your support address from another address to check.',
+  ]);
+  expect(forward).not.toHaveTextContent('address above');
+  expect(forward).not.toHaveTextContent('confirmation email');
+});
+
+test('step 2 on a server with a hosted address keeps the forwarding steps of Other / own server', async () => {
+  waitingChannel();
+  show(`${MAIN}/setup`);
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  fireEvent.click(within(forward).getByRole('tab', { name: 'Other / own server' }));
+  expect(within(forward).getByRole('tabpanel')).toHaveTextContent('Forward every message sent to your support address to the address above, keeping a copy in the mailbox.');
+  expect(within(forward).getByRole('tabpanel')).not.toHaveTextContent('inbound URL');
+});
+
+test('the setup promises five minutes only on a server with forwarding addresses, before and after the address is saved', async () => {
+  waitingChannel();
+  const first = show(`${MAIN}/setup`);
+  expect(await screen.findByText('Each email becomes a conversation. About 5 minutes.')).toBeInTheDocument();
+  first.unmount();
+  api.config.mockResolvedValue({ billing: { enabled: false }, features: { hosted_mail: { enabled: false } } });
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { hosted_address: null }));
+  const saved = show(`${MAIN}/setup`);
+  await screen.findByRole('textbox', { name: 'Inbound URL' });
+  expect(screen.getByText('Each email becomes a conversation.')).toBeInTheDocument();
+  saved.unmount();
+  channelsApi.list.mockResolvedValue({ items: [], types: types(0) });
+  show('type/email');
+  await screen.findByRole('textbox', { name: 'Support address' });
+  expect(screen.getByText('Each email becomes a conversation.')).toBeInTheDocument();
 });
 
 test('Gmail\'s confirmation waits in one short line', async () => {

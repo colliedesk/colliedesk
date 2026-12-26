@@ -190,7 +190,8 @@ A workspace can send itself five test messages an hour.
 ## On your own server: the inbound URL
 
 A server without a hosted mail domain has no forwarding address. Mail enters at the **Inbound URL**, a
-web address, not an email address; step 2 opens on **Other / own server** with it.
+web address, not an email address; step 2 opens on **Other / own server** with it, and says that your
+mailbox cannot send there by itself and which forwarders can.
 
 1. In step 2, select **Create inbound secret**. Copy the secret now: it is shown once. The secret is a
    password for this only, not your email password.

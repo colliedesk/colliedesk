@@ -13,6 +13,7 @@ import { markSetupReturn } from '../setup-return';
 import { mailboxReturn } from '../../features/settings/gmail-return';
 import { addressSaved, clockTime, forwardingSetAside, nextStep, readMemory, repliesThrough, stepStates, steps, testReplied, writeMemory } from './setup-state';
 import type { SetupMemory, StepID, StepState } from './setup-state';
+import { useHostedMail } from '../../features/onboarding/step-time';
 import { settingsMessages } from '../../features/settings/settings-messages';
 import { HelpTip } from '../../ui/help-tip';
 import './email-setup.css';
@@ -22,6 +23,7 @@ import './email-setup.css';
 // after it is done, and leaving the page loses nothing.
 export function EmailSetup({ channel, named = false, step, canManage, timezone, navigate, create, returnTo, onSetAside }: SetupProps) {
   const client = useQueryClient();
+  const hostedMail = useHostedMail();
   const id = channel?.id;
   const settings = useQuery({ queryKey: ['email-channel', id], queryFn: () => channelsApi.email(id!), enabled: Boolean(id) });
   const [memory, setMemory] = useState<SetupMemory>(() => readMemory(id));
@@ -92,7 +94,7 @@ export function EmailSetup({ channel, named = false, step, canManage, timezone, 
   return <div className="setup-layout">
     <section className="settings-card setup-card" aria-labelledby="setup-heading">
       <div className="section-heading">
-        <h2 id="setup-heading">{m.title}</h2><p>{m.intro}</p>
+        <h2 id="setup-heading">{m.title}</h2><p>{hostedMail ? `${m.intro} ${m.introTime}` : m.intro}</p>
         {!canManage && <p>{m.adminsOnly}</p>}
         {id && <p><a href={`/settings/channels/${encodeURIComponent(id)}`}>{m.manage}</a></p>}
       </div>

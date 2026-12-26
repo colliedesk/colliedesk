@@ -68,6 +68,17 @@ test('each open step shows its minutes; a done one does not', () => {
   expect(row('agent')).toHaveTextContent('3 min');
 });
 
+test('the email step shows its minutes only on a server with forwarding addresses; the other steps always do', () => {
+  client.setQueryData(['public-config'], { features: { hosted_mail: { enabled: true } } });
+  const hosted = render(<SetupChecklist progress={progress()} me={adminMe} workspaceName="Beta Desk" onSkip={vi.fn()} />);
+  expect(row('email')).toHaveTextContent('5 min');
+  hosted.unmount();
+  client.setQueryData(['public-config'], { features: { hosted_mail: { enabled: false } } });
+  render(<SetupChecklist progress={progress()} me={adminMe} workspaceName="Beta Desk" onSkip={vi.fn()} />);
+  expect(row('email')).not.toHaveTextContent(/\d min/);
+  expect(row('import')).toHaveTextContent('10 min');
+});
+
 test('every step links to its screen of the setup flow, with plain links', () => {
   render(<SetupChecklist progress={progress()} me={adminMe} workspaceName="Beta Desk" onSkip={vi.fn()} />);
   expect(screen.getByRole('link', { name: /Receive customer email/ })).toHaveAttribute('href', '/setup/email');
