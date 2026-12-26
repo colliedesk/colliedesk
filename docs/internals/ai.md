@@ -303,7 +303,9 @@ closes its row. Only a call that would not fit with nothing running fails `ai_al
    `ai_drafts.sources` cannot use an index under row-level security (non-leakproof operator).
 4. **Refused before queueing.** `POST` answers 409 `ai_feature_off`, 402 `ai_allowance_reached` and 429
    `ai_drafts_rate_limited` (30 a minute in a workspace, under an advisory lock) at once: a looping
-   token must not fill the queue or a workspace's own key, which no allowance bounds.
+   token must not fill the queue or a workspace's own key, which no allowance bounds. The ids in the
+   request are looked up first (`conversationExists`, `chosenProcedure`, then `resolveIn` in the same
+   transaction): a wrong id, or one of another workspace, answers 404 with the feature on or off.
 5. **How it ended.** A reply that names `ai_draft_id` locks the draft (this conversation's, ready,
    undecided) before the insert, so another workspace's or conversation's id never reaches the
    foreign key, and records `sent_unchanged` (word similarity ≥ 0.9) or `sent_edited`. A reply sent
