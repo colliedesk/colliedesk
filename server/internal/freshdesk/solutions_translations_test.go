@@ -301,7 +301,8 @@ func TestUndoGivesBackThePrimaryLanguageAlsoAmongTheSupportedOnes(t *testing.T) 
 }
 
 // The report's "not imported by design" list must not deny what the import just wrote: translations,
-// translated category and folder names and article files are imported and shown on the help center.
+// translated category and folder names, article files and the search title and description (seo_data)
+// of articles and translations are imported and shown on the help center.
 func TestNotImportedListMatchesImportedTranslationsAndCollectionNames(t *testing.T) {
 	env := newImportEnv(t).withSolutions()
 	env.fake.fileBody["kb-8301"] = "part,count\nscrew,4\n"
@@ -311,7 +312,7 @@ func TestNotImportedListMatchesImportedTranslationsAndCollectionNames(t *testing
 		t.Fatalf("fixture imported no translations, names or file: %+v %+v %+v", kb.Translations, kb.CollectionNames, kb.Files)
 	}
 	want := []string{
-		"Knowledge base: tags and views of articles and translations, and an article's search title and description (seo_data), are kept only in source_meta",
+		"Knowledge base: tags and views of articles and translations are kept only in source_meta",
 		"Knowledge base markup Markdown cannot hold (iframes and video other than YouTube and Vimeo players, forms, scripts): left out of the article and listed; the original HTML is kept with the article and in the export",
 	}
 	var kb []string

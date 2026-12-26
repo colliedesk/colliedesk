@@ -664,7 +664,9 @@ Google and other search engines show, and **Meta description** (up to 320) the t
 empty, the article's title (followed by the help center's title) and the first 160 characters of its
 text are used. Line breaks and repeated spaces become one space. Both are part of the article's
 history and of the [export](export.md). On a published article they are part of its
-[unpublished changes](#unpublished-changes) until you publish them.
+[unpublished changes](#unpublished-changes) until you publish them. A
+[Freshdesk import](import-freshdesk.md#knowledge-base) fills both from the article's Freshdesk search
+settings; one longer than these limits is left empty and stays in the export (`source_meta`).
 
 A save against a newer copy is refused and shows both texts to choose from (see [Autosave](#autosave)).
 
