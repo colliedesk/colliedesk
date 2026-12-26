@@ -46,6 +46,16 @@ test('each series shows its format and the code the next conversation gets', asy
   expect(within(list).getByText(/Codes below 142 \(from 2026 or before\) belong to the system before Colliedesk/)).toBeInTheDocument();
 });
 
+test('the explanation names no number of its own: the only codes on the page are the ones each series really gives', async () => {
+  numberSeriesApi.list.mockResolvedValue({ items: [series('default', '#{n}', 1)] });
+  show();
+  expect(await screen.findByText('Next: #1')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'About Conversation numbers' }));
+  const tip = await screen.findByText(/^Every conversation is numbered in a series\./);
+  expect(tip).toHaveTextContent('Email and web forms use the default one; a channel can use a series of its own, set on its page.');
+  expect(tip.textContent).not.toMatch(/\d/);
+});
+
 test('the next number only goes up: a lower one is refused before sending, the server’s words show when it refuses', async () => {
   numberSeriesApi.set.mockRejectedValueOnce(new InvalidRequestError('Check the series.', { fields: { next: 'The next number only counts on: use 150 or more.' } }))
     .mockResolvedValue(series('chd', 'CHD-{yyyy}-{n:04}', 160));
