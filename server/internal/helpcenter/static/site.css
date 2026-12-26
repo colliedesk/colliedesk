@@ -15,7 +15,8 @@
   --tab: #f4f4f4;
   --thumb: rgba(23, 23, 23, 0.22);
   --thumb-hover: rgba(23, 23, 23, 0.42);
-  --serif: "Noto Serif", "Iowan Old Style", "Charter", "Bitstream Charter", "Sitka Text", Cambria, "Palatino Linotype", Georgia, serif;
+  --served-serif: ;
+  --serif: var(--served-serif) "Iowan Old Style", "Charter", "Bitstream Charter", "Sitka Text", Cambria, "Palatino Linotype", Georgia, serif;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
   --radius: 10px;
@@ -49,12 +50,36 @@
   --code-number: #0550ae;
   color-scheme: light dark;
 }
+/* The languages whose letters the served serif has, all of them: a heading in another one (Japanese, Arabic)
+   would mix it with the reader's font, so it keeps the reader's fonts alone. */
+:root:lang(en), :root:lang(fr), :root:lang(de), :root:lang(es), :root:lang(it), :root:lang(pt), :root:lang(nl),
+:root:lang(vi), :root:lang(pl), :root:lang(sv), :root:lang(da), :root:lang(fi), :root:lang(nb), :root:lang(tr),
+:root:lang(cs), :root:lang(id), :root:lang(hu), :root:lang(ro), :root:lang(ru), :root:lang(uk) { --served-serif: "Noto Serif",; }
+/* The ranges are those of static/fonts/subset.sh: a page downloads Cyrillic only when it shows some. Latin comes
+   last, so it wins the stress mark U+0301, which both have. */
+@font-face {
+  font-family: "Noto Serif";
+  src: url("fonts/noto-serif-cyrillic-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+20B4, U+20BD, U+2116;
+}
+@font-face {
+  font-family: "Noto Serif";
+  src: url("fonts/noto-serif-cyrillic-600.woff2") format("woff2");
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+20B4, U+20BD, U+2116;
+}
 @font-face {
   font-family: "Noto Serif";
   src: url("fonts/noto-serif-400.woff2") format("woff2");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
+  unicode-range: U+0020-007E, U+00A0-00FF, U+0100-024F, U+0259, U+02BB-02BC, U+02C6-02C7, U+02D8-02DD, U+0300-0309, U+0323, U+1E00-1EFF, U+2000-206F, U+20AB-20AC, U+2122, U+2190-2193, U+2212, U+FFFD;
 }
 @font-face {
   font-family: "Noto Serif";
@@ -62,6 +87,7 @@
   font-weight: 600 700;
   font-style: normal;
   font-display: swap;
+  unicode-range: U+0020-007E, U+00A0-00FF, U+0100-024F, U+0259, U+02BB-02BC, U+02C6-02C7, U+02D8-02DD, U+0300-0309, U+0323, U+1E00-1EFF, U+2000-206F, U+20AB-20AC, U+2122, U+2190-2193, U+2212, U+FFFD;
 }
 
 @media (prefers-color-scheme: dark) {

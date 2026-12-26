@@ -138,6 +138,44 @@ test('help center branding: custom CSS shows on the public page under its own po
   await expect(masthead).not.toHaveCSS('border-bottom-width', '6px');
 });
 
+// A device's own serif may lack letters, so the help center serves one with every letter of a Russian heading,
+// its digits and spaces included. A page in Latin letters never downloads the Cyrillic files, and a language the
+// served serif lacks keeps the reader's fonts for the whole heading.
+test('help center branding: a heading is drawn in one typeface, in Vietnamese, Russian and Japanese', async ({ page }) => {
+  const { base, headers } = await helpCenter(page, 'heading-font');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('DOM.enable');
+  await cdp.send('CSS.enable');
+  const heading = async (locale: string, title: string) => {
+    expect((await page.request.put(`${servers.main}/api/v1/help-center`, { headers, data: { enabled: true, title, locale } })).status()).toBe(200);
+    const files: string[] = [];
+    const listen = (request: { url: () => string }) => { if (request.url().endsWith('.woff2')) files.push(request.url().replace(/^.*\/|-[0-9a-f]{12}\.woff2$/g, '')); };
+    page.on('request', listen);
+    await page.goto(base);
+    await expect(page.locator('html')).toHaveAttribute('lang', locale);
+    await page.evaluate(() => document.fonts.ready);
+    page.off('request', listen);
+    const { root } = await cdp.send('DOM.getDocument');
+    const drawn: { family: string; served: boolean }[] = [];
+    for (const selector of ['h1', '.foot a']) {
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+      const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+      drawn.push(...fonts.map((font) => ({ family: font.familyName, served: font.isCustomFont })));
+    }
+    return { files, served: drawn.map((font) => font.served), families: [...new Set(drawn.map((font) => font.family))] };
+  };
+  const vietnamese = await heading('vi', 'Trợ giúp 2026');
+  expect(vietnamese.families).toEqual(['Noto Serif']);
+  expect(vietnamese.served).not.toContain(false);
+  expect(vietnamese.files.filter((file) => file.includes('cyrillic'))).toEqual([]);
+  const russian = await heading('ru', 'Помощь 2026: за\u0301мок № 5');
+  expect(russian.families).toEqual(['Noto Serif']);
+  expect(russian.served).not.toContain(false);
+  expect(russian.files).toContain('noto-serif-cyrillic-600');
+  const japanese = await heading('ja', 'ヘルプ 2026');
+  expect(japanese.served).not.toContain(true);
+});
+
 // Custom CSS, each accepted by the server, that tries to give the preview's links their pointer back:
 // higher specificity, a layer of its own, the link's children, a ::before box over the whole frame,
 // all:unset, and text that leaves a selector or an at-rule open before whatever follows it.

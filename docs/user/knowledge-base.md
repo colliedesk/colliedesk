@@ -1375,8 +1375,9 @@ see the saved brand and its preview, without the controls. A brand has:
   color set makes the help center light only.
 - **Fonts** for text and headings: **Sans** (`system-sans`, the default text font), a font already on
   the reader's device, or **Serif** (`classic-serif`, the default heading font), Noto Serif, which the
-  help center itself serves (two files of about 35 KB, kept by the browser). Every Latin and Vietnamese
-  letter of a heading then has the same typeface on every device. Five other fonts cannot be chosen in the app yet (see
+  help center itself serves (two files of about 35 KB, two more of 8 KB on a page with Cyrillic, kept by the
+  browser). A heading then has one typeface on every device, in Vietnamese and Russian too. In a language
+  Noto Serif lacks letters for, such as Japanese, Chinese, Korean or Arabic, headings use the reader's own fonts. Five other fonts cannot be chosen in the app yet (see
   [For developers and AI agents](#for-developers-and-ai-agents)). A brand saved with one of them keeps
   it, and the form shows it until you choose another.
 - **Custom CSS** (`custom_css`), for details the fields above do not cover, such as
@@ -1816,8 +1817,8 @@ With a [brand](#brand):
   whatever the visitor's setting. Links, the hover color and the keyboard focus outline in the
   header and footer switch to the header text (or footer text) color where the link or primary
   color would not read on them.
-- Fonts come from the visitor's device, so the page loads nothing more and looks a little different
-  on each system.
+- **Sans** text comes from the visitor's device, so it looks a little different on each system. **Serif**
+  headings are the help center's own font (see [Fonts](#brand)); the page loads no font from another site.
 - **Custom CSS** applies after the colors and fonts. Custom CSS alone keeps the visitor's light or
   dark setting.
 

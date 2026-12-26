@@ -20619,8 +20619,8 @@ components:
       enum: [system-sans, humanist-sans, geometric-sans, classic-serif, transitional-serif, rounded-sans, mono, null]
       description: >-
         A font stack of the reader's own system, except the serif stacks (classic-serif,
-        transitional-serif), which start with Noto Serif that the help center serves itself, so a heading
-        in Vietnamese or another Latin language with stacked accents has one typeface on every device.
+        transitional-serif), which start with Noto Serif that the help center serves itself in the languages
+        whose letters it has (Latin and Cyrillic), so a heading has one typeface on every device.
         Null is the default (system-sans for text, classic-serif for headings).
     FreshdeskRedirect:
       type: object

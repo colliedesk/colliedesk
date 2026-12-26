@@ -21,15 +21,16 @@ const (
 )
 
 // ThemeFontStacks are the fonts a help center may use: stacks of fonts already on the reader's
-// system, except the serif stacks, which start with Noto Serif that the help center serves itself
-// (helpcenter/static/fonts) so every Latin and Vietnamese letter of a heading has one typeface.
+// system, except that the serif stacks start with Noto Serif, which the help center serves itself
+// (helpcenter/static/fonts), in the languages it has every letter of: --served-serif in site.css names
+// it there and is empty in any other language, so a heading has one typeface.
 // system-sans and classic-serif are the default text and heading fonts.
 var ThemeFontStacks = map[string]string{
 	"system-sans":        `system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif`,
 	"humanist-sans":      `Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", source-sans-pro, sans-serif`,
 	"geometric-sans":     `Avenir, "Avenir Next", Montserrat, Corbel, "URW Gothic", source-sans-pro, sans-serif`,
-	"classic-serif":      `"Noto Serif", "Iowan Old Style", "Charter", "Bitstream Charter", "Sitka Text", Cambria, "Palatino Linotype", Georgia, serif`,
-	"transitional-serif": `"Noto Serif", Charter, "Bitstream Charter", "Sitka Text", Cambria, serif`,
+	"classic-serif":      `var(--served-serif) "Iowan Old Style", "Charter", "Bitstream Charter", "Sitka Text", Cambria, "Palatino Linotype", Georgia, serif`,
+	"transitional-serif": `var(--served-serif) Charter, "Bitstream Charter", "Sitka Text", Cambria, serif`,
 	"rounded-sans":       `ui-rounded, "Hiragino Maru Gothic ProN", Quicksand, Comfortaa, Manjari, "Arial Rounded MT", Calibri, source-sans-pro, sans-serif`,
 	"mono":               `ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace`,
 }

@@ -9,12 +9,13 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 )
 
+// servedFont is how site.css names a font of static/fonts.
+var servedFont = regexp.MustCompile(`url\("fonts/[a-z0-9-]+\.woff2"\)`)
+
 // The help center is the customer's own site (#125): no template or style may name the product, and
 // no page may carry an inline script or style. The one script a page may load is a channel type's own
 // file (the chat), by address, only where the type asks for it, and the help center's own search script ({{.SuggestScript}}); the JSON-LD data block is no script a
 // browser runs.
-var servedFont = regexp.MustCompile(`url\("fonts/[a-z0-9-]+\.woff2"\)`)
-
 func TestTemplatesCarryNoBrandingScriptOrInlineStyle(t *testing.T) {
 	check := func(path string, data []byte) {
 		text := strings.ReplaceAll(strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(string(data), `<script src="{{.Script}}" defer></script>`, ""), `<script src="{{.SuggestScript}}" defer></script>`, "")), `<script type="application/ld+json">`, "")
