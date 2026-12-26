@@ -773,7 +773,8 @@ unanswered and catches a loader that waits without a cap). Measured on 2026-12-1
 99–119 ms without a hover first, 24–63 ms with one; the row never waited in either. First bundle 204,327 → 204,394
 bytes (the loader and its dynamic import).
 
-Articles and Media show the article count in the Articles tab, and it comes with the collections. On a full page load
-the tabs after it wait for that answer in the same way, unseen, so the count never moves them (issue #951). A place of
-a fixed width was not chosen: it fits one length of number and leaves a gap beside the others. The wait ends with the
-collections, which the page's own list needs too, and after 3 s at most (`pendingLimitMs`).
+Articles and Media show the article count in the Articles tab, and it comes with the collections, later than the tabs.
+Its place is kept from the start, three digits wide, so the tabs show at once and the count moves none of them (issue
+#951). Waiting for the count with the tabs after it unseen, as for Reviews, was tried and dropped: with a slow answer it
+hid tabs that were already on screen on a move inside the app. A count of 1,000 or more is wider than its place and
+still moves the tabs after it once.

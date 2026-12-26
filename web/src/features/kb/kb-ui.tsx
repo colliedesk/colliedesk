@@ -170,9 +170,9 @@ export function KBToast({ text, undo, onUndo, onDismiss }: { text: string; undo?
 export interface HeadProps {
   current: 'articles' | 'media' | 'languages' | 'templates' | 'reviews' | 'searches' | 'gaps' | 'settings';
   heading: string;
-  // articles counts the live articles, from the collections: 'pending' while they are on their way, left out by a page
-  // that shows no count. The Media tab has no count the API gives.
-  articles?: number | 'pending';
+  // articles counts the live articles, from the collections: null while it is not known, left out by a page that shows
+  // no count. The Media tab has no count the API gives.
+  articles?: number | null;
   actions?: ReactNode;
 }
 
@@ -184,10 +184,7 @@ export function KBHead({ current, heading, articles, actions }: HeadProps) {
   // so no tab moves when it is (a page opened from inside the app finds it decided by its route loader).
   const reviews = useReviewsTab(current === 'reviews', holds);
   const pending = reviews.state === 'pending';
-  const unseen = { 'data-pending': true, inert: true };
-  const later = pending ? unseen : {};
-  // The count widens the Articles tab, so the tabs after it wait for it in the same way, and no longer than Reviews.
-  const counted = pending && articles === 'pending' ? unseen : {};
+  const later = pending ? { 'data-pending': true, inert: true } : {};
   // The tabs are one row that scrolls sideways when it is wider than its place (kb.css): the edge that hides tabs
   // fades, and the current page's tab is brought into it, once the row is decided.
   const nav = useRef<HTMLElement>(null);
@@ -217,10 +214,10 @@ export function KBHead({ current, heading, articles, actions }: HeadProps) {
       <nav className="kb-sections" aria-label={mediaMessages.sections} ref={nav} onScroll={measure} onKeyUp={(event) => { if (event.key === 'Tab') bringIn(event.target as Element); }} data-pending={pending || undefined}
         data-more-start={(!pending && edges.start) || undefined} data-more-end={(!pending && edges.end) || undefined}>
         {holds('kb_articles:read') && <a href="/knowledge" aria-current={current === 'articles' ? 'page' : undefined}>
-          {mediaMessages.articlesTab}{typeof articles === 'number' && <span className="kb-count-tag">{articles.toLocaleString('en')}</span>}</a>}
-        {holds('kb_media:read') && <a href="/knowledge/media" aria-current={current === 'media' ? 'page' : undefined} {...counted}>{mediaMessages.mediaTab}</a>}
-        {holds('kb_articles:read') && holds('help_center:read') && <a href="/knowledge/languages" aria-current={current === 'languages' ? 'page' : undefined} {...counted}>{translationMessages.languagesTab}</a>}
-        {holds('kb_articles:read') && <a href="/knowledge/templates" aria-current={current === 'templates' ? 'page' : undefined} {...counted}>{templateMessages.templatesTab}</a>}
+          {mediaMessages.articlesTab}{articles !== undefined && <span className="kb-count-tag">{articles?.toLocaleString('en')}</span>}</a>}
+        {holds('kb_media:read') && <a href="/knowledge/media" aria-current={current === 'media' ? 'page' : undefined}>{mediaMessages.mediaTab}</a>}
+        {holds('kb_articles:read') && holds('help_center:read') && <a href="/knowledge/languages" aria-current={current === 'languages' ? 'page' : undefined}>{translationMessages.languagesTab}</a>}
+        {holds('kb_articles:read') && <a href="/knowledge/templates" aria-current={current === 'templates' ? 'page' : undefined}>{templateMessages.templatesTab}</a>}
         {reviews.state !== 'hidden' && <ReviewsTab current={current === 'reviews'} count={reviews.count} pending={pending} />}
         {holds('kb_articles:read') && <a href="/knowledge/searches" aria-current={current === 'searches' ? 'page' : undefined} {...later}>{searchesMessages.searchesTab}</a>}
         {holds('kb_articles:read') && <a href="/knowledge/gaps" aria-current={current === 'gaps' ? 'page' : undefined} {...later}>{gapsMessages.gapsTab}</a>}

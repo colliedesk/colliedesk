@@ -68,8 +68,7 @@ async function expectNoTabMoved(page: Page, which: string[], label: string) {
     expect(left, `${label}: ${href} was seen (${JSON.stringify(result)})`).toBeDefined();
     // Measured inside the row (its scroll added back), so bringing the current tab into sight is not a move.
     expect(Math.abs(result.now[href][0] - left), `${label}: ${href} stayed where it was first seen (${JSON.stringify(result)})`).toBeLessThanOrEqual(0.5);
-    // The Articles tab may show before its count and grow into the place kept for it: the tabs after it are unseen then.
-    if (href !== '/knowledge') expect(Math.abs(result.now[href][1] - width), `${label}: ${href} kept its width`).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(result.now[href][1] - width), `${label}: ${href} kept its width`).toBeLessThanOrEqual(0.5);
   }
   return result.now;
 }
@@ -128,11 +127,12 @@ async function steadyRow(browser: Browser, waiting: boolean) {
   await slowAnswers(page);
   const reviews = page.getByRole('link', { name: waiting ? /^Reviews\b.*2 waiting for you$/ : /^Reviews/ });
 
-  // A page opened from its address: every tab shows once, where it stays. On Articles and Media the Articles tab has
-  // its count, which comes with the collections (#951), so the tabs after it show with it.
+  // A page opened from its address: the tabs before Reviews are there and work at once; Reviews and the tabs after it
+  // show once, where they stay. The Articles count comes last, with the collections, into the place kept for it (#951).
   let answered = answers(page);
   await page.goto(`${baseURL}/knowledge`);
   await expect(nav(page).getByRole('link', { name: 'Templates', exact: true })).toBeVisible();
+  await expect(nav(page).getByRole('link', { name: 'Articles', exact: true }), 'the tabs show before the count').toBeVisible();
   await answered;
   await expectNoTabMoved(page, tabs, 'reload /knowledge');
   await expect(nav(page).getByRole('link', { name: waiting ? /^Articles\s*2$/ : /^Articles\s*0$/ })).toBeVisible();
@@ -174,6 +174,10 @@ async function steadyRow(browser: Browser, waiting: boolean) {
   await page.goto(`${baseURL}/knowledge/media`);
   await answered;
   await expectNoTabMoved(page, tabs, 'reload /knowledge/media');
+  // The widest count that has its place: three digits are no wider than one.
+  const count = nav(page).locator('a[href="/knowledge"] .kb-count-tag');
+  const width = await count.evaluate((tag) => tag.getBoundingClientRect().width);
+  expect(await count.evaluate((tag) => { tag.firstChild!.nodeValue = '888'; return tag.getBoundingClientRect().width; })).toBeCloseTo(width, 1);
 
   // A page with no count: the whole row stays put, and a tab before Reviews opens while the answers are on their way.
   await page.goto(`${baseURL}/knowledge/searches`);

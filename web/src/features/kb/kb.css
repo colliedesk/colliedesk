@@ -806,7 +806,8 @@ span.kb-article-open { opacity: 0.35; }
 .kb-head .kb-sections { grid-area: tabs; gap: var(--space-5); border-bottom: 1px solid var(--line); }
 .kb-sections a { gap: var(--space-1); min-height: 36px; margin-bottom: -1px; padding: 0; color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; }
 .kb-sections a[aria-current="page"] { font-weight: 600; box-shadow: inset 0 -2px var(--text-1); }
-.kb-sections .kb-count-tag { font-size: var(--fs-label); }
+/* The count comes after the tabs: three digits have their place from the start, so it moves no tab. */
+.kb-sections .kb-count-tag { min-width: 3ch; font-size: var(--fs-label); }
 .kb-head-actions > :is(button, .button-link, span > .button-link) { font-size: var(--fs-ui); }
 
 /* H1-a: the collections column (232 px) and the list beside it. */

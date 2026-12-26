@@ -30,14 +30,10 @@ function server(waiting: unknown[], approval: boolean, gate?: Promise<void>) {
   });
 }
 
-function head(current: HeadProps['current'] = 'articles', client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), permissions = me.permissions, articles?: HeadProps['articles']) {
-  const view = (count: HeadProps['articles']) => (<QueryClientProvider client={client}><PermissionsContext.Provider value={permissions}><KBHead current={current} heading="Knowledge base" articles={count} /></PermissionsContext.Provider></QueryClientProvider>);
-  const { rerender } = render(view(articles));
-  recount = (count) => rerender(view(count));
+function head(current: HeadProps['current'] = 'articles', client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), permissions = me.permissions) {
+  render(<QueryClientProvider client={client}><PermissionsContext.Provider value={permissions}><KBHead current={current} heading="Knowledge base" /></PermissionsContext.Provider></QueryClientProvider>);
   return screen.getByRole('navigation', { name: 'Knowledge base sections' });
 }
-// recount draws the last head again, as its page does once it knows the article count.
-let recount: (count: HeadProps['articles']) => void;
 
 const link = (nav: HTMLElement, name: string) => nav.querySelector<HTMLElement>(`a[href="${{ Articles: '/knowledge', Media: '/knowledge/media', Languages: '/knowledge/languages', Templates: '/knowledge/templates', Reviews: '/knowledge/reviews', Searches: '/knowledge/searches', Gaps: '/knowledge/gaps', Settings: '/knowledge/settings' }[name]}"]`);
 
@@ -245,35 +241,19 @@ test('a tab reached with the keyboard is brought into the row sideways, clear of
   }
 });
 
-test('while the Articles count is on its way, the tabs after it keep their place unseen, so the count moves none of them', async () => {
-  const reviewsLater = held();
-  serve({
-    'GET /api/v1/kb/reviews': async () => { await reviewsLater.gate; return json(200, { reviews: [] }); },
-    'GET /api/v1/help-center': () => json(200, primaryCenter),
-    'GET /api/v1/kb/collections': () => json(200, { items: [collection(ids.guides, 'Guides', null, 1)] }),
-  });
-  const nav = head('articles', undefined, me.permissions, 'pending');
-  expect(link(nav, 'Articles')).toHaveTextContent(/^Articles$/);
-  expect(link(nav, 'Articles')).not.toHaveAttribute('inert');
-  for (const name of ['Media', 'Languages', 'Templates', 'Searches']) expect(link(nav, name), name).toHaveAttribute('inert');
-  // With the count they show, though the Reviews tab further on is still waited for.
-  recount(3);
-  expect(link(nav, 'Articles')).toHaveTextContent('Articles3');
-  for (const name of ['Media', 'Languages', 'Templates']) expect(link(nav, name), name).not.toHaveAttribute('data-pending');
-  expect(link(nav, 'Searches')).toHaveAttribute('inert');
-  reviewsLater.answer();
+test('an article count that is still on its way hides no tab: its place is kept in the Articles tab', async () => {
+  server([], false);
+  const row = (articles: HeadProps['articles']) => <QueryClientProvider client={client}><PermissionsContext.Provider value={me.permissions}><KBHead current="articles" heading="Knowledge base" articles={articles} /></PermissionsContext.Provider></QueryClientProvider>;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { rerender } = render(row(null));
+  const nav = screen.getByRole('navigation', { name: 'Knowledge base sections' });
   await waitFor(() => expect(nav).not.toHaveAttribute('data-pending'));
-});
-
-test('an Articles count that never comes stops hiding the tabs after a while', async () => {
-  vi.useFakeTimers();
-  try {
-    server([], false, new Promise(() => undefined));
-    const nav = head('media', undefined, me.permissions, 'pending');
-    expect(link(nav, 'Media')).toHaveAttribute('inert');
-    await act(async () => { await vi.advanceTimersByTimeAsync(pendingLimitMs); });
-    for (const name of ['Media', 'Languages', 'Templates', 'Searches']) expect(link(nav, name), name).not.toHaveAttribute('inert');
-  } finally {
-    vi.useRealTimers();
-  }
+  for (const name of ['Articles', 'Media', 'Languages', 'Templates']) expect(link(nav, name), name).not.toHaveAttribute('inert');
+  const place = link(nav, 'Articles')!.querySelector('.kb-count-tag');
+  expect(place).toBeInTheDocument();
+  expect(link(nav, 'Articles')).toHaveTextContent(/^Articles$/);
+  // The count fills the place that was kept, it adds none.
+  rerender(row(3));
+  expect(link(nav, 'Articles')!.querySelector('.kb-count-tag')).toBe(place);
+  expect(place).toHaveTextContent('3');
 });
