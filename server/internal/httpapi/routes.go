@@ -27,6 +27,7 @@ func (a *API) routeSpecs() []routeSpec {
 		a.listConversationFields, a.createConversationField, a.updateConversationField, a.deleteConversationField, a.listConversationFieldValues,
 		a.listGroups, a.createGroup, a.updateGroup, a.deleteGroup,
 		a.listArrivalRules, a.createArrivalRule, a.listDeletedArrivalRules, a.updateArrivalRule, a.deleteArrivalRule, a.restoreArrivalRule,
+		a.listWebhooks, a.createWebhook, a.updateWebhook, a.deleteWebhook, a.rotateWebhookSecret, a.testWebhook, a.listWebhookDeliveries, a.resendWebhookDeliveries,
 		a.listKBCollections, a.createKBCollection, a.listTrashedKBCollections, a.updateKBCollection, a.deleteKBCollection, a.restoreKBCollection, a.setKBOrder,
 		a.listKBArticles, a.createKBArticle, a.listTrashedKBArticles, a.exportKBArticles, a.getKBArticle, a.updateKBArticle, a.deleteKBArticle, a.restoreKBArticle,
 		a.listKBArticleVersions, a.restoreKBArticleVersion, a.excludeKBArticleFromAI, a.includeKBArticleInAI, a.publishKBArticleDraft, a.discardKBArticleDraft,

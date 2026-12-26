@@ -5939,6 +5939,227 @@ paths:
         '409': {description: '`trial_offer_accepted`, `trial_offer_expired`, `trial_offer_revoked` or `trial_offer_has_plan`, with `trial_ends_at`; nothing changed. `request_in_progress` while the first request with this Idempotency-Key still runs.', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
         '422': {description: '`validation_failed` with `fields.token` when the token is missing; or `idempotency_key_reused`.', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
         '500': {$ref: '#/components/responses/InternalError'}
+  /api/v1/webhooks:
+    get:
+      operationId: listWebhooks
+      x-permission: workspace:update
+      description: >
+        The addresses this workspace sends conversation events to, oldest first. The signing secret is never
+        here: it is answered only by the call that makes or rotates it. Needs `workspace:update`, because an
+        address often holds a key.
+      responses:
+        '200':
+          description: Webhooks
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WebhookList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      operationId: createWebhook
+      x-permission: workspace:update
+      x-also-permissions: [conversations:read, messages:read]
+      description: >
+        Adds an address and the events it receives. The answer holds the signing secret once; it cannot be
+        read again (rotate it if it is lost). At most 10 webhooks. The address must be public: on the hosted
+        cloud it is https on port 443 or 1024 and up, without a user, password or fragment. A server without
+        a secret key cannot keep a signing secret (409 `no_secret_store`). Refused in a sandbox
+        (409 `sandbox_refused`). Also takes `conversations:read` and `messages:read`: the address is told about
+        conversations.
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WebhookCreate'}
+      responses:
+        '201':
+          description: The webhook and its signing secret, shown once
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [webhook, secret]
+                properties:
+                  webhook: {$ref: '#/components/schemas/Webhook'}
+                  secret: {type: string, description: '`whsec_` and base64. Shown only here.'}
+        '200':
+          description: The webhook an earlier request with the same Idempotency-Key made, without its secret (shown once); nothing new was made
+          content: {application/json: {schema: {type: object, required: [webhook], properties: {webhook: {$ref: '#/components/schemas/Webhook'}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: '`webhook_limit`, `no_secret_store` or `sandbox_refused`; nothing was made', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+  /api/v1/webhooks/{id}:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    patch:
+      operationId: updateWebhook
+      x-permission: workspace:update
+      x-also-permissions: [conversations:read, messages:read]
+      description: >
+        Changes a webhook: its name, address, events, whether customer text is included, and whether it is on.
+        Send the `updated_at` you last read: if someone saved it since, nothing changes and the answer is 409
+        `changed_elsewhere`. Turning it off marks what still waits as `not_sent` (reason `turned_off`) and
+        records no new events; turn it on again with `enabled: true`. With `include_message` off, what waits,
+        retries and "send again" go without the customer's words. Also takes `conversations:read` and
+        `messages:read`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WebhookChange'}
+      responses:
+        '200':
+          description: The changed webhook
+          content: {application/json: {schema: {$ref: '#/components/schemas/Webhook'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      operationId: deleteWebhook
+      x-permission: workspace:update
+      description: Deletes the webhook with its delivery log, for good. To pause it, turn it off instead.
+      responses:
+        '204': {description: Deleted}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/webhooks/{id}/secret:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      operationId: rotateWebhookSecret
+      x-permission: workspace:update
+      description: >
+        Makes a new signing secret and shows it once. For 24 hours deliveries are signed with both the old
+        and the new secret, so a receiver can change its copy without missing one; a secret replaced by an
+        earlier rotation keeps signing until its own 24 hours end. There is no route that
+        reads a secret. Refused in a sandbox (409 `sandbox_refused`).
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      responses:
+        '201':
+          description: The new secret, shown once
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret, old_secret_until]
+                properties:
+                  secret: {type: string}
+                  old_secret_until: {type: string, format: date-time, description: Until then deliveries carry a signature of the old secret too.}
+        '200':
+          description: An earlier request with the same Idempotency-Key rotated it; the secret is not shown again and nothing new was made
+          content: {application/json: {schema: {type: object, required: [old_secret_until], properties: {old_secret_until: {type: string, format: date-time}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+  /api/v1/webhooks/{id}/test:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      operationId: testWebhook
+      x-permission: workspace:update
+      description: >
+        Sends one `webhook.test` event with sample data to the webhook's address, waits for the answer (at most
+        10 seconds) and returns the delivery. It is tried once, never again by itself. Works on a webhook that
+        is off. At most 10 a minute for a workspace (429 `rate_limited`). Refused in a sandbox
+        (409 `sandbox_refused`).
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      responses:
+        '201':
+          description: What the address answered
+          content: {application/json: {schema: {type: object, required: [delivery], properties: {delivery: {$ref: '#/components/schemas/WebhookDelivery'}}}}}
+        '200':
+          description: What an earlier request with the same Idempotency-Key answered; nothing was sent again
+          content: {application/json: {schema: {type: object, required: [delivery], properties: {delivery: {$ref: '#/components/schemas/WebhookDelivery'}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
+        '429': {description: '`rate_limited`, with `Retry-After`', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/v1/webhooks/{id}/deliveries:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    get:
+      operationId: listWebhookDeliveries
+      x-permission: workspace:update
+      x-also-permissions: [conversations:read, messages:read]
+      description: >
+        The delivery log, newest event first, 30 a page, kept for 30 days: what was sent, each try with its
+        answer code or what went wrong, and when the next try is. The receiver's answer body is never kept.
+        The bodies name conversations and can hold what customers wrote, so it also takes
+        `conversations:read` and `messages:read`.
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: 'Only these statuses, comma separated (status=failed,not_sent); left out, all.'
+          style: form
+          explode: false
+          schema: {type: array, minItems: 1, maxItems: 4, items: {$ref: '#/components/schemas/WebhookDeliveryStatus'}}
+        - {name: page, in: query, required: false, schema: {type: integer, minimum: 1, default: 1}}
+      responses:
+        '200':
+          description: One page of deliveries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, page, has_more]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/WebhookDelivery'}}
+                  page: {type: integer, minimum: 1}
+                  has_more: {type: boolean}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v1/webhooks/{id}/deliveries/resend:
+    parameters: [{$ref: '#/components/parameters/ID'}]
+    post:
+      operationId: resendWebhookDeliveries
+      x-permission: workspace:update
+      x-also-permissions: [conversations:read, messages:read]
+      description: >
+        Queues deliveries to be sent again, with the same `webhook-id` and the same body: the ones named
+        (at most 100), or with `all_failed` every `failed` and `not_sent` one except tests (`webhook.test`;
+        name a test delivery to send it again). A named one that waits for its next try is tried now. Send one of
+        the two. A webhook that is off answers 409
+        `webhook_off`. Refused in a sandbox (409 `sandbox_refused`). A body queued with what the customer wrote
+        goes without it once `include_message` is off. Also takes `conversations:read` and `messages:read`.
+      parameters:
+        - {$ref: '#/components/parameters/CreateIdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                delivery_ids: {type: array, minItems: 1, maxItems: 100, items: {type: string, format: uuid}}
+                all_failed: {type: boolean, enum: [true]}
+      responses:
+        '201':
+          description: How many were queued
+          content: {application/json: {schema: {type: object, required: [queued], properties: {queued: {type: integer, minimum: 0}}}}}
+        '200':
+          description: What an earlier request with the same Idempotency-Key answered
+          content: {application/json: {schema: {type: object, required: [queued], properties: {queued: {type: integer, minimum: 0}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/IdempotencyKeyReused'}
   /api/v1/webhooks/polar:
     post:
       operationId: receivePolarWebhook
@@ -23600,6 +23821,203 @@ components:
       properties:
         code: {type: string}
         message: {type: string}
+    WebhookEventType:
+      type: string
+      enum: [conversation.created, conversation.assigned, conversation.status_changed, conversation.customer_replied]
+      description: >-
+        conversation.created: a conversation was opened (one that started in Spam: when it first leaves Spam).
+        conversation.assigned: its assignee changed, removing one included.
+        conversation.status_changed: its status changed (resolved, reopened, spam).
+        conversation.customer_replied: its customer wrote after the first message.
+    WebhookList:
+      type: object
+      required: [items, limit, can_store_secrets]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Webhook'}}
+        limit: {type: integer, description: The most webhooks a workspace may have.}
+        can_store_secrets: {type: boolean, description: 'false: the server has no secret key, so no webhook can be made until its operator adds one.'}
+    Webhook:
+      type: object
+      required: [id, name, url, events, include_message, enabled, off_reason, off_at, last_success_at, failing_since, waiting, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        url: {type: string}
+        events: {type: array, items: {$ref: '#/components/schemas/WebhookEventType'}}
+        include_message: {type: boolean, description: 'Also send what the customer wrote (conversation.customer_replied only, plain text).'}
+        enabled: {type: boolean}
+        off_reason:
+          type: [string, 'null']
+          enum: [person, failing, gone, restored, null]
+          description: 'person: turned off by the team. failing: nothing succeeded for 3 days. gone: the address answered 410. restored: the workspace was restored from a backup.'
+        off_at: {type: [string, 'null'], format: date-time}
+        last_success_at: {type: [string, 'null'], format: date-time}
+        failing_since: {type: [string, 'null'], format: date-time, description: The first failure since the last success.}
+        waiting: {type: integer, minimum: 0, description: Deliveries that wait to be sent.}
+        updated_at: {type: string, format: date-time}
+    WebhookCreate:
+      type: object
+      additionalProperties: false
+      required: [name, url, events]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 80}
+        url: {type: string, minLength: 1, maxLength: 2000}
+        events: {type: array, minItems: 1, items: {$ref: '#/components/schemas/WebhookEventType'}}
+        include_message:
+          type: boolean
+          default: false
+          description: >-
+            Also send the text the customer wrote. It is customer data leaving Colliedesk. The subject is
+            always sent, and the subject of a chat is the start of the customer's first message.
+    WebhookChange:
+      type: object
+      additionalProperties: false
+      required: [updated_at]
+      properties:
+        updated_at: {type: string, format: date-time}
+        name: {type: string, minLength: 1, maxLength: 80}
+        url: {type: string, minLength: 1, maxLength: 2000}
+        events: {type: array, minItems: 1, items: {$ref: '#/components/schemas/WebhookEventType'}}
+        include_message: {type: boolean}
+        enabled: {type: boolean}
+    WebhookDeliveryStatus:
+      type: string
+      enum: [queued, sent, failed, not_sent]
+      description: >-
+        queued: waits for its first or next try. sent: answered 2xx. failed: every try failed, or the address
+        answered 410. not_sent: it never got a try that counts (turned off, workspace locked, too old).
+    WebhookAttempt:
+      type: object
+      required: [at, code, error, ms]
+      properties:
+        at: {type: string, format: date-time}
+        code: {type: [integer, 'null'], description: The HTTP status the address answered; null when it did not answer.}
+        error:
+          type: [string, 'null']
+          enum: [timeout, unreachable, blocked_address, tls, redirect, internal, null]
+          description: What went wrong when there is no 2xx answer to read a code from.
+        ms: {type: integer, minimum: 0}
+    WebhookDelivery:
+      type: object
+      required: [id, event_id, type, conversation, status, reason, attempts, log, next_attempt_at, body, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        event_id: {type: string, format: uuid, description: 'The `webhook-id` header and the body''s `id`; the same on every try and every resend.'}
+        type: {type: string, description: 'A WebhookEventType, or webhook.test.'}
+        conversation:
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [id, ref]
+              properties:
+                id: {type: string, format: uuid}
+                ref: {type: string, description: 'The conversation''s code, such as #12.'}
+        status: {$ref: '#/components/schemas/WebhookDeliveryStatus'}
+        reason:
+          type: [string, 'null']
+          enum: [exhausted, gone, turned_off, workspace_locked, expired, restored, null]
+          description: Why it failed or was not sent.
+        attempts: {type: integer, minimum: 0}
+        log: {type: array, items: {$ref: '#/components/schemas/WebhookAttempt'}}
+        next_attempt_at: {type: [string, 'null'], format: date-time}
+        body: {type: [string, 'null'], description: 'The exact bytes sent (JSON, see WebhookEvent); null before the first try.'}
+        created_at: {type: string, format: date-time, description: When the change happened.}
+    WebhookEvent:
+      type: object
+      description: >-
+        The body of a delivery, version 1. It is public: fields are only ever added. It is signed as
+        Standard Webhooks (headers webhook-id, webhook-timestamp, webhook-signature). Delivery is at least
+        once and may arrive out of order: use `id` to drop repeats and `created_at` to order them.
+      required: [id, type, version, created_at, workspace, data]
+      properties:
+        id: {type: string, format: uuid}
+        type: {type: string, description: 'A WebhookEventType, or webhook.test.'}
+        version: {type: integer, enum: [1]}
+        created_at: {type: string, format: date-time, description: When the change happened.}
+        workspace:
+          type: object
+          required: [id, slug, name]
+          properties:
+            id: {type: string, format: uuid}
+            slug: {type: string}
+            name: {type: string}
+        data:
+          type: object
+          required: [conversation]
+          properties:
+            conversation: {$ref: '#/components/schemas/WebhookConversation'}
+            changes:
+              type: object
+              description: 'Only on conversation.assigned (assignee) and conversation.status_changed (status): what changed.'
+              properties:
+                assignee:
+                  type: object
+                  required: [from, to]
+                  properties:
+                    from: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/WebhookPerson'}]}
+                    to: {oneOf: [{type: 'null'}, {$ref: '#/components/schemas/WebhookPerson'}]}
+                status:
+                  type: object
+                  required: [from, to, by]
+                  properties:
+                    from: {$ref: '#/components/schemas/ConversationStatus'}
+                    to: {$ref: '#/components/schemas/ConversationStatus'}
+                    by: {type: string, description: 'Who changed it, as StatusChange.by: agent, token, customer, rule, auto_close and so on. Skip your own changes to avoid a loop.'}
+            message:
+              type: object
+              description: 'Only on conversation.customer_replied. body and truncated only when the webhook includes what the customer wrote.'
+              required: [id, created_at]
+              properties:
+                id: {type: string, format: uuid}
+                created_at: {type: string, format: date-time}
+                body: {type: string, description: 'Plain text, at most 64 KB.'}
+                truncated: {type: boolean}
+    WebhookPerson:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+    WebhookConversation:
+      type: object
+      required: [id, ref, subject, status, priority, channel, tags, assignee, group, contact, url, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        ref: {type: string}
+        subject: {type: string}
+        status: {$ref: '#/components/schemas/ConversationStatus'}
+        priority: {$ref: '#/components/schemas/Priority'}
+        channel: {$ref: '#/components/schemas/ConversationChannel'}
+        tags: {type: array, items: {type: string}}
+        assignee:
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [id, name, email]
+              properties:
+                id: {type: string, format: uuid}
+                name: {type: string}
+                email: {type: string}
+        group:
+          description: The group of the conversation, also an archived one.
+          oneOf:
+            - {type: 'null'}
+            - type: object
+              required: [id, name]
+              properties:
+                id: {type: string, format: uuid}
+                name: {type: string}
+        contact:
+          type: object
+          required: [id, name, email, organization]
+          properties:
+            id: {type: string, format: uuid}
+            name: {type: string}
+            email: {type: [string, 'null']}
+            organization: {type: [string, 'null']}
+        url: {type: string, format: uri}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
     Error:
       type: object
       required: [error]

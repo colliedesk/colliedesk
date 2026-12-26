@@ -76,6 +76,11 @@ var routeEffects = map[string]Effect{
 	"POST /api/v1/kb/articles/{id}/votes/reset":                  Final, // the earlier votes stay readable, never count again
 	"POST /api/v1/kb/articles/{id}/conflicts/clear":              Final, // no undo: the cleared replies stay readable, and a new contradiction flags the article again
 
+	// What a webhook sent cannot be taken back, and a deleted one is gone with its log.
+	"POST /api/v1/webhooks/{id}/test":              Final,
+	"POST /api/v1/webhooks/{id}/deliveries/resend": Final,
+	"DELETE /api/v1/webhooks/{id}":                 Final,
+
 	// A drafted trial email goes to the customer, or is dropped and never drafted again (#242).
 	"POST /api/v1/operator/lifecycle-emails/{workspace_id}/{key}/send":    Final,
 	"POST /api/v1/operator/lifecycle-emails/{workspace_id}/{key}/discard": Final,
@@ -170,6 +175,12 @@ var routesReachingOutside = map[string]string{
 	// A person invited by email gets their link (#444).
 	"POST /api/v1/auth/invites/bulk":        "emails each invited person their link",
 	"POST /api/v1/auth/invites/{id}/resend": "emails the invited person their link",
+	// The workspace's events are sent to an address an admin typed (#336).
+	"POST /api/v1/webhooks":                        "conversations are sent to the address",
+	"PATCH /api/v1/webhooks/{id}":                  "conversations are sent to the address",
+	"POST /api/v1/webhooks/{id}/secret":            "changes how what is sent there is signed",
+	"POST /api/v1/webhooks/{id}/test":              "sends a sample event to the address",
+	"POST /api/v1/webhooks/{id}/deliveries/resend": "sends events to the address again",
 
 	// A drafted trial email an operator sends (#242).
 	"POST /api/v1/operator/lifecycle-emails/{workspace_id}/{key}/send": "emails the trial email to the workspace's team",

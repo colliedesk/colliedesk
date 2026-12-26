@@ -26,14 +26,15 @@ export function Dialog({ title, titleTip, help, onClose, children, footer, onSub
 }
 
 // Field is a labelled control with its refusal and help tied to it (aria-describedby).
-export function Field({ label, error, help, children, id }: { label: string; error?: string; help?: string; children: (props: { id: string; 'aria-invalid'?: true; 'aria-describedby'?: string }) => ReactNode; id: string }) {
+// announce says a refusal aloud as it appears (role="alert").
+export function Field({ label, error, help, children, id, announce }: { label: string; error?: string; help?: string; announce?: boolean; children: (props: { id: string; 'aria-invalid'?: true; 'aria-describedby'?: string }) => ReactNode; id: string }) {
   const note = `${id}-note`;
   const hint = `${id}-help`;
   // The refusal comes first; the field's own help stays under it, since it often says how to fix it.
   const described = [error && note, help && hint].filter(Boolean).join(' ');
   return <div className={`field${error ? ' field-bad' : ''}`}><label className="field-label" htmlFor={id}>{label}</label>
     {children({ id, ...(error ? { 'aria-invalid': true } : {}), ...(described ? { 'aria-describedby': described } : {}) })}
-    {error && <span className="error-copy field-note" id={note}>{error}</span>}
+    {error && <span className="error-copy field-note" id={note} role={announce ? 'alert' : undefined}>{error}</span>}
     {help && <span className="help field-note" id={hint}>{help}</span>}
   </div>;
 }

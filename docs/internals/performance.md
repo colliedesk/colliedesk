@@ -493,6 +493,17 @@ If the gate fails, look for a statement inside a loop over the ids. Do not raise
 
 The bulk update locks the conversation rows first (`ORDER BY id`), then touches `conversation_tags`. The single-conversation tag endpoints use the same order, so the two never wait for each other. `TestBulkAndSingleTagAddsOnOneConversationDoNotDeadlock` pins this.
 
+## Outbound webhooks
+
+Queuing is a row trigger inside the change, so it counts against the change's own budget (bulk update,
+100 ms for 50 conversations). `TestWebhooksAddLittleToAChange` runs 30 interleaved rounds of a bulk
+status change of 50 with the trigger off and with 0, 1 and 10 webhooks: without a webhook the fastest
+run may cost at most 2 ms more, and with 10 the fastest stays inside the budget. Measured on
+2026-12-25 (Apple silicon, loaded machine, p50): no trigger 10.5 ms, none 8.2, one 12.1, ten 13.3.
+`TestWebhookClaimLatencyBudget`: claiming with 100,000 deliveries queued in 100 workspaces takes at most
+50 ms (measured p50 4.3, p95 16.0). `TestDeletingConversationsStaysFastWithALongWebhookLog`: deleting
+5,000 conversations with 100,000 log rows (about 0.9 s).
+
 ## MCP tool budget
 
 `TestInboxSearchLatencyBudget` (package `mcpserver`) runs against real PostgreSQL with two workspaces and 100,000 contacts in all. The first workspace has 5,000 conversations of 3 messages each, spread over 50 customers; the rest of the contacts are filler. A client calls `colliedesk_inbox_search` (once with a status filter, once with a text search, 50 rows each) and `colliedesk_conversation_get` 50 times each through the real `/mcp` endpoint. Each path must stay at or below 100 ms p95, the same as the inbox gate above: the tools add a few small REST calls (identity, team, customers by id) to one list query.
