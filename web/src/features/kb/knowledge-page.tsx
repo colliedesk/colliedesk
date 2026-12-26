@@ -86,13 +86,17 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
     typed.current = window.setTimeout(() => setSearch({ q: value.trim() || undefined }, true), typingDelayMs);
   };
   const clear = () => { type(''); searchBox.current?.focus(); };
-  // One form at a time: a new collection (inside the chosen one, or at the top), or editing the chosen one.
-  const [form, setForm] = useState<'new' | 'new-inside' | 'edit' | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [trashOpen, setTrashOpen] = useState(false);
   const closeTrash = () => setTrashOpen(false);
-  useEffect(() => { setForm(null); setConfirming(false); setProblem(undefined); }, [search.collection]);
+  const noCollections = collections.isSuccess && nodes.length === 0;
+  // One form at a time: a new collection (inside the chosen one, or at the top), or editing the chosen one.
+  // undefined until the person opens, closes or types in one. Until then the new collection form shows by
+  // itself while there is no collection, and goes away when one appears (an import, a teammate, an AI agent).
+  const [chosenForm, setForm] = useState<'new' | 'new-inside' | 'edit' | null>();
+  const form = chosenForm === undefined ? (noCollections ? 'new' : null) : chosenForm;
+  useEffect(() => { setForm(undefined); setConfirming(false); setProblem(undefined); }, [search.collection]);
   const save = async (values: CollectionValues) => {
     if (form === 'edit' && selected) {
       const original = selected.collection;
@@ -168,7 +172,6 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
     return saved;
   };
   const names = new Map(nodes.map((node) => [node.collection.id, node.collection.name]));
-  const noCollections = collections.isSuccess && nodes.length === 0;
   const total = nodes.reduce((sum, node) => sum + node.collection.article_count, 0);
   // Published is not public while the help center is off: the page says so, and how to turn it on.
   const holds = useHolds();
@@ -180,6 +183,8 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
   const { shown, widest } = useFittingColumns(listBox, columns, { ordered: Boolean(ordered), selects });
   const center = useQuery({ queryKey: ['help-center'], queryFn: kbApi.helpCenter, enabled: holds('help_center:read') });
   const publicNow = center.data?.enabled;
+  // Typing in the form that opened by itself makes it the person's: a collection that appears then leaves it open.
+  const typedInForm = () => { if (form === 'new') setForm('new'); };
   const newCollection = () => { setProblem(undefined); setForm(form === 'new' ? null : 'new'); };
   return (
     <main className="kb-frame kb-articles-page" aria-labelledby="kb-heading">
@@ -195,14 +200,15 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
       {trashOpen && <KBTrash timezone={timezone} onChanged={() => void refresh()} onClose={closeTrash} />}
       <OrderAnnouncement message={moves.message} />
       <div className="kb-art-layout">
-        <nav className="kb-collections" aria-labelledby="kb-collections-heading" data-form={creates && (form === 'new' || noCollections) ? 'true' : undefined}>
+        <nav className="kb-collections" aria-labelledby="kb-collections-heading" onChange={typedInForm} data-form={creates && form === 'new' ? 'true' : undefined}
+          data-empty={creates && noCollections && form !== 'new' ? 'true' : undefined}>
           <div className="kb-collections-head">
             <h2 id="kb-collections-heading">{kbMessages.collections}</h2>
             {creates && <button type="button" className="icon-button" aria-label={kbMessages.newCollection} data-tip={kbMessages.newCollection} aria-expanded={form === 'new'} onClick={newCollection}><Icon name="plus" /></button>}
           </div>
           {collections.isError && <p role="alert" className="error-copy">{kbMessages.collectionsFailed}{' '}
             <button type="button" className="link-action" onClick={() => void collections.refetch()}>{kbMessages.retry}</button></p>}
-          {creates && (form === 'new' || (noCollections && form === null)) && <CollectionForm tree={tree} onSubmit={save} onCancel={() => setForm(null)} />}
+          {creates && form === 'new' && <CollectionForm tree={tree} onSubmit={save} onCancel={() => setForm(null)} />}
           {noCollections && <p className="muted-copy">{creates ? <>{kbMessages.noCollections} <HelpTip label={kbMessages.collections} text={kbMessages.noCollectionsTip} /></> : kbMessages.noCollectionsYet}</p>}
           {nodes.length > 0 && <div className="kb-tree-scroll"><CollectionTree tree={tree} total={total} selected={search.collection} hrefTo={(collection?: KBCollection) => collectionHref(search, collection?.id)} /></div>}
         </nav>

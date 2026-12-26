@@ -20,6 +20,11 @@ test('knowledge base: a collection, an article written in the Markdown editor wi
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Knowledge base' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Knowledge base' })).toBeVisible();
   const newCollection = page.getByRole('form', { name: 'New collection' });
+  // The form opens on its own with no collection yet; Cancel closes it and New collection opens it again.
+  await newCollection.getByRole('button', { name: 'Cancel' }).click();
+  await expect(newCollection).toBeHidden();
+  await expect(page.getByText('Start with a collection.', { exact: false })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Collections' }).getByRole('button', { name: 'New collection' }).click();
   await newCollection.getByRole('textbox', { name: 'Name' }).fill('Getting started');
   await newCollection.getByRole('button', { name: 'Create collection' }).click();
   await expect(page.getByRole('link', { name: 'Getting started, 0 articles' })).toHaveAttribute('aria-current', 'page');
@@ -257,6 +262,46 @@ test('knowledge base: an article moved with the keyboard keeps its new place on 
   const { url: helpCenter } = await (await page.request.get(`${servers.main}/api/v1/help-center`)).json() as { url: string };
   await page.goto(`${helpCenter}/c/billing`);
   await expect(page.locator('main ul.index a')).toHaveText(['Bravo refunds', 'Charlie taxes', 'Alpha invoices']);
+});
+
+test('knowledge base: on a phone with no collection yet, Cancel closes the new collection form and New collection opens it again', async ({ page }) => {
+  const suffix = `${Date.now()}-${process.pid}`;
+  const { url } = createWorkspaceWithSlug(`KB Phone ${suffix}`, `admin-${suffix}@example.com`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
+  await expect(page).toHaveURL(`${servers.main}/`);
+  await page.goto(`${servers.main}/knowledge`);
+  const newCollection = page.getByRole('form', { name: 'New collection' });
+  await newCollection.getByRole('button', { name: 'Cancel' }).click();
+  await expect(newCollection).toBeHidden();
+  await expect(page.getByText('Start with a collection.', { exact: false })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Collections' }).getByRole('button', { name: 'New collection' }).click();
+  await newCollection.getByRole('textbox', { name: 'Name' }).fill('Billing');
+  await newCollection.getByRole('button', { name: 'Create collection' }).click();
+  await expect(page.getByRole('combobox', { name: 'Collection' })).toHaveValue(/.+/);
+});
+
+test('knowledge base: a new collection form that opened by itself is gone once collections arrived while the person was on another page', async ({ page }) => {
+  const suffix = `${Date.now()}-${process.pid}`;
+  const { url } = createWorkspaceWithSlug(`KB Arrives ${suffix}`, `admin-${suffix}@example.com`);
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
+  await expect(page).toHaveURL(`${servers.main}/`);
+  const main = page.getByRole('navigation', { name: 'Main' });
+  await main.getByRole('link', { name: 'Knowledge base' }).click();
+  await expect(page.getByRole('form', { name: 'New collection' })).toBeVisible();
+  await main.getByRole('link', { name: 'Inbox' }).click();
+  await expect(page).toHaveURL(`${servers.main}/`);
+  const status = await page.evaluate(async () => (await fetch('/api/v1/kb/collections', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Imported', parent_id: null }),
+  })).status);
+  expect(status).toBe(201);
+  // The empty list is read again once it is older than 15 seconds; until it is back, the page shows it.
+  await page.clock.setSystemTime(Date.now() + 60_000);
+  await main.getByRole('link', { name: 'Knowledge base' }).click();
+  await expect(page.getByRole('link', { name: 'Imported, 0 articles' })).toBeVisible();
+  await expect(page.getByRole('form', { name: 'New collection' })).toBeHidden();
 });
 
 test('knowledge base: an article excluded from AI says since when and by whom, keeps it after a reload, shows it in the history, and lets AI read it again', async ({ page }) => {
