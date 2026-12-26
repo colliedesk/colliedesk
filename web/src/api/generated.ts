@@ -582,7 +582,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Redeems a one-time link (pairing, invite or hand-off) for a session. On a workspace's own host `<slug>.<HELP_CENTER_DOMAIN>` only that workspace's links are accepted; another workspace's link is refused like an invalid one and stays unused. An invite signs someone new in only while the person responsible for it (who made it, or last sent it again) is active and holds every permission of its roles; otherwise 401 `invalid_link`, with a message to ask an admin for a new invite. */
+        /** @description Redeems a one-time link (pairing, invite or hand-off) for a session. On a workspace's own host `<slug>.<HELP_CENTER_DOMAIN>` only that workspace's links are accepted; another workspace's link is refused like an invalid one and stays unused. An invite signs someone new in only while the person responsible for it (who made it, or last sent it again) is active and holds every permission of its roles; otherwise 401 `invalid_link`, with a message to ask an admin for a new invite. 401 `invalid_link` means the link itself does not sign in: unknown, used, expired, revoked, or not for this person, role or host, without saying which; the same call is refused again. A failure of the server is a 500, which says nothing about the link. */
         post: operations["redeemLink"];
         delete?: never;
         options?: never;
@@ -19077,6 +19077,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description Error code `internal_error`. The server failed; this says nothing about the link, so try again. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     previewInvite: {
@@ -19104,6 +19113,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             /** @description Error code `rate_limited`. This client address tried 30 tokens that no link has in the last minute (redeem and invite preview count together; a real link never counts, even one that no longer works); `Retry-After` says when to try again. */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error code `internal_error`. The server failed; this says nothing about the link, so try again. */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -19139,6 +19157,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             /** @description Error code `rate_limited`. This client address tried 30 tokens that no link has in the last minute (redeem, invite preview and this call count together); `Retry-After` says when to try again. */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Error code `internal_error`. The server failed; this says nothing about the link, so try again. */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

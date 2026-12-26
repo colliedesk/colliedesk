@@ -17,6 +17,8 @@ async function expectLinkRefused(page: Page) {
   await expect(page.getByRole('alert')).toContainText(invalid);
   await expect(page.getByRole('alert')).toContainText(nextStep);
   await expect(page).toHaveURL(/\/sign-in\?token=/);
+  // The link is dead: nothing on the page sends it again.
+  await expect(page.getByRole('button', { name: 'Continue to Colliedesk' })).toHaveCount(0);
   await expectReadablePage(page);
 }
 

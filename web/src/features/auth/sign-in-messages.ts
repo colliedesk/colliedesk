@@ -6,6 +6,8 @@ export const signInMessages = {
   cloudTrialExplanation: '14 days, no card needed. Enter your work email and we will send you a one-time code. Then you name your workspace and the trial starts.',
   handoffFailed: 'This sign-in link has expired or was already used. Sign in again.',
   invalidLink: 'This link is invalid, expired, or already used. Ask your workspace admin for a new link.',
+  // The call failed on its way, so nothing is known against the link.
+  linkNotOpened: 'This link could not be opened just now. Check your connection, then try again.',
   buyingTitle: (plan: string) => (plan === 'founding' ? 'Join Founding' : 'Create your Colliedesk account'),
   // The identity step comes first (an emailed code), then the workspace name, then payment.
   buyingExplanation: 'Enter your work email and we will send you a one-time code. Then you name your workspace and pay.',

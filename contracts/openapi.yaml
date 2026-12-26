@@ -776,6 +776,9 @@ paths:
         An invite signs someone new in only while the person responsible for it (who made it, or last sent it
         again) is active and holds every permission of its roles; otherwise 401 `invalid_link`, with a message
         to ask an admin for a new invite.
+        401 `invalid_link` means the link itself does not sign in: unknown, used, expired, revoked, or not for
+        this person, role or host, without saying which; the same call is refused again. A failure of the
+        server is a 500, which says nothing about the link.
       requestBody:
         required: true
         content:
@@ -800,6 +803,9 @@ paths:
             Error code `rate_limited`. This client address tried 30 tokens that no link has in the last minute
             (redeem and invite preview count together; a real link never counts, even one that no longer
             works); `Retry-After` says when to try again.
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '500':
+          description: Error code `internal_error`. The server failed; this says nothing about the link, so try again.
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
   /api/v1/auth/invite-preview:
     get:
@@ -831,6 +837,9 @@ paths:
             (redeem and invite preview count together; a real link never counts, even one that no longer
             works); `Retry-After` says when to try again.
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '500':
+          description: Error code `internal_error`. The server failed; this says nothing about the link, so try again.
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
   /api/v1/auth/invite-opened:
     put:
       operationId: markInviteOpened
@@ -859,6 +868,9 @@ paths:
           description: >-
             Error code `rate_limited`. This client address tried 30 tokens that no link has in the last minute
             (redeem, invite preview and this call count together); `Retry-After` says when to try again.
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '500':
+          description: Error code `internal_error`. The server failed; this says nothing about the link, so try again.
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
   /api/v1/auth/logout:
     post:
