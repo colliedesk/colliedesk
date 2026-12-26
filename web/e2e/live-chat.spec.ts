@@ -170,8 +170,9 @@ test('live chat on a trial: the reply in the chat is delivered, and the email af
     // Once the visitor left, the next reply would go by email to an address nobody verified: the trial refuses it.
     // The conversation says so before the reply is written, and never that replies go by email.
     await visitor.close();
-    await expect(page.getByRole('status').filter({ hasText: 'This customer typed their email address' })).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('.live-line')).toContainText(/ left /, { timeout: 30_000 });
+    // As soon as the page knows the visitor left, not at the inbox's next 20-second read.
+    await expect(page.getByRole('status').filter({ hasText: 'This customer typed their email address' })).toBeVisible({ timeout: 5_000 });
     await expect(page.locator('.live-line')).not.toContainText('Replies go by email');
     const later = `Following up on ${suffix} by email.`;
     await page.getByLabel('Message body').last().fill(later);

@@ -1,11 +1,11 @@
-import { Fragment, useContext, useEffect, useId, useState } from 'react';
-import { QueryClient, QueryClientContext, skipToken, useQuery } from '@tanstack/react-query';
+import { Fragment, useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Conversation, Message } from '../../api/schemas';
+import type { Message } from '../../api/schemas';
 import { formatDate, formatListTime, stampTitle } from '../../lib/format-date';
 import { useMinuteNow } from '../../lib/use-now';
 import { Avatar } from '../../ui/avatar';
 import { ChatIcon, CheckCircleIcon, ClockIcon, LockIcon, MailIcon } from '../../ui/icons';
+import { useHeldConversation } from './held-conversation';
 import type { LiveChat } from './live-chats';
 import { MarkdownBody } from './markdown-body';
 import { PlainTextBody } from './plain-text-body';
@@ -98,17 +98,12 @@ export function UnlessInLiveChat({ conversationId, children }: { conversationId:
   return chat && chat.state !== 'ended' && chat.visitor.here ? null : <>{children}</>;
 }
 
-// The trial refuses the email that would continue the chat: read from the conversation the inbox already holds, never
-// asked for here. A screen drawn without the app's query client knows of none.
-const noQueries = new QueryClient();
-const useRefused = (id: string) => Boolean(useQuery<Conversation>({ queryKey: ['conversations', 'one', id], queryFn: skipToken },
-  useContext(QueryClientContext) ?? noQueries).data?.trial_reply_refusal);
-
 // LiveChatLine says under the open conversation's title where the visitor is, so the person knows before typing
 // whether the reply goes into the chat or by email (or nowhere, without an address). Read out only when it changes.
 export function LiveChatLine({ conversationId, timezone }: { conversationId: string; timezone: string }) {
   const chat = useLiveChat(conversationId);
-  const refused = useRefused(conversationId);
+  // The trial refuses the email that would continue the chat.
+  const refused = Boolean(useHeldConversation(conversationId)?.trial_reply_refusal);
   // While the visitor is here the line looks again every few seconds: typing fades, a chat that stopped asking is
   // gone, the minutes since they left count up, all without waiting for the server's next answer.
   const now = useSeconds(Boolean(chat && chat.state !== 'ended'));
