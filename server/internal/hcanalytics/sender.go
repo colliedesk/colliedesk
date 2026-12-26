@@ -31,12 +31,13 @@ type Sender struct {
 	targets map[centerKey]Target
 	results map[centerKey]Result
 	failing map[centerKey]failing
-	// generation counts single help center reloads; changed holds the generation of each one that a
-	// full reload in progress may not have seen.
-	generation uint64
-	changed    map[centerKey]uint64
-	keyDay     string
-	key        []byte
+	// Reads of the saved settings may overlap and end in any order. reads numbers each as it begins, and
+	// changed holds, per help center, the number of the newest ReloadIn applied: an older read never
+	// replaces what that one loaded.
+	reads   uint64
+	changed map[centerKey]uint64
+	keyDay  string
+	key     []byte
 }
 
 // delivery is one page view on its way to one target.
