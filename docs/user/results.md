@@ -158,7 +158,9 @@ conversations · 0 so far · 0 waiting": the counts stay links to the conversati
 
 **Status history.** Colliedesk records every status change since your server was updated to a
 version with this page (or since the workspace was created). A window that needs resolutions from
-before that says "From" the day it will be available, and the day its status history must start.
+before that shows no number yet. The row says the day it appears and the day your status history starts,
+for example "Shows from Dec 9 · status history starts Nov 2". The tip beside the name says how far back the
+history must reach today. A [share link](#share-the-numbers) says that day in the row instead.
 
 ## AI drafts
 

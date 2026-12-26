@@ -23,8 +23,11 @@ export const resultsMessages = {
   needs: (minimum: number, what: string) => `Needs ${minimum} ${what} · `,
   soFar: (n: number) => `${n} so far`,
   noValue: 'No value yet',
-  // availableLine says when a number appears and what history it waits for: the first day of its window.
-  availableLine: (on: string, since: string) => `From ${on} · needs resolve history since ${since}`,
+  // availableLine says the day a number appears and why not sooner: the day this workspace's status history starts, or,
+  // on a share page, which does not carry that day, how far back it must reach.
+  availableLine: (on: string, needed: string, starts?: string) => `Shows from ${on} · ${starts ? `status history starts ${starts}` : `needs status history back to ${needed}`}`,
+  // availableWhy ends the tip of that number: the first day of its window next to the day the history starts.
+  availableWhy: (needed: string, starts: string) => `Needs status history back to ${needed}; this workspace has it since ${starts}.`,
   // windowNote closes a tip with the days a number counts, since the resolve window opens 7 days before the header's.
   windowNote: (label: string | null, range: string) => `${label ? `${label}: conversations` : 'Conversations'} created ${range}.`,
   comparedFrom: (day: string) => `Compared from ${day}`,

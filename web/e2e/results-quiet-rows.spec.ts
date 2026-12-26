@@ -42,11 +42,15 @@ test.describe('on a desktop screen', () => {
     expect(shown.length).toBeGreaterThan(0);
     for (const text of shown) expect(text.length, text).toBeLessThanOrEqual(limit);
 
+    // A resolve number needs weeks of status history a new workspace does not have: the row says the day it shows.
+    for (const row of [1, 2]) await expect(rows.nth(row).locator('.results-muted').last()).toHaveText(/^Shows from \w+ \d+ · status history starts \w+ \d+$/);
+
     await expect(page.getByText('How we count')).toHaveCount(0);
     const tip = rows.nth(1).getByRole('button', { name: 'About Time to resolve' });
     await expect(page.getByRole('tooltip')).toHaveCount(0);
     await tip.click();
     await expect(page.getByRole('tooltip')).toContainText('counting only resolutions that stayed resolved for 7 days');
+    await expect(page.getByRole('tooltip')).toContainText(/Needs status history back to \w+ \d+; this workspace has it since \w+ \d+\.$/);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('tooltip')).toHaveCount(0);
 
