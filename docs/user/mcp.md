@@ -82,7 +82,8 @@ app first, ask it how to start: the server tells the model to read the [setup st
 (`colliedesk_setup_progress_get`) and help with the one recommended, for email by giving you the
 support address to forward to (`colliedesk_email_channel_get`), sending a test message that opens a
 first conversation (`colliedesk_email_test_message_send`) and reading Google's forwarding
-confirmation code (`colliedesk_email_forwarding_confirmation_get`).
+confirmation code (`colliedesk_email_forwarding_confirmation_get`). Once you turned forwarding on, it can
+check that it works (`colliedesk_email_forwarding_check_send`).
 
 A workspace you sign up for from an AI app (Colliedesk Cloud, when the sign-in starts on the app's
 **Allow** page) starts with three sample conversations, so the app has something to work on at once.
@@ -134,7 +135,7 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 <!-- generated:toolsets -->
 | Toolset | Tools | For |
 |---|---|---|
-| `inbox` (default) | 62 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
+| `inbox` (default) | 64 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
 | `kb` | 72 | Writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics |
 | `help_center` | 19 | The public help centers: create, address and domain, languages, theme, analytics and Search Console |
 | `ai` | 50 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
@@ -142,9 +143,9 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 | `library` | 8 | Keeping saved replies, saved views and conversation fields: write, change, delete, restore and their history |
 | `imports` | 12 | Moving data in from another helpdesk: preview, run, report and undo an import |
 | `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
-| `team` | 12 | The team: invites, roles and members, sign-in sessions and tokens |
-| `workspace` | 19 | The workspace and your account: settings, name and address, reply targets, numbering, results, history and team reports, billing, export and your own preferences |
-| `all` | 305 | Every tool |
+| `team` | 13 | The team: invites, roles and members, sign-in sessions and tokens |
+| `workspace` | 23 | The workspace and your account: settings, name and address, reply targets, numbering, results, history and team reports, webhooks, billing, export and your own preferences |
+| `all` | 312 | Every tool |
 <!-- /generated -->
 
 - **Claude and ChatGPT (custom connector):** put the URL with `?toolsets=…` in the connector's URL
@@ -183,8 +184,8 @@ which toolset a task needs.
 | `colliedesk_time_entry_delete` | inbox | Deletes a time entry, or restores it | `conversations:read`, `conversations:update`, `team:read` |
 | `colliedesk_time_entries_export` | inbox | Totals logged time per company and gives it as CSV | `conversations:read`, `results:read` |
 | `colliedesk_attachment_get` | inbox | Reads an attachment, or a file of a reply draft (with `conversation_id` and `draft_id`): name, size, type, the text of a plain text file, and a PNG, JPEG, GIF or WebP image up to 2 MiB | `ai_assist:read`, `messages:read` |
-| `colliedesk_conversation_update` | inbox | Sets status, priority, assignee and adds or removes tags in one idempotent call; a tag name that does not exist yet is created | `conversations:read`, `conversations:update`, `tags:create`, `tags:read`, `team:read` |
-| `colliedesk_conversations_bulk_update` | inbox | Sets status, assignee and tags of up to 50 conversations at once, all or nothing | `conversations:read`, `conversations:update`, `tags:read`, `team:read` |
+| `colliedesk_conversation_update` | inbox | Sets status, priority, assignee and group and adds or removes tags in one idempotent call; a tag name that does not exist yet is created | `conversations:read`, `conversations:update`, `tags:create`, `tags:read`, `team:read` |
+| `colliedesk_conversations_bulk_update` | inbox | Sets status, assignee, group and tags of up to 50 conversations at once, all or nothing | `conversations:read`, `conversations:update`, `tags:read`, `team:read` |
 | `colliedesk_conversations_spam` | inbox | Moves up to 50 conversations into Spam with their senders (their later mail goes there too; no clock, not in Reports), or back where they were with `spam` false; all or nothing | `conversations:update` |
 | `colliedesk_note_add` | inbox | Adds a private note, with files if needed (up to 10, 5 MiB a call), and asks teammates in it | `messages:note` |
 | `colliedesk_note_mention` | inbox | Asks more teammates on a note you wrote; only the new ones are told | `messages:note` |
@@ -217,9 +218,15 @@ which toolset a task needs.
 | `colliedesk_saved_view_trash` | library | Moves a view to the trash for 30 days, or takes it back out; changes no conversation | `saved_views:delete` |
 | `colliedesk_conversation_fields_list` | inbox | Lists the [conversation fields](conversation-fields.md) the team keeps: name, type, dropdown options and whether one is required before resolving | `conversations:read` |
 | `colliedesk_conversation_field_save` | library | Adds, changes, archives, restores or deletes a [conversation field](conversation-fields.md); a field that holds values is archived, never deleted. Cannot be undone | `conversations:read`, `workspace:update` |
+| `colliedesk_groups_list` | inbox | Lists the team's [groups](groups.md), who is in each and whether you are | `conversations:read` |
+| `colliedesk_group_save` | team | Creates, changes, archives, restores or deletes a [group](groups.md) and its members; a group anything uses is archived, never deleted. Cannot be undone | `conversations:read`, `team:read`, `workspace:update` |
 | `colliedesk_rules_list` | channels | Lists the [rules](rules.md), on arrival and after a wait, in order, with what they did, failures and warnings, or the ones in the trash | `channels:read` |
-| `colliedesk_rule_save` | channels | Adds a rule on arrival or after a wait, or changes one: conditions, actions, wait, on or off, its place in the order | `channels:update` |
+| `colliedesk_rule_save` | channels | Adds a rule on arrival or after a wait, or changes one: conditions, actions, wait, on or off, its place in the order | `channels:update`, `conversations:read` |
 | `colliedesk_rule_trash` | channels | Moves a rule to the trash for 30 days, or puts it back in its place; changes no conversation | `channels:update` |
+| `colliedesk_webhooks_get` | workspace | Lists the [webhooks](webhooks.md), or one's delivery log of 30 days with each try and, when asked, what was sent | `conversations:read`, `messages:read`, `workspace:update` |
+| `colliedesk_webhook_save` | workspace | Adds a webhook, changes it, turns it on or off, or rotates its signing secret; a secret is shown once | `conversations:read`, `messages:read`, `workspace:update` |
+| `colliedesk_webhook_send` | workspace | Sends a webhook a test event, or sends events of its log again. Cannot be undone | `conversations:read`, `messages:read`, `workspace:update` |
+| `colliedesk_webhook_delete` | workspace | Deletes a webhook and its delivery log for good. Cannot be undone | `workspace:update` |
 | `colliedesk_kb_collections_list` | inbox | Lists the knowledge base collections (at most six levels deep) with how many articles each holds, or those in the trash | `kb_articles:read` |
 | `colliedesk_kb_collection_create` | kb | Adds a collection, at the top or inside another | `kb_articles:create` |
 | `colliedesk_kb_collection_update` | kb | Renames, reorders or moves a collection | `kb_articles:update` |
@@ -355,6 +362,7 @@ which toolset a task needs.
 | `colliedesk_email_channel_update` | inbox | Connects the email channel or changes the support address or the sender name | `channels:update` |
 | `colliedesk_email_domain_verify` | inbox | Checks the DNS record that verifies the sending domain | `channels:update` |
 | `colliedesk_email_test_message_send` | inbox | Sends your own address a test email that opens a conversation you can answer | `conversations:update` |
+| `colliedesk_email_forwarding_check_send` | inbox | Emails the support address a check that comes back when the mailbox forwards | `channels:update` |
 | `colliedesk_email_forwarding_confirmation_get` | inbox | Reads the code and link Gmail sent to confirm forwarding to an email channel | `channels:read` |
 | `colliedesk_billing_get` | workspace | Shows the plan, trial and seats on the hosted cloud | `billing:read` |
 | `colliedesk_imports_list` | imports | Lists imports | `imports:read` |

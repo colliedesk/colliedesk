@@ -20,10 +20,12 @@ type ArrivalRuleActionsInput struct {
 	TagIDs     []string
 	Priority   *string
 	Status     *string
+	// GroupID is left out of the create key when unset, so keys sent before groups keep their meaning.
+	GroupID *string `json:",omitempty"`
 }
 
 func (a ArrivalRuleActionsInput) empty() bool {
-	return a.AssigneeID == nil && len(a.TagIDs) == 0 && a.Priority == nil && a.Status == nil
+	return a.AssigneeID == nil && len(a.TagIDs) == 0 && a.Priority == nil && a.Status == nil && a.GroupID == nil
 }
 
 // ArrivalRuleInput is a new rule, already checked for shape (arrivalrules.Check*). Position 0 puts it last.
@@ -49,8 +51,8 @@ type ArrivalRuleChange struct {
 	// Wait replaces the wait of a rule after a wait; refused on an arrival rule.
 	Wait    *domain.RuleWait
 	Actions *ArrivalRuleActionsInput
-	// ActionKeys are the actions the change names (assignee_id, tag_ids, priority, status): only those
-	// change, a nil or empty value clears one, and the others stay.
+	// ActionKeys are the actions the change names (assignee_id, tag_ids, priority, status, group_id): only
+	// those change, a nil or empty value clears one, and the others stay.
 	ActionKeys map[string]bool
 	Position   *int
 }
@@ -63,7 +65,9 @@ const arrivalRuleSelect = `SELECT r.id::text,r.name,r.enabled,r.trigger,r.wait_s
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('id',t.id,'name',t.name) ORDER BY lower(t.name),t.id) FROM arrival_rule_tags rt
 		JOIN tags t ON t.workspace_id=rt.workspace_id AND t.id=rt.tag_id WHERE rt.workspace_id=r.workspace_id AND rt.rule_id=r.id),'[]'),
 	COALESCE(s.matched,0),s.last_matched,CASE WHEN e.outcome='failed' THEN e.error END,CASE WHEN e.outcome='failed' THEN e.ran_at END,
-	r.created_at,r.updated_at,r.deleted_at,r.deleted_by_agent_id::text,COALESCE(NULLIF(d.display_name,''),d.email)
+	r.created_at,r.updated_at,r.deleted_at,r.deleted_by_agent_id::text,COALESCE(NULLIF(d.display_name,''),d.email),
+	(SELECT jsonb_build_object('id',g.id,'name',g.name,'archived',g.archived_at IS NOT NULL) FROM agent_groups g
+		WHERE g.workspace_id=r.workspace_id AND g.id=r.group_id)
 	FROM arrival_rules r
 	LEFT JOIN agents a ON a.workspace_id=r.workspace_id AND a.id=r.assignee_id
 	LEFT JOIN agents d ON d.workspace_id=r.workspace_id AND d.id=r.deleted_by_agent_id
@@ -84,7 +88,7 @@ func scanArrivalRule(row pgx.Row) (domain.ArrivalRule, error) {
 	var waitHours *int
 	if err := row.Scan(&rule.ID, &rule.Name, &rule.Enabled, &rule.Trigger, &waitState, &waitHours, &rule.ActiveSince, &rule.Position, &rule.Match, &conditions, &assigneeID, &assigneeName, &assigneeActive,
 		&rule.Actions.Priority, &rule.Actions.Status, &tags, &rule.MatchedCount, &rule.LastMatchedAt, &rule.LastError, &rule.LastErrorAt,
-		&rule.CreatedAt, &rule.UpdatedAt, &rule.DeletedAt, &deleterID, &deleterName); err != nil {
+		&rule.CreatedAt, &rule.UpdatedAt, &rule.DeletedAt, &deleterID, &deleterName, &rule.Actions.Group); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ArrivalRule{}, domain.ErrArrivalRuleNotFound
 		}
@@ -107,7 +111,10 @@ func scanArrivalRule(row pgx.Row) (domain.ArrivalRule, error) {
 	if rule.Actions.Assignee != nil && !rule.Actions.Assignee.Active {
 		rule.Warnings = append(rule.Warnings, domain.RuleWarningAgentInactive)
 	}
-	if rule.Actions.Assignee == nil && len(rule.Actions.Tags) == 0 && rule.Actions.Priority == nil && rule.Actions.Status == nil {
+	if rule.Actions.Group != nil && rule.Actions.Group.Archived {
+		rule.Warnings = append(rule.Warnings, domain.RuleWarningGroupArchived)
+	}
+	if rule.Actions.Assignee == nil && len(rule.Actions.Tags) == 0 && rule.Actions.Priority == nil && rule.Actions.Status == nil && rule.Actions.Group == nil {
 		rule.Warnings = append(rule.Warnings, domain.RuleWarningNoActions)
 	}
 	rule.CreatedAt, rule.UpdatedAt = domain.UTC(rule.CreatedAt), domain.UTC(rule.UpdatedAt)
@@ -208,19 +215,31 @@ func arrivalRuleWriteError(err error) error {
 	return err
 }
 
-// checkArrivalRuleActions refuses an assignee or a tag that is not the workspace's, and an assignee
-// who is deactivated: a rule could not assign them.
+// checkArrivalRuleActions refuses an assignee, a tag or a group that is not the workspace's, an assignee
+// who is deactivated and an archived group: a rule could not use them.
 func checkArrivalRuleActions(ctx context.Context, tx pgx.Tx, workspaceID string, actions ArrivalRuleActionsInput) error {
 	return checkArrivalRuleActionsNamed(ctx, tx, workspaceID, actions, actions)
 }
 
-// checkArrivalRuleActionsNamed checks the assignee and the tags of named, and that whole, the rule's
+// checkArrivalRuleActionsNamed checks the assignee, the tags and the group of named, and that whole, the rule's
 // actions after the change, does something.
 func checkArrivalRuleActionsNamed(ctx context.Context, tx pgx.Tx, workspaceID string, whole, named ArrivalRuleActionsInput) error {
 	problems := map[string]string{}
 	actions := named
 	if whole.empty() {
-		problems["actions"] = "Give the rule at least one action: an assignee, tags, a priority or a status."
+		problems["actions"] = "Give the rule at least one action: an assignee, tags, a priority, a status or a group."
+	}
+	if actions.GroupID != nil {
+		var archived bool
+		err := tx.QueryRow(ctx, `SELECT archived_at IS NOT NULL FROM agent_groups WHERE workspace_id=$1 AND id::text=$2`, workspaceID, *actions.GroupID).Scan(&archived)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			problems["actions.group_id"] = "No group with this id in the workspace; pick one from GET /api/v1/groups (colliedesk_groups_list)."
+		case err != nil:
+			return fmt.Errorf("read the rule's group: %w", err)
+		case archived:
+			problems["actions.group_id"] = "This group is archived; pick one in use."
+		}
 	}
 	if actions.AssigneeID != nil {
 		var active bool
@@ -306,10 +325,10 @@ func (s *Store) CreateArrivalRule(ctx context.Context, workspaceID, agentID stri
 		}
 		var id string
 		err = tx.QueryRow(ctx, `INSERT INTO arrival_rules(workspace_id,name,enabled,position,match,conditions,assignee_id,priority,status,created_by_agent_id,created_at,updated_at,
-				trigger,wait_state,wait_hours,active_since)
-			VALUES($1,$2,$3,$4,$5,$6,$7::uuid,$8,$9,NULLIF($10,'')::uuid,$11,$11,$12,$13,$14,$15) RETURNING id::text`,
+				trigger,wait_state,wait_hours,active_since,group_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7::uuid,$8,$9,NULLIF($10,'')::uuid,$11,$11,$12,$13,$14,$15,$16::uuid) RETURNING id::text`,
 			workspaceID, input.Name, input.Enabled, position, match, conditions, input.Actions.AssigneeID, input.Actions.Priority, input.Actions.Status,
-			agentID, now, trigger, waitState, waitHours, activeSince).Scan(&id)
+			agentID, now, trigger, waitState, waitHours, activeSince, input.Actions.GroupID).Scan(&id)
 		if err != nil {
 			return domain.ArrivalRule{}, arrivalRuleWriteError(err)
 		}
@@ -341,9 +360,9 @@ func moveArrivalRule(ctx context.Context, tx pgx.Tx, workspaceID, id string, fro
 // mergeArrivalRuleActions is the rule's actions with the ones keys names replaced by named's.
 func mergeArrivalRuleActions(ctx context.Context, tx pgx.Tx, workspaceID, id string, named ArrivalRuleActionsInput, keys map[string]bool) (ArrivalRuleActionsInput, error) {
 	var current ArrivalRuleActionsInput
-	if err := tx.QueryRow(ctx, `SELECT assignee_id::text,priority,status,
+	if err := tx.QueryRow(ctx, `SELECT assignee_id::text,priority,status,group_id::text,
 		ARRAY(SELECT tag_id::text FROM arrival_rule_tags WHERE workspace_id=r.workspace_id AND rule_id=r.id ORDER BY tag_id)
-		FROM arrival_rules r WHERE workspace_id=$1 AND id=$2::uuid`, workspaceID, id).Scan(&current.AssigneeID, &current.Priority, &current.Status, &current.TagIDs); err != nil {
+		FROM arrival_rules r WHERE workspace_id=$1 AND id=$2::uuid`, workspaceID, id).Scan(&current.AssigneeID, &current.Priority, &current.Status, &current.GroupID, &current.TagIDs); err != nil {
 		return ArrivalRuleActionsInput{}, fmt.Errorf("read arrival rule actions: %w", err)
 	}
 	if keys["assignee_id"] {
@@ -357,6 +376,9 @@ func mergeArrivalRuleActions(ctx context.Context, tx pgx.Tx, workspaceID, id str
 	}
 	if keys["status"] {
 		current.Status = named.Status
+	}
+	if keys["group_id"] {
+		current.GroupID = named.GroupID
 	}
 	return current, nil
 }
@@ -451,18 +473,19 @@ func (s *Store) UpdateArrivalRule(ctx context.Context, workspaceID, id string, c
 				return domain.ArrivalRule{}, err
 			}
 		}
-		var assignee, priority, status *string
+		var assignee, priority, status, group *string
 		if change.Actions != nil {
-			assignee, priority, status = change.Actions.AssigneeID, change.Actions.Priority, change.Actions.Status
+			assignee, priority, status, group = change.Actions.AssigneeID, change.Actions.Priority, change.Actions.Status, change.Actions.GroupID
 		}
 		if _, err := tx.Exec(ctx, `UPDATE arrival_rules SET name=COALESCE($3,name),enabled=COALESCE($4,enabled),match=COALESCE($5,match),
 			conditions=COALESCE($6,conditions),
 			assignee_id=CASE WHEN $7 THEN $8::uuid ELSE assignee_id END,priority=CASE WHEN $7 THEN $9 ELSE priority END,
 			status=CASE WHEN $7 THEN $10 ELSE status END,updated_at=$11,
 			wait_state=COALESCE($12,wait_state),wait_hours=COALESCE($13,wait_hours),
-			active_since=CASE WHEN $14 THEN $11 ELSE active_since END,due_scanned_until=NULL
+			active_since=CASE WHEN $14 THEN $11 ELSE active_since END,due_scanned_until=NULL,
+			group_id=CASE WHEN $7 THEN $15::uuid ELSE group_id END
 			WHERE workspace_id=$1 AND id=$2::uuid`, workspaceID, id, change.Name, change.Enabled, change.Match, conditions,
-			change.Actions != nil, assignee, priority, status, s.now(), setWaitState, setWaitHours, activate); err != nil {
+			change.Actions != nil, assignee, priority, status, s.now(), setWaitState, setWaitHours, activate, group); err != nil {
 			return domain.ArrivalRule{}, arrivalRuleWriteError(err)
 		}
 		if change.Actions != nil {

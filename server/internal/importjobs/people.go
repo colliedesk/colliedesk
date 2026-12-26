@@ -10,6 +10,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/freshdesk"
+	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -194,6 +195,11 @@ func claimRelinks(ctx context.Context, db *database.DB, limit int) ([]pendingLin
 // import of this account wrote (its ledger) change; timestamps stay as Freshdesk had them.
 func applyLink(ctx context.Context, db *database.DB, p pendingLink) error {
 	return db.InWorkspace(ctx, p.workspaceID, func(tx pgx.Tx) error {
+		// The import's work, not a change people made: no webhook hears of it and no status history
+		// counts it as ours.
+		if err := store.MarkImportWrites(ctx, tx); err != nil {
+			return err
+		}
 		var linked, from *string
 		err := tx.QueryRow(ctx, `SELECT linked_agent_id::text, relink_from::text FROM import_people
 			WHERE workspace_id=$1 AND source=$2 AND external_id=$3 AND relink_pending FOR UPDATE SKIP LOCKED`, p.workspaceID, p.source, p.externalID).Scan(&linked, &from)
@@ -223,6 +229,9 @@ func applyLink(ctx context.Context, db *database.DB, p pendingLink) error {
 			if _, err := tx.Exec(ctx, `UPDATE conversations SET assignee_id=$4 WHERE workspace_id=$1 AND assignee_id IS NULL AND `+conversations, append(args, *linked)...); err != nil {
 				return fmt.Errorf("link imported tickets: %w", err)
 			}
+		}
+		if err := store.MoveImportedMembers(ctx, tx, p.workspaceID, p.source, p.externalID); err != nil {
+			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE import_people SET relink_pending=false, relink_from=NULL WHERE workspace_id=$1 AND source=$2 AND external_id=$3`, args...)
 		return err

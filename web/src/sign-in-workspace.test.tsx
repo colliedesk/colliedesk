@@ -209,14 +209,14 @@ test('a server without workspace hosts keeps the browser where it is', async () 
   expect(leaveTo).not.toHaveBeenCalled();
 });
 
-test('a new team that signs up without a plan lands on About your team, its first question', async () => {
+test('a new team that signs up without a plan lands on About your team', async () => {
   clerk.signedIn = true;
   serve({ signedIn: false, config: config(false), exchange: json(403, { error: { code: 'forbidden', message: 'no' } }) });
   const router = open('/sign-in?intent=trial');
   fireEvent.change(await screen.findByLabelText(/workspace name/i), { target: { value: 'Beta Desk' } });
   answerSignupQuestions();
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
-  expect(await screen.findByRole('heading', { level: 1, name: 'How many people answer support?' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'About your team' })).toBeInTheDocument();
   expect(router.state.location.pathname).toBe('/setup/about/agents');
   expect(leaveTo).not.toHaveBeenCalled();
 });
@@ -240,14 +240,14 @@ test('a new team that signs up lands on the setup flow and stays there, though i
   router.subscribe('onResolved', ({ toLocation }) => { seen.push(toLocation.pathname); });
   answerSignupQuestions();
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
-  const first = await screen.findByRole('heading', { level: 1, name: 'How many people answer support?' });
+  const first = await screen.findByRole('heading', { level: 1, name: 'About your team' });
   await new Promise((resolve) => { setTimeout(resolve, 200); });
   expect(router.state.location.pathname).toBe('/setup/about/agents');
   expect(calls('/api/v1/auth/cloud/exchange')).toHaveLength(1);
   // Every page opened after Start free trial is the setup flow: the inbox never shows in between.
   expect(seen.filter((at) => !at.startsWith('/setup'))).toEqual([]);
   // The setup flow opens once, in its own frame: never first in the sign-in page's frame and then again.
-  expect(first).toBe(screen.getByRole('heading', { level: 1, name: 'How many people answer support?' }));
+  expect(first).toBe(screen.getByRole('heading', { level: 1, name: 'About your team' }));
   expect(setupMounts.bare).toBe(1);
 });
 

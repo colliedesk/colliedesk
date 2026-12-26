@@ -66,6 +66,9 @@ func undoCommand(ctx context.Context, pool *pgxpool.Pool, args []string, output 
 		"Knowledge base: %d articles, %d collections, %d images, %d files. Articles kept because they were changed in Colliedesk (Freshdesk ids): %s\n",
 		verb, result.Source, result.Conversations, result.Contacts, result.Tags, result.SavedReplies, result.Files, kept, keptReplies,
 		result.KBArticles, result.KBCollections, result.KBImages, result.KBFiles, keptArticles)
+	if err == nil && len(result.KeptGroups) > 0 {
+		_, err = fmt.Fprintf(output, "Groups kept because conversations, rules or saved views use them, the team changed them or added people: %s\n", strings.Join(result.KeptGroups, ", "))
+	}
 	if err == nil && result.KeptKBImages > 0 {
 		_, err = fmt.Fprintf(output, "Images kept because a person kept them in the media library: %d\n", result.KeptKBImages)
 	}

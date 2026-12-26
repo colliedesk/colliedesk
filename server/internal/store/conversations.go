@@ -79,6 +79,12 @@ type ConversationFilter struct {
 	Fields []FieldCondition
 	// fieldGroups are Fields checked against their fields, before the list is read.
 	fieldGroups []fieldGroup
+	// Groups keeps the conversations in one of the groups: a group id, domain.GroupFilterMine (any
+	// group of AgentID) or domain.GroupFilterNone (no group).
+	Groups []string
+	// groupIDs and ungrouped are Groups resolved before the list is read.
+	groupIDs  []string
+	ungrouped bool
 }
 
 // Orders of the inbox list. Every order ends with the id, so a page never repeats or skips a row.
@@ -242,23 +248,42 @@ func (s *Store) StartConversation(ctx context.Context, workspaceID string, in Ne
 
 func (s *Store) GetConversation(ctx context.Context, workspaceID, id string) (domain.Conversation, error) {
 	return scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.Conversation, error) {
-		item, err := s.withChannelRef(ctx, tx, workspaceID)(getConversation(ctx, tx, workspaceID, id))
-		if err != nil {
-			return item, err
-		}
-		// Which statuses would tell the customer, and which arrival rules ran, are read for one
-		// conversation, not for a list.
-		if item.ArrivalRules, item.TimeRules, err = arrivalRuleRuns(ctx, tx, workspaceID, item.ID); err != nil {
-			return item, err
-		}
-		if importID, err := SyncedFromFreshdesk(ctx, tx, workspaceID, item.ID); err != nil {
-			return item, err
-		} else if importID != "" {
-			freshdesk := "freshdesk"
-			item.SyncedFrom = &freshdesk
-		}
-		return item, s.attachStatusNotices(ctx, tx, workspaceID, &item)
+		return s.getConversationDetail(ctx, tx, workspaceID, id)
 	})
+}
+
+// GetTrialConversation is GetConversation for a workspace on the trial, with what the trial would refuse a
+// reply to it with now; nil when it would not. A conversation Freshdesk still answers is refused for that.
+func (s *Store) GetTrialConversation(ctx context.Context, workspaceID, id string) (domain.Conversation, *domain.TrialOutboundError, error) {
+	var refusal *domain.TrialOutboundError
+	item, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) (domain.Conversation, error) {
+		item, err := s.getConversationDetail(ctx, tx, workspaceID, id)
+		if err != nil || item.SyncedFrom != nil {
+			return item, err
+		}
+		refusal, err = s.trialReplyRefusal(ctx, tx, workspaceID, item.ID)
+		return item, err
+	})
+	return item, refusal, err
+}
+
+func (s *Store) getConversationDetail(ctx context.Context, tx pgx.Tx, workspaceID, id string) (domain.Conversation, error) {
+	item, err := s.withChannelRef(ctx, tx, workspaceID)(getConversation(ctx, tx, workspaceID, id))
+	if err != nil {
+		return item, err
+	}
+	// Which statuses would tell the customer, and which arrival rules ran, are read for one
+	// conversation, not for a list.
+	if item.ArrivalRules, item.TimeRules, err = arrivalRuleRuns(ctx, tx, workspaceID, item.ID); err != nil {
+		return item, err
+	}
+	if importID, err := SyncedFromFreshdesk(ctx, tx, workspaceID, item.ID); err != nil {
+		return item, err
+	} else if importID != "" {
+		freshdesk := "freshdesk"
+		item.SyncedFrom = &freshdesk
+	}
+	return item, s.attachStatusNotices(ctx, tx, workspaceID, &item)
 }
 
 // withChannelRef returns a function that gives a conversation read in tx its channel_ref.
@@ -296,13 +321,17 @@ const conversationHelpCenter = `(SELECT jsonb_build_object('id',h.id::text,'hand
 		'name',COALESCE(NULLIF(h.name,''),NULLIF(h.title,''),h.handle,(SELECT w.name FROM workspaces w WHERE w.id=h.workspace_id)))
 		FROM help_centers h WHERE h.workspace_id=c.workspace_id AND h.id=c.help_center_id)`
 
+// conversationGroup is the group a conversation c is in, by its primary key; null without one.
+const conversationGroup = `(SELECT jsonb_build_object('id',g.id,'name',g.name,'archived',g.archived_at IS NOT NULL)
+	FROM agent_groups g WHERE g.workspace_id=c.workspace_id AND g.id=c.group_id)`
+
 func getConversation(ctx context.Context, tx pgx.Tx, workspaceID, id string) (domain.Conversation, error) {
 	var item domain.Conversation
 	err := tx.QueryRow(ctx, `SELECT c.id::text,c.contact_id::text,k.name,NULLIF(k.organization,''),c.subject,c.status,c.priority,c.assignee_id::text,c.channel,c.channel_id::text,c.reply_channel_id::text,c.origin,c.created_at,c.updated_at,(SELECT coalesce(max(m.reply_number),0) FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.reply_number IS NOT NULL),
-		COALESCE(c.number,0),c.number_series,COALESCE(c.display_ref,''),`+conversationChatChannel+`,`+conversationHelpCenter+`
+		COALESCE(c.number,0),c.number_series,COALESCE(c.display_ref,''),`+conversationChatChannel+`,`+conversationHelpCenter+`,`+conversationGroup+`
 		FROM conversations c JOIN contacts k ON k.workspace_id=c.workspace_id AND k.id=c.contact_id WHERE c.workspace_id=$1 AND c.id=$2`, workspaceID, id).
 		Scan(&item.ID, &item.ContactID, &item.ContactName, &item.ContactOrganization, &item.Subject, &item.Status, &item.Priority, &item.AssigneeID, &item.Channel, &item.ChannelID, &item.ReplyChannelID, &item.Origin, &item.CreatedAt, &item.UpdatedAt, &item.LatestReplyNumber,
-			&item.Number, &item.NumberSeries, &item.DisplayRef, &item.ChatChannelID, &item.HelpCenter)
+			&item.Number, &item.NumberSeries, &item.DisplayRef, &item.ChatChannelID, &item.HelpCenter, &item.Group)
 	if err != nil {
 		return domain.Conversation{}, fmt.Errorf("get conversation: %w", err)
 	}
@@ -392,6 +421,13 @@ func conversationConditions(workspaceID string, filter ConversationFilter, now t
 	}
 	if filter.ContactID != "" {
 		q.and("c.contact_id=" + q.arg(filter.ContactID) + "::uuid")
+	}
+	if len(filter.Groups) > 0 {
+		anyOf := []string{"c.group_id=ANY(" + q.arg(filter.groupIDs) + "::uuid[])"}
+		if filter.ungrouped {
+			anyOf = append(anyOf, "c.group_id IS NULL")
+		}
+		q.and("(" + strings.Join(anyOf, " OR ") + ")")
 	}
 	if len(filter.SLA) > 0 {
 		// Off, no conversation has targets; a stale row is a round of the worker behind.
@@ -643,6 +679,9 @@ func listConversations(ctx context.Context, tx pgx.Tx, workspaceID string, filte
 		return ConversationPage{}, err
 	}
 	filter.fieldGroups = fieldGroups
+	if filter.groupIDs, filter.ungrouped, err = resolveGroupFilter(ctx, tx, workspaceID, filter.AgentID, filter.Groups); err != nil {
+		return ConversationPage{}, err
+	}
 	if filter.Ref != "" || filter.Search != "" {
 		code := filter.Ref
 		if code == "" {
@@ -683,7 +722,7 @@ func listConversations(ctx context.Context, tx pgx.Tx, workspaceID string, filte
 	// The rows come back in the order of ids, so the two queries can never disagree on the order.
 	rows, err := tx.Query(ctx, `SELECT c.id::text,c.contact_id::text,k.name,NULLIF(k.organization,''),c.subject,c.status,c.priority,
 		c.assignee_id::text,c.channel,c.channel_id::text,c.reply_channel_id::text,c.origin-'custom_fields',c.created_at,c.updated_at,(SELECT coalesce(max(m.reply_number),0) FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.reply_number IS NOT NULL),COALESCE(tag_data.tags,'[]'::jsonb),
-		COALESCE(c.number,0),c.number_series,COALESCE(c.display_ref,''),`+conversationChatChannel+`,`+conversationHelpCenter+`,
+		COALESCE(c.number,0),c.number_series,COALESCE(c.display_ref,''),`+conversationChatChannel+`,`+conversationHelpCenter+`,`+conversationGroup+`,
 		left(regexp_replace(btrim(left(latest.body,`+strconv.Itoa(excerptReadRunes*4)+`)),'\s+',' ','g'),`+strconv.Itoa(excerptReadRunes)+`),latest.created_at
 		FROM unnest($2::uuid[]) WITH ORDINALITY AS listed(id,position)
 		JOIN conversations c ON c.workspace_id=$1 AND c.id=listed.id
@@ -714,7 +753,7 @@ func listConversations(ctx context.Context, tx pgx.Tx, workspaceID string, filte
 		var latestAt *time.Time
 		if err := rows.Scan(&item.ID, &item.ContactID, &item.ContactName, &item.ContactOrganization, &item.Subject, &item.Status, &item.Priority,
 			&item.AssigneeID, &item.Channel, &item.ChannelID, &item.ReplyChannelID, &item.Origin, &item.CreatedAt, &item.UpdatedAt, &item.LatestReplyNumber, &tagsJSON,
-			&item.Number, &item.NumberSeries, &item.DisplayRef, &item.ChatChannelID, &item.HelpCenter, &latestText, &latestAt); err != nil {
+			&item.Number, &item.NumberSeries, &item.DisplayRef, &item.ChatChannelID, &item.HelpCenter, &item.Group, &latestText, &latestAt); err != nil {
 			return ConversationPage{}, fmt.Errorf("scan conversation: %w", err)
 		}
 		if err := json.Unmarshal(tagsJSON, &item.Tags); err != nil {

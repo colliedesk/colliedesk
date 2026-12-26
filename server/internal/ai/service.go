@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"slices"
 	"strings"
@@ -416,10 +415,7 @@ func (s *Service) publicAddress(parsed *url.URL) (blocked, insecure bool) {
 	if s.config.AllowPrivateBaseURLs {
 		return false, false
 	}
-	host := parsed.Hostname()
-	ip := net.ParseIP(host)
-	blocked = (ip != nil && netguard.Blocked(ip)) || strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".localhost")
-	return blocked, parsed.Scheme != "https"
+	return netguard.CheckURL(parsed)
 }
 
 func lockProviders(ctx context.Context, tx pgx.Tx, workspaceID string) error {

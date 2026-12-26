@@ -180,8 +180,8 @@ func (s *Store) onTrial(ctx context.Context, tx pgx.Tx, workspaceID string, now 
 
 // checkTrialOutbound refuses a new reply the trial does not allow with a *domain.TrialOutboundError:
 // first the customer-wrote-first rule, then the daily cap. recipients is how many people the reply
-// reaches (the contact plus its Cc list).
-func (s *Store) checkTrialOutbound(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string, domainVerified bool, recipients int) error {
+// reaches (the contact plus its Cc list). With checkOnly no reply follows, so the cap is read without its lock.
+func (s *Store) checkTrialOutbound(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string, domainVerified bool, recipients int, checkOnly bool) error {
 	now := s.now()
 	if trial, err := s.onTrial(ctx, tx, workspaceID, now); err != nil || !trial {
 		return err
@@ -200,6 +200,9 @@ func (s *Store) checkTrialOutbound(ctx context.Context, tx pgx.Tx, workspaceID, 
 			return trialFirstContactRefusal(ctx, tx, workspaceID, conversationID)
 		}
 	}
+	if checkOnly {
+		return trialCapRefusal(ctx, tx, workspaceID, now, recipients)
+	}
 	return s.checkTrialCap(ctx, tx, workspaceID, now, recipients)
 }
 
@@ -217,27 +220,31 @@ const contactIsProvenAgent = `SELECT EXISTS(SELECT 1 FROM conversations c
 
 // customerMailThatDidNotCount reads, for a conversation the first-contact rule refused, the contact's
 // address and which customer mail it holds that the rule did not count: trusted mail from another
-// address (a contact merged into this one wrote it), platform mail that failed sender verification, and
-// mail posted to the workspace's own inbound URL, and mail read from its connected Gmail inbox.
+// address (a contact merged into this one wrote it, or confirmed a request form), platform mail that failed
+// sender verification, mail posted to the workspace's own inbound URL, mail read from its connected Gmail
+// inbox, and a message whose sender typed the address (a web form, a help chat, an article's feedback line).
 const customerMailThatDidNotCount = `SELECT COALESCE(k.email,''),
 	EXISTS(SELECT 1 FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id
-		AND m.kind='incoming' AND m.email_meta->>'via'='platform' AND COALESCE(m.email_meta->>'authentication','none') <> 'fail'),
+		AND m.kind='incoming' AND ((m.email_meta->>'via'='platform' AND COALESCE(m.email_meta->>'authentication','none') <> 'fail')
+			OR (m.email_meta->>'via'='help_center' AND m.email_meta->>'authentication'='pass'))),
 	EXISTS(SELECT 1 FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id
 		AND m.kind='incoming' AND m.email_meta->>'via'='platform' AND m.email_meta->>'authentication'='fail'),
 	EXISTS(SELECT 1 FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id
 		AND m.kind='incoming' AND m.email_meta->>'via'='workspace'),
 	EXISTS(SELECT 1 FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id
-		AND m.kind='incoming' AND m.email_meta->>'via'='gmail')
+		AND m.kind='incoming' AND m.email_meta->>'via'='gmail'),
+	EXISTS(SELECT 1 FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id
+		AND m.kind='incoming' AND (m.email_meta->>'via' IN ('web_form','help_center') OR c.channel='help_chat'))
 	FROM conversations c JOIN contacts k ON k.workspace_id=c.workspace_id AND k.id=c.contact_id WHERE c.workspace_id=$1 AND c.id=$2`
 
 // trialFirstContactRefusal says why the first-contact rule refused a reply: nobody wrote, the customer
 // wrote from another address than the one the reply goes to, their mail failed sender verification, or
-// it was posted to the workspace's own inbound URL or read from its Gmail inbox. The rule itself is customerWroteFirst; this only
-// names the reason.
+// it was posted to the workspace's own inbound URL or read from its Gmail inbox, or they typed the address.
+// The rule itself is customerWroteFirst; this only names the reason.
 func trialFirstContactRefusal(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string) error {
 	var contactEmail string
-	var wroteElsewhere, failedVerification, postedToWorkspace, readFromMailbox bool
-	err := tx.QueryRow(ctx, customerMailThatDidNotCount, workspaceID, conversationID).Scan(&contactEmail, &wroteElsewhere, &failedVerification, &postedToWorkspace, &readFromMailbox)
+	var wroteElsewhere, failedVerification, postedToWorkspace, readFromMailbox, typedAddress bool
+	err := tx.QueryRow(ctx, customerMailThatDidNotCount, workspaceID, conversationID).Scan(&contactEmail, &wroteElsewhere, &failedVerification, &postedToWorkspace, &readFromMailbox, &typedAddress)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return &domain.TrialOutboundError{}
 	}
@@ -253,6 +260,8 @@ func trialFirstContactRefusal(ctx context.Context, tx pgx.Tx, workspaceID, conve
 		return &domain.TrialOutboundError{Unverified: domain.ReasonMailNotViaHostedAddress}
 	case readFromMailbox:
 		return &domain.TrialOutboundError{Unverified: domain.ReasonMailNotViaHostedAddress, FromMailbox: true}
+	case typedAddress:
+		return &domain.TrialOutboundError{Unverified: domain.ReasonAddressNotConfirmed}
 	}
 	return &domain.TrialOutboundError{}
 }
@@ -266,6 +275,11 @@ func (s *Store) checkTrialCap(ctx context.Context, tx pgx.Tx, workspaceID string
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "outbound-cap:"+workspaceID); err != nil {
 		return fmt.Errorf("lock outbound cap: %w", err)
 	}
+	return trialCapRefusal(ctx, tx, workspaceID, now, recipients)
+}
+
+// trialCapRefusal is the rule of checkTrialCap on the deliveries tx sees.
+func trialCapRefusal(ctx context.Context, tx pgx.Tx, workspaceID string, now time.Time, recipients int) error {
 	windowStart := now.Add(-domain.TrialReplyWindow)
 	var reached int
 	if err := tx.QueryRow(ctx, recipientsInWindow, workspaceID, windowStart).Scan(&reached); err != nil {

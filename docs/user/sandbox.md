@@ -34,7 +34,7 @@ space.
 - No lookup server is called: its customers are made up.
 - No notification email goes to your team: no mentions, review requests, response target alerts or reports.
 - No email arrives.
-- You cannot connect channels, import, set up Autofix or billing, invite people, share a results link,
+- You cannot connect channels, add webhooks, import, set up Autofix or billing, invite people, share a results link,
   or turn on a public help center. Do these in your workspace.
 - The AI that Colliedesk Cloud includes is off. To try drafts and automatic answers, add your own AI
   provider key in the sandbox ([AI providers and features](ai.md)).
@@ -60,7 +60,7 @@ connect the agent to your real workspace, where its replies reach customers.
 
 ## Reset or delete it
 
-- **Reset** deletes every conversation, customer, tag, saved reply, article and rule in the sandbox,
+- **Reset** deletes every conversation, customer, tag, saved reply, article, rule and group in the sandbox,
   also those you added, and adds the samples again. People, roles, agent tokens, AI settings and
   [conversation fields](conversation-fields.md) stay (their values go with the conversations).
 - **Delete** removes the sandbox and everything in it for good; its agent tokens stop working. Delete

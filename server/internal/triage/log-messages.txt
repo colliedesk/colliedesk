@@ -129,6 +129,7 @@ key	deleted
 key	deleted_last_24h
 key	delivered
 key	delivery
+key	delivery_id
 key	detail
 key	dns
 key	domain
@@ -318,6 +319,7 @@ log	evicted cached email images
 log	file operator request
 log	files of a workspace that still exists were found in the trash and restored
 log	find the workspace of a callback
+log	forwarding check not sent
 log	founding closed: product archived
 log	founding slot count at start failed
 log	founding slot refresh failed
@@ -364,6 +366,7 @@ log	invite email not sent, will retry
 log	invite email not settled
 log	invite email rejected for good
 log	invite emails
+log	join imported groups
 log	keep a mailbox grant alive
 log	keep rotated mailbox grant
 log	knowledge base email dropped
@@ -419,7 +422,9 @@ log	polar subscription event ignored
 log	polar subscription has an unknown status; stored as not paid
 log	prune old agent requests
 log	prune old intake reasons
+log	prune old webhook deliveries
 log	pruned old agent requests
+log	pruned webhook deliveries older than 30 days
 log	purge knowledge base trash
 log	purge saved reply trash
 log	purged knowledge base articles and collections deleted more than 30 days ago, and unused images
@@ -485,6 +490,7 @@ log	seal mailbox grant with the current key
 log	secrets are sealed with a key MAILBOX_TOKEN_KEYS no longer has: they read as unset; set them again
 log	send migration request
 log	send operator alert
+log	send webhooks
 log	serve a channel file
 log	server settings missing
 log	set a product on sale
@@ -530,6 +536,13 @@ log	usage report not sent
 log	usage report sent
 log	verified email domain released
 log	web form: take back a request avoided
+log	webhook deliveries never tried for 3 days are not sent
+log	webhook delivery not read
+log	webhook notice
+log	webhook notice not returned
+log	webhook notice not sent, will retry
+log	webhook notice rejected for good
+log	webhook try not recorded
 log	weekly results email
 log	workspace deleted after 12 months locked
 log	workspace retention
@@ -614,6 +627,7 @@ sentence	channel type %s: shared scope %q must be one of its scopes
 sentence	check attachment key
 sentence	check conversation field use
 sentence	check database role %s
+sentence	check group use
 sentence	check migration %s
 sentence	check request login %s
 sentence	check stored file
@@ -651,6 +665,7 @@ sentence	find an open help center
 sentence	find collections taken off the primary help center
 sentence	find conversations to keep
 sentence	find imported fields
+sentence	find imported groups
 sentence	find imported help centers
 sentence	find knowledge base articles to keep
 sentence	find knowledge base translations to keep
@@ -685,6 +700,7 @@ sentence	load subscriptions
 sentence	load trial end
 sentence	lock attachment object
 sentence	lock conversation fields
+sentence	lock imported groups
 sentence	lock the test template
 sentence	look up the test template
 sentence	look up the workspace
@@ -742,6 +758,9 @@ sentence	refusing redirect to %s
 sentence	refusing to connect to a port other than 80 or 443
 sentence	refusing to connect to a private, loopback or link-local address
 sentence	remove imported field
+sentence	remove imported group
+sentence	remove imported group members
+sentence	remove waiting group members
 sentence	row-level security is not set up in this schema; run `collie migrate` first
 sentence	save configuration
 sentence	scope transaction to help center

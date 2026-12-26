@@ -36,11 +36,11 @@ is never sent late (after a pause, for example).
 |---|---|---|
 | E0 | when the team answered About your team, or 30 minutes after sign-up | always |
 | E1 | day 1 | no import started, no Move my data request, and the team uses Freshdesk or Help Scout |
-| E2 | day 2 | the email step is not working yet (no customer email arrived) |
+| E2 | day 2 | the email step is not working yet (no customer email arrived and no forwarding check came back; a test message does not count) |
 | E3 | day 4 | an import finished and the help center has published articles; **drafted only** |
 | E4 | day 5 | no person signed in after day 1 |
 | E5 | day 7 | activated, and one next feature fits (below) |
-| E6 | trial end − 5 days | agent count and renewal month answered, at most 10 agents and Founding places left |
+| E6 | trial end − 5 days | agent count and renewal month answered (the month is asked in Move my data for me only), at most 10 agents and Founding places left |
 | E7 | trial end − 2 days | always (the trial-ending notice) |
 | E8 | trial end | always |
 | E9 | trial end + 7 days | always |

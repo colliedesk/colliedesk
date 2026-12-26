@@ -36,13 +36,13 @@ var toolsets = []Toolset{
 		"colliedesk_mentions_list", "colliedesk_mentions_mark_read", "colliedesk_reply_send", "colliedesk_reply_retry", "colliedesk_reply_draft",
 		"colliedesk_reply_draft_restore", "colliedesk_conversation_create", "colliedesk_conversation_start",
 		"colliedesk_messages_move", "colliedesk_message_moves_list", "colliedesk_message_move_undo",
-		"colliedesk_contacts_find", "colliedesk_contact_get", "colliedesk_contact_create", "colliedesk_contact_update", "colliedesk_contact_merge", "colliedesk_tags_list", "colliedesk_tag_rename", "colliedesk_tag_delete", "colliedesk_agents_list",
+		"colliedesk_contacts_find", "colliedesk_contact_get", "colliedesk_contact_create", "colliedesk_contact_update", "colliedesk_contact_merge", "colliedesk_tags_list", "colliedesk_tag_rename", "colliedesk_tag_delete", "colliedesk_agents_list", "colliedesk_groups_list",
 		"colliedesk_saved_replies_list", "colliedesk_saved_reply_get", "colliedesk_saved_reply_create", "colliedesk_saved_reply_apply", "colliedesk_saved_views_list",
 		"colliedesk_conversation_fields_list",
 		"colliedesk_kb_collections_list", "colliedesk_kb_articles_search", "colliedesk_kb_article_get", "colliedesk_kb_article_ask", "colliedesk_docs_search", "colliedesk_problem_report",
 		"colliedesk_setup_progress_get", "colliedesk_setup_step_dismiss", "colliedesk_onboarding_answers_set", "colliedesk_setup_guide_set",
 		"colliedesk_email_channel_get", "colliedesk_email_channel_update", "colliedesk_email_domain_verify", "colliedesk_email_test_message_send",
-		"colliedesk_email_forwarding_confirmation_get", "colliedesk_gmail_connect", "colliedesk_microsoft_connect", "colliedesk_invite_create",
+		"colliedesk_email_forwarding_check_send", "colliedesk_email_forwarding_confirmation_get", "colliedesk_gmail_connect", "colliedesk_microsoft_connect", "colliedesk_invite_create",
 	}},
 	{Name: "kb", Doc: "writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics", Tools: []string{
 		"colliedesk_kb_collection_create", "colliedesk_kb_collection_update", "colliedesk_kb_collection_delete",
@@ -118,15 +118,16 @@ var toolsets = []Toolset{
 	{Name: "team", Doc: "the team: invites, roles and members, sign-in sessions and tokens", Tools: []string{
 		"colliedesk_invites_list", "colliedesk_invite_resend", "colliedesk_invite_revoke", "colliedesk_sessions_list", "colliedesk_session_revoke", "colliedesk_token_revoke",
 		"colliedesk_roles_list", "colliedesk_role_save", "colliedesk_role_delete", "colliedesk_role_reset",
-		"colliedesk_role_restore", "colliedesk_team_member_update",
+		"colliedesk_role_restore", "colliedesk_team_member_update", "colliedesk_group_save",
 	}},
-	{Name: "workspace", Doc: "the workspace and your account: settings, name and address, reply targets, numbering, results, history and team reports, billing, export and your own preferences", Tools: []string{
+	{Name: "workspace", Doc: "the workspace and your account: settings, name and address, reply targets, numbering, results, history and team reports, webhooks, billing, export and your own preferences", Tools: []string{
 		"colliedesk_workspace_settings_get", "colliedesk_workspace_settings_update", "colliedesk_workspace_slug_change",
 		"colliedesk_workspace_export", "colliedesk_billing_get", "colliedesk_billing_action", "colliedesk_trial_offer_accept",
 		"colliedesk_number_series_list", "colliedesk_number_series_set", "colliedesk_response_targets_get", "colliedesk_response_targets_set",
 		"colliedesk_results_get", "colliedesk_results_report", "colliedesk_results_share_link_get", "colliedesk_results_share_link_create", "colliedesk_results_share_link_revoke",
 		"colliedesk_results_history_get", "colliedesk_results_history_update",
 		"colliedesk_my_settings_set",
+		"colliedesk_webhooks_get", "colliedesk_webhook_save", "colliedesk_webhook_send", "colliedesk_webhook_delete",
 	}},
 }
 

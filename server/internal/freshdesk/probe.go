@@ -28,10 +28,12 @@ type probeResult struct {
 	id        int64
 	outcome   probeOutcome
 	updatedAt time.Time
+	groupID   *int64
 	err       error
 }
 
 type knownTicket struct {
+	groupID         *int64
 	status, reason  string
 	archived        bool
 	archiveChecked  bool
@@ -112,7 +114,7 @@ func (r *run) fromLedger(id int64, ticket knownTicket) bool {
 		}
 		return true
 	case ticket.archived && ticket.sourceUpdatedAt != nil && ticket.status != ledgerSkipped:
-		r.refs = append(r.refs, ticketRef{id: id, updatedAt: *ticket.sourceUpdatedAt, archived: true})
+		r.refs = append(r.refs, ticketRef{id: id, updatedAt: *ticket.sourceUpdatedAt, archived: true, groupID: ticket.groupID})
 		r.archived++
 		r.highestExisting = max(r.highestExisting, id)
 		return true
@@ -150,6 +152,11 @@ func (r *run) loadTicketLedger(ctx context.Context) (map[int64]knownTicket, erro
 			return nil, fmt.Errorf("read import ledger meta: %w", err)
 		}
 		ticket.archived, ticket.archiveChecked = meta.Archived, meta.ArchiveChecked
+		if meta.Group != nil {
+			if group, err := strconv.ParseInt(*meta.Group, 10, 64); err == nil {
+				ticket.groupID = &group
+			}
+		}
 		if id, err := strconv.ParseInt(key, 10, 64); err == nil {
 			known[id] = ticket
 		}

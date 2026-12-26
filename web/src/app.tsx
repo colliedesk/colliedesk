@@ -32,7 +32,10 @@ import { useSidebarData } from './features/shell/use-sidebar-data';
 import { inboxIsCurrent } from './features/shell/sidebar-items';
 import { paletteEntries } from './features/shell/palette-entries';
 import { preloadQuickStart, QuickStart } from './features/onboarding/quick-start';
-import { SeatPausedScreen } from './features/shell/seat-paused-screen';
+import { leaveTo } from './lib/leave-to';
+import { groupPart } from './features/inbox/groups/group-part';
+// The paused and locked screens' styles stay in the first CSS: a CSS file of their part's own would be listed in the first bundle.
+import './features/shell/locked.css';
 import { PlanNotices } from './features/shell/plan-notices';
 import { messages } from './messages';
 import { AtIcon, BookIcon, ChartIcon, ChatIcon, InboxIcon, SettingsIcon, UserIcon } from './ui/icons';
@@ -67,6 +70,7 @@ const rolesRoutePart = lazyPart(() => import('./features/settings/roles/roles-ro
 const targetsRoutePart = lazyPart(() => import('./features/settings/targets/targets-route'));
 // Settings → Rules is its own chunk: the editor and its words load only when the page opens.
 const rulesRoutePart = lazyPart(() => import('./features/settings/rules/rules-route'));
+const webhooksRoutePart = lazyPart(() => import('./features/settings/webhooks/webhooks-route'));
 const aiRoutePart = lazyPart(() => import('./features/settings/ai-route'));
 // Results is its own chunk too: the rail link starts loading it on hover and focus.
 const resultsRoutePart = lazyPart(() => import('./features/results/results-route'));
@@ -198,7 +202,7 @@ function AppLayout() {
   const knowledge = me.data ? knowledgeHome(me.data) : '/knowledge';
   const inboxOpen = sidebar.inboxOpen ?? 0;
   // One place is marked at a time: a channel or saved view on screen, or else the Inbox around them.
-  const inboxCurrent = inboxIsCurrent(sidebar.views, sidebar.channels);
+  const inboxCurrent = !sidebar.inGroup && inboxIsCurrent(sidebar.views, sidebar.channels);
   const mentionsUnread = sidebar.mentionsUnread ?? 0;
   // The page the top bar names: the area the sidebar marks current.
   const page = inSettings ? { title: messages.settings, icon: <SettingsIcon /> } : inReview ? { title: messages.review, icon: <ChatIcon /> }
@@ -217,10 +221,11 @@ function AppLayout() {
   const palette = me.data && !locked ? { ...paletteEntries(me.data, { inboxOpen, mentionsUnread, onNewConversation }), onNavigate: (href: string) => router.history.push(href) } : undefined;
   return <SettingsNavLinkContext.Provider value={settingsRouterLink}><AppShell me={me.data} appVersion={config.data?.version} signedOut={signedOut}
     page={page} views={locked ? undefined : sidebar.views} channels={locked ? undefined : sidebar.channels}
+    groups={sidebar.groups && <Part part={groupPart} render={({ SidebarGroups }) => <SidebarGroups {...sidebar.groups!} />} />}
     palette={palette} onNewConversation={onNewConversation}
     quickStart={me.data && plain ? <QuickStart key={String(me.data.setup_guide_hidden)} progress={setup.data} me={me.data} /> : undefined}
     canInvite={plain && can(me.data, 'team:invite')}
-    notice={me.data && <PlanNotices me={me.data} onBillingPage={inBilling} analytics={config.data?.product_analytics} />} lockedScreen={locked && me.data ? (paused && me.data.plan ? <SeatPausedScreen plan={messages.plans[me.data.plan.plan]} isAdmin={can(me.data, 'billing:manage')} onSignOut={() => { if (confirmDiscardUnsavedSettings()) signOut.mutate(); }} /> : <Part part={lockedRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ LockedRoute }) => <LockedRoute me={me.data} />} />) : undefined}
+    notice={me.data && <PlanNotices me={me.data} onBillingPage={inBilling} analytics={config.data?.product_analytics} />} lockedScreen={locked && me.data ? <Part part={lockedRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ LockedRoute }) => <LockedRoute me={me.data} paused={paused} leaveTo={leaveTo} onSignOut={() => { if (confirmDiscardUnsavedSettings()) signOut.mutate(); }} />} /> : undefined}
     onSignOut={() => { if (confirmDiscardUnsavedSettings()) signOut.mutate(); }} signOutFailed={signOut.isError} signingOut={signOut.isPending} workspaceSwitch={workspaceSwitch}
     settingsExit={inSettings && !phone && !locked && !closed && !notFound ? { href: keeper ? beforeSettings(keeper) : '/', onBack: backToApp } : undefined}
     brand={<Link to="/" className="rail-brand" aria-label={messages.brand}><LogoMark /></Link>}
@@ -592,6 +597,9 @@ const rulesRoute = createRoute({
     return <Part part={rulesRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ RulesRoute }) => <RulesRoute focus={rule} />} />;
   },
 });
+// Settings → Webhooks. ?webhook= is one webhook's page: the chunk reads it.
+const webhooksRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings/webhooks', loader: pageChunk(webhooksRoutePart),
+  component: () => <Part part={webhooksRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ WebhooksPage }) => <WebhooksPage />} /> });
 // Settings → Built-in AI, with a chat's transcript below it (/settings/ai/chats/<id>): the chunk reads its path.
 // ?tab= names the view: Built-in AI or External agents ('chat' is the built-in AI's chat tab, which a transcript goes back to).
 // An old anchor to the agent tokens opens External agents.
@@ -655,7 +663,7 @@ const setupStepRoute = createRoute({
   getParentRoute: () => rootRoute, path: '/setup/$step', loader: ({ context: { queryClient }, params, ...navigation }) => setupLoader(navigation, queryClient, params.step),
   component: function SetupStep() { return <SetupFlow step={setupStepRoute.useParams().step} />; },
 });
-// About your team (#242): one question a screen before the plan; edit=1 when opened from the plan's Edit answers.
+// About your team (#242): one screen before the plan, at /setup/about/agents; edit=1 when opened from the plan's Edit answers.
 const setupAboutRoute = createRoute({
   getParentRoute: () => rootRoute, path: '/setup/about/$question', validateSearch: (search: Record<string, unknown>): { edit?: boolean } => (search.edit === undefined ? {} : { edit: true }),
   loader: ({ context: { queryClient }, ...navigation }) => setupLoader(navigation, queryClient),
@@ -827,7 +835,7 @@ const trialOfferRoute = createRoute({
   },
 });
 
-export const routeTree = rootRoute.addChildren([oauthAuthorizeRoute, trialOfferRoute, inboxRoute, conversationRoute, mentionsRoute, mentionRoute, contactRoute, knowledgeRoute, mediaRoute, unusedMediaRoute, mediaTrashRoute, newArticleRoute, articleRoute, languagesRoute, templatesRoute, reviewsRoute, kbReviewRoute, searchesRoute, gapsRoute, translationRoute, helpCenterSettingsRoute, helpCenterSettingsByIdRoute, settingsRoute, accountRoute, generalRoute, membersRoute, fieldsRoute, savedRepliesRoute, tagsRoute, dataRoute, requestsRoute, reviewRoute, billingRoute, ...movedRoutes, newRoleRoute, roleRoute, targetsRoute, rulesRoute, aiRoute, autofixSettingsRoute, channelRoute, helpChatRoute, resultsRoute, backtestRoute, backtestRunRoute, backtestRowRoute, fixesRoute, resultsShareRoute, signInRoute, setupRoute, setupStepRoute, setupAboutRoute]);
+export const routeTree = rootRoute.addChildren([oauthAuthorizeRoute, trialOfferRoute, inboxRoute, conversationRoute, mentionsRoute, mentionRoute, contactRoute, knowledgeRoute, mediaRoute, unusedMediaRoute, mediaTrashRoute, newArticleRoute, articleRoute, languagesRoute, templatesRoute, reviewsRoute, kbReviewRoute, searchesRoute, gapsRoute, translationRoute, helpCenterSettingsRoute, helpCenterSettingsByIdRoute, settingsRoute, accountRoute, generalRoute, membersRoute, fieldsRoute, savedRepliesRoute, tagsRoute, dataRoute, requestsRoute, reviewRoute, billingRoute, ...movedRoutes, newRoleRoute, roleRoute, targetsRoute, rulesRoute, webhooksRoute, aiRoute, autofixSettingsRoute, channelRoute, helpChatRoute, resultsRoute, backtestRoute, backtestRunRoute, backtestRowRoute, fixesRoute, resultsShareRoute, signInRoute, setupRoute, setupStepRoute, setupAboutRoute]);
 // Every router Link loads its page ahead when the pointer or the focus reaches it (plain links: lib/in-app-links.ts).
 export const router = createRouter({ routeTree, context: {}, defaultPreload: 'intent' });
 

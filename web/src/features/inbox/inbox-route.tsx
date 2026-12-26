@@ -187,9 +187,13 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   // fetched alongside the list for a deep link, and seeded from every change so the panes never swap.
   // A chat conversation is read too when listed: only the conversation itself says which statuses would tell
   // its customer (status_notices), which the header and the details offer a quiet way for; so is an imported
-  // one, whose detail says whether Freshdesk still answers it (synced_from).
+  // one, whose detail says whether Freshdesk still answers it (synced_from). On the trial every one is, and again
+  // with the activity poll's beat: only its detail says whether a reply could go (trial_reply_refusal), and that
+  // ends with a domain verified elsewhere, a visitor who comes back or the hours of the daily limit.
+  const onTrial = me.data?.plan?.plan === 'trial';
   const opened = useQuery({ queryKey: ['conversations', 'one', shownID], queryFn: () => api.conversation(shownID!),
-    enabled: Boolean(shownID && (!listed || listed.channel === 'imported' || (mayTell(listed) && listed.status_notices === undefined))) });
+    ...(onTrial && { staleTime: 0, refetchInterval: 20_000 }),
+    enabled: Boolean(shownID && (!listed || onTrial || listed.channel === 'imported' || (mayTell(listed) && listed.status_notices === undefined))) });
   // Header, composer and timeline all belong to one ticket. With an address in the URL that is the ticket the
   // address names, once its row or its detail has loaded; until then nothing is shown for it, never the first
   // row of the list, whose composer would send a reply to the wrong customer.
@@ -275,6 +279,8 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   // read, gets no names, so the title says "A channel" instead of staying blank.
   const channelNames = channelList?.items ?? ((me.data && !reads('channels:read')) || channelQuery.isError ? [] : undefined);
   const savedViews = useQuery({ queryKey: ['saved-views'], queryFn: savedViewsApi.list, enabled: false }).data?.items;
+  // A group is a view of its own (#442), named from the list the sidebar read; asked for here, never.
+  const groups = useQuery<{ items: Array<{ id: string; name: string }> }>({ queryKey: ['groups'], enabled: false }).data?.items;
   // An empty list is where the next setup step is offered; Quick start asks for the same steps, so this is one request.
   const listEmpty = conversations.data?.items.length === 0 && !filtered;
   // A sandbox has no setup and no mail to connect: its samples are the start, and its replies reach nobody (#116).
@@ -308,10 +314,12 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     : via.replies_via.enabled ? undefined : messages.channelOff(via.replies_via.name));
   // While an import keeps it in sync with Freshdesk, replies are written there (#98); notes still go.
   const synced = detail?.synced_from === 'freshdesk';
-  const outbound = sandbox ? undefined : synced ? messages.syncedFromFreshdesk(selected?.origin?.external_id) : channelNotice ?? outboundNotice(emailChannel.data, can(me.data, 'channels:update'));
+  const refusal = onTrial ? detail?.trial_reply_refusal : undefined;
+  // What a reply would meet after the refusal waits until the refusal is gone.
+  const outbound = sandbox || refusal ? undefined : synced ? messages.syncedFromFreshdesk(selected?.origin?.external_id) : channelNotice ?? outboundNotice(emailChannel.data, can(me.data, 'channels:update'));
   // Which mailbox a reply leaves from, once there are two; and why, when the one it was pinned to is gone.
   const sender = via?.replies_via;
-  const sendsFrom = !sender || outbound ? undefined : sender.instead_of ? messages.sendsInsteadOf(sender.instead_of.name, sender.name)
+  const sendsFrom = !sender || outbound || refusal ? undefined : sender.instead_of ? messages.sendsInsteadOf(sender.instead_of.name, sender.name)
     : mailboxes > 1 ? messages.sendsFrom(sender.name) : undefined;
   // A reply that just failed may mean Gmail stopped sending; the channel is read again so the notice above
   // the composer follows without a reload.
@@ -364,10 +372,11 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
   };
   const refresh = () => client.invalidateQueries({ queryKey: ['conversations'] });
   // A change answers without status_notices (only GET has them): keep the ones known while the status is the
-  // same; after a status change they wait for the refetch, since they depend on the status.
+  // same; after a status change they wait for the refetch, since they depend on the status. Nor does it carry
+  // trial_reply_refusal, which no change here lifts.
   const keepOpened = (changed: Conversation) => {
     client.setQueryData<Conversation>(['conversations', 'one', changed.id], (now) =>
-      changed.status_notices === undefined && now?.status === changed.status && now.status_notices ? { ...now, ...changed } : changed);
+      changed.status_notices === undefined && now?.status === changed.status && now.status_notices ? { ...now, ...changed } : { ...changed, trial_reply_refusal: now?.trial_reply_refusal });
     return refresh();
   };
   const agentId = me.data?.agent?.id;
@@ -410,11 +419,11 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
       if (kind === 'outgoing') settleTargets();
       return client.invalidateQueries({ queryKey: ['messages', conversationId] });
     },
-    // A reply refused for a newer one: the timeline shows it at once. One refused because a sync with Freshdesk
-    // started meanwhile reads the conversation again, so its notice and the locked reply show.
+    // A reply refused for a newer one: the timeline shows it at once. Any other refusal reads the conversation
+    // again: a sync with Freshdesk started meanwhile, or the trial now refuses, and its notice and the held reply show.
     onError: (error, { conversationId }) => {
       if (error instanceof ReplyConflictError) void client.invalidateQueries({ queryKey: ['messages', conversationId] });
-      else if ((error as { detail?: { code?: unknown } }).detail?.code === 'synced_from_freshdesk') void client.invalidateQueries({ queryKey: ['conversations', 'one', conversationId] });
+      else void client.invalidateQueries({ queryKey: ['conversations', 'one', conversationId] });
     } });
   const retryDelivery = useMutation({ mutationFn: ({ conversationId, messageId }: { conversationId: string; messageId: string }) => api.retryDelivery(conversationId, messageId),
     onSuccess: (retried) => client.invalidateQueries({ queryKey: ['messages', retried.conversation_id] }) });
@@ -444,7 +453,7 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     threadOpen={threadOpen} onBack={backToList}
     onAdvance={mentionsMode ? undefined : advance} rowsNow={rowsNow} onPrefetch={prefetch}
     query={filters}
-    channels={channelNames} savedViews={savedViews}
+    channels={channelNames} savedViews={groups ? [...savedViews ?? [], ...groups.map(({ id, name }) => ({ id, name, filters: { group: [id] } }))] : savedViews}
     viewsMenu={(!me.data || reads('saved_views:read')) && <SavedViewsPart query={filters} timezone={me.data?.timezone ?? 'UTC'} onApply={applyQuery} />}
     onQuery={applyQuery}
     onUpdate={(conversationId, changes) => update.mutateAsync({ conversationId, changes })}
@@ -461,8 +470,8 @@ export function InboxRoute({ list }: { list?: 'mentions' } = {}) {
     // A new tab, so the draft and the files in this reply box stay where they are.
     onManageSavedReplies={() => { window.open('/settings/saved-replies', '_blank', 'noopener'); }}
     attachmentLimits={limits ? { bytes: limits.outgoing_attachments_bytes, files: limits.outgoing_attachments_files, warn: largeAttachmentWarning(emailChannel.data) } : undefined}
-    defaultMailbox={sandbox ? undefined : defaultMailbox} replyMailbox={!sandbox && selected && (!repliesVia || repliesVia.type === 'email') ? emailChannel.data : undefined}
-    outboundNotice={outbound} sendsFrom={sendsFrom} channelLabel={channelLabel} rowChannelLabel={rowChannelLabel} helpCenterLabel={helpCenterLabel} noReplies={removed || synced} outboundManage={synced ? can(me.data, 'imports:run') : undefined} outboundLink={synced ? '/settings/data' : via?.replies_via ? (channelNotice ? `/settings/channels/${via.replies_via.id}` : `/settings/channels/${via.replies_via.id}?tab=replies`) : undefined} deliveryNotice={retryError ? retryRefusalText(retryError) : draftNotice?.conversationId === selected?.id ? draftNotice?.text : undefined} filtered={filtered} nothingOpen={nothingOpen} loading={conversations.isPending || (checkAny && anyConversation.isPending)} refreshing={conversations.isFetching && !conversations.isPending}
+    defaultMailbox={sandbox ? undefined : defaultMailbox} replyMailbox={!sandbox && !refusal && selected && (!repliesVia || repliesVia.type === 'email') ? emailChannel.data : undefined}
+    outboundNotice={outbound} replyRefusal={refusal} sendsFrom={sendsFrom} channelLabel={channelLabel} rowChannelLabel={rowChannelLabel} helpCenterLabel={helpCenterLabel} noReplies={removed || synced} outboundManage={synced ? can(me.data, 'imports:run') : undefined} outboundLink={synced ? '/settings/data' : via?.replies_via ? (channelNotice ? `/settings/channels/${via.replies_via.id}` : `/settings/channels/${via.replies_via.id}?tab=replies`) : undefined} deliveryNotice={retryError ? retryRefusalText(retryError) : draftNotice?.conversationId === selected?.id ? draftNotice?.text : undefined} filtered={filtered} nothingOpen={nothingOpen} loading={conversations.isPending || (checkAny && anyConversation.isPending)} refreshing={conversations.isFetching && !conversations.isPending}
     timelineLoading={Boolean(selected) && reads('messages:read') && timeline.isPending}
     conversationFailed={Boolean(activeID && !selected && opened.isError)} onRetryConversation={() => void opened.refetch()} onRetryTimeline={() => void restartQuery(client, ['messages', openID])}
     failed={conversations.isError && (conversations.error.message === 'API 410' ? 'results_refreshed' : true)} onRetry={() => void restartQuery(client, ['conversations', query])}

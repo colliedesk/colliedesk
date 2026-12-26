@@ -54,6 +54,11 @@ A rule that is off is skipped. Turn it on again when you need it.
 
 ## What a rule does
 
+- **Put in group**: the conversation goes to that [group](groups.md). An open or pending conversation whose
+  assignee is not in the group becomes unassigned, unless the rule also assigns it to someone active, or
+  resolves or closes it.
+  A rule whose group was archived still does the rest, and says on the conversation and in the list that it
+  skipped the group.
 - **Assign to**: the person sees the conversation under **assigned to you**, as when AI assigns one.
   A rule whose person was deactivated still does the rest, and says on the conversation and in the
   list that it skipped the assignment.
@@ -71,6 +76,11 @@ its name. AI triage on **Auto** runs after the rules on arrival and only fills w
 
 Rules on arrival do not run on mail from a sender marked as spam: those conversations open in Spam as
 before.
+
+## Tell another system
+
+A rule does not call other systems. To tell one when a conversation changes, including a change a rule
+made, add a [webhook](webhooks.md).
 
 ## Where rules run
 

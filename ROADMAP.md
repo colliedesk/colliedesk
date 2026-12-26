@@ -67,6 +67,8 @@ uptime and self-hosted installs.
   period per company.
 - **Conversation fields**: text, number, dropdown and date fields on every conversation, needed to
   resolve if you say so, filtered in saved views, and brought over from Freshdesk with their values.
+- **Groups**: Billing, Technical and other parts of the team each get their own queue, in the sidebar,
+  filters and rules, and brought over from Freshdesk with their people.
 
 ## Next
 

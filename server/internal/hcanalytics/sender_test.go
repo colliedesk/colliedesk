@@ -81,21 +81,30 @@ func (s *stub) snapshot() []hit {
 }
 
 // memoryStore holds the targets and the recorded results in memory. A full read that finds hold set
-// copies the targets, tells listed and waits for hold, like a slow read a save overtakes. failRecord
-// failures are returned by the next result writes.
+// copies the targets, tells listed and waits for hold, like a slow read a save overtakes; holdOne and
+// readOne do the same to a read of one help center. failList fails the next full read and closes listed.
+// failRecord failures are returned by the next result writes.
 type memoryStore struct {
 	mu         sync.Mutex
 	targets    []hcanalytics.Target
 	results    []hcanalytics.Result
 	hold       chan struct{}
 	listed     chan struct{}
+	holdOne    chan struct{}
+	readOne    chan struct{}
+	failList   bool
 	failRecord int
 }
 
 func (m *memoryStore) HelpCenterAnalyticsTargets(context.Context) ([]hcanalytics.Target, error) {
 	m.mu.Lock()
-	targets, hold, listed := append([]hcanalytics.Target(nil), m.targets...), m.hold, m.listed
+	targets, hold, listed, fail := append([]hcanalytics.Target(nil), m.targets...), m.hold, m.listed, m.failList
+	m.failList = false
 	m.mu.Unlock()
+	if fail {
+		close(listed)
+		return nil, errors.New("the database is away")
+	}
 	if hold != nil {
 		listed <- struct{}{}
 		<-hold
@@ -117,8 +126,13 @@ func (m *memoryStore) recorded() []hcanalytics.Result {
 
 func (m *memoryStore) HelpCenterAnalyticsTargetIn(_ context.Context, workspaceID, helpCenterID string) (*hcanalytics.Target, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, target := range m.targets {
+	targets, hold, read := append([]hcanalytics.Target(nil), m.targets...), m.holdOne, m.readOne
+	m.mu.Unlock()
+	if hold != nil {
+		read <- struct{}{}
+		<-hold
+	}
+	for _, target := range targets {
 		if target.WorkspaceID == workspaceID && target.HelpCenterID == helpCenterID {
 			return &target, nil
 		}
@@ -138,7 +152,7 @@ func (m *memoryStore) RecordHelpCenterAnalyticsResults(_ context.Context, result
 }
 
 func ga4Target(workspace string) hcanalytics.Target {
-	return hcanalytics.Target{WorkspaceID: workspace, Provider: hcanalytics.GA4, MeasurementID: "G-TEST1234", APISecret: "secret-canary-value"}
+	return hcanalytics.Target{WorkspaceID: workspace, Provider: hcanalytics.GA4, MeasurementID: "G-TEST1234", APISecret: "secret-canary-value", Enabled: true}
 }
 
 func start(t *testing.T, store *memoryStore, options hcanalytics.Options) *hcanalytics.Sender {
@@ -219,7 +233,7 @@ func TestASearchPageSendsItsSearchTerm(t *testing.T) {
 
 func TestAPlausiblePageviewCarriesTheReadersAgentAndAddress(t *testing.T) {
 	plausible := newStub(t, http.StatusAccepted)
-	store := &memoryStore{targets: []hcanalytics.Target{{WorkspaceID: "w2", Provider: hcanalytics.Plausible, Domain: "help.acme.example", BaseURL: plausible.server.URL}}}
+	store := &memoryStore{targets: []hcanalytics.Target{{WorkspaceID: "w2", Provider: hcanalytics.Plausible, Domain: "help.acme.example", BaseURL: plausible.server.URL, Enabled: true}}}
 	sender := start(t, store, hcanalytics.Options{AllowDial: map[string]bool{plausible.address(): true}})
 	sender.PageViewed(articleView("w2", "Reset a password"))
 	got := plausible.wait(t, 1)[0]
@@ -354,7 +368,7 @@ func TestAPlausibleOnAPrivateAddressIsRefusedAndNamed(t *testing.T) {
 	}
 
 	plausible := newStub(t, http.StatusAccepted)
-	store := &memoryStore{targets: []hcanalytics.Target{{WorkspaceID: "w2", Provider: hcanalytics.Plausible, Domain: "help.acme.example", BaseURL: plausible.server.URL}}}
+	store := &memoryStore{targets: []hcanalytics.Target{{WorkspaceID: "w2", Provider: hcanalytics.Plausible, Domain: "help.acme.example", BaseURL: plausible.server.URL, Enabled: true}}}
 	sender := start(t, store, hcanalytics.Options{RetryDelays: []time.Duration{}})
 	sender.PageViewed(articleView("w2", "Reset a password"))
 	deadline := time.Now().Add(5 * time.Second)

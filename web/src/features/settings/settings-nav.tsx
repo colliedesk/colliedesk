@@ -19,7 +19,7 @@ interface NavGroup { label?: string; items: NavItem[] }
 
 const sectionByPage: Partial<Record<SettingsPath, SettingsSection>> = {
   '/settings/account': 'account', '/settings/general': 'general', '/settings/members': 'members', '/settings/channels': 'channels', '/settings/help-chat': 'help_chat', '/settings/targets': 'targets',
-  '/settings/ai': 'ai', '/settings/saved-replies': 'saved_replies', '/settings/rules': 'rules', '/settings/data': 'data', '/settings/billing': 'billing',
+  '/settings/ai': 'ai', '/settings/saved-replies': 'saved_replies', '/settings/rules': 'rules', '/settings/webhooks': 'webhooks', '/settings/data': 'data', '/settings/billing': 'billing',
 };
 const sectionOf = (item: NavItem): SettingsSection | undefined => sectionByPage[item.to] ?? (item.to.startsWith('/settings/channels') ? 'channels' : undefined);
 
@@ -63,6 +63,8 @@ export function settingsNavGroups(shown: Shown, page: SettingsPath, dots: Dots =
       // Rules route conversations as channels do, so whoever reads channels reads them (#103).
       ...item(messages.rules, '/settings/rules', shown.channels),
       ...item(settingsMessages.conversationFields, '/settings/fields', shown.conversations ?? shown.channels, page === '/settings/fields'),
+      // Only those who change the workspace see webhooks: an address often holds a key.
+      ...item(settingsMessages.webhooks, '/settings/webhooks', shown.general),
       // Autofix shows even on a server without its GitHub App: the page names the settings the operator still needs.
       // While in preview it shows only in a browser that turned it on (autofix-preview.ts).
       ...item(messages.autofix, '/settings/autofix', shown.autofix !== false && autofixPreviewOn()),

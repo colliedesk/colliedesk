@@ -98,7 +98,7 @@ your own, not only the default one: "support@acme.com and billing@acme.com" when
   a teammate reads "An admin can move it." instead.
 - A [test message](email-channel.md#send-yourself-a-test-message), Gmail's forwarding confirmation,
   dropped mail and answers to a `reply+…@` address do not count. A mailbox leaves the
-  line once a customer's mail arrives through it; the line goes away when none is left.
+  line once a customer's mail arrives through it or its forwarding check comes back; the line goes away when none is left.
 - A channel still on its Colliedesk Cloud forwarding address (`…@<name>.colliedesk.com`) has no mailbox
   of yours to move: it is never named, also after you change the workspace address name.
 - On a server that cannot receive replies on its sending domain, the line has no "Replies you send here
@@ -250,6 +250,10 @@ pick it. Ticking several values of one filter shows conversations with any of th
 list further. The menu stays inside the screen and scrolls by itself when its filters do not fit.
 - **Priority**: Urgent, High, Normal, Low.
 - **Assignee**: **Me**, each other teammate, or **Unassigned**.
+- **Group**: **My groups**, each [group](groups.md), or **No group**. The sidebar's **Groups** section opens
+  one group's conversations. In a conversation with a group, **Assignee** lists that group's people first,
+  and moving an open or pending conversation away from its assignee's group
+  [unassigns it](groups.md#who-it-is-assigned-to).
 - **Tags**: conversations with any of the ticked tags. Once you tick two or more, **Has every chosen tag**
   appears; tick it to show only conversations with all of them.
 - **Fields**: one row per [conversation field](conversation-fields.md#filter-and-save-views) of your
@@ -431,6 +435,8 @@ the list's title names the view on screen.
 - A conversation an import keeps in sync with Freshdesk says **Synced from Freshdesk ticket #<number>: reply
   there until your team switches.** Its box opens on **Private note** and **Send reply** stays off until an
   admin selects **I have switched** ([Keep in sync until you switch](import-freshdesk.md#keep-in-sync-until-you-switch)).
+- On the hosted cloud trial, a conversation whose customer the trial may not email yet says why above the box, with
+  what you can do, and **Send reply** stays off; private notes work ([Who you can write to](billing.md#limits-during-the-trial)).
 - Messages support Markdown.
 - **An unsent reply is kept.** What you type stays in this browser for you and that conversation, so a
   reload, the browser's Back or a trip to Settings finds it in the box again. It is removed as soon as you

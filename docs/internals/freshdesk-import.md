@@ -284,7 +284,23 @@ any of them. An undo job holds no key.
 | `knowledge_base_limit` | The knowledge base passes a limit (`KnowledgeBaseLimitError`) | `failed` |
 | `key_unavailable` | The key cannot be opened | `waiting_key` |
 | `no_progress` | Found running after a crash five times without progress in between | `failed` |
+| `end_failed` | The write that closes a run over Freshdesk was refused: the end of an import with its other writes (relinks, the `import_finished` milestone), the start of a sync, the check of a switch, the move from the recent to the full pass, or the wait before failed items. Counted in `end_failures`, apart from the crash count: a rerun ticks progress for every ticket it skips, which clears `attempts_without_progress` | `retry_wait` 1, then 2 minutes; on the third in a row `failed` without those writes, keeping the run's report, or for a switch `sync_paused` (`switch_paused`) with its key and the report with its `status`. A recorded move to the full pass or wait for failed items sets the count back to 0. Never an undo's end: it stays `running`, and the undo runs again after its lease (#978) |
 | `import_error` | Anything else: never retried, the message is kept | `failed` |
+
+An end that writes only the job (a preview that failed, a stop, a failure with its own code) is never `end_failed`:
+waiting would let a preview take the one-active slot, or, with an import active, leave it `previewing` to
+run again for ever. When that write is refused, the end is written again with only the columns that end
+a job (no imported-conversation count), keeping its state and code; the third `end_failed` falls back to
+the same write. A write refused with its report is made once more without it (`withReport`). A job found with `cancel_requested_at` (its cancelled end did not commit) ends `cancelled`
+without asking Freshdesk again.
+
+`status` and `report` of a switch are one: the pause saves both, and when it is written
+again without the report leaves both, so the page never heads a report with missing items "Import complete".
+
+A preview's own end (`previewed`, with the Freshdesk agents it read in `import_people`) does not wait
+to try again: a `previewing` claim does not count toward `no_progress`, so a
+refused write would keep the claim and read Freshdesk again each lease, for ever. It fails at once with
+`end_failed` (`end_failures` 1), written with only the columns that end a job; the person asks again.
 
 ### Lease
 
@@ -354,6 +370,9 @@ base limit: `sync_paused` with the key, one mail; resume runs a pass. Anything e
 the lock held by another import): `syncing` again at the backoff of `retry_wait` (1 minute for the lock),
 `sync_error_*` set; after 24 hours of failures one mail (`sync_error_notified_at`), and it keeps trying.
 A pass that ends clears the error columns and the crash counter.
+A pass whose end the database refuses is one more such error (`end_failed`): the watermark did not move,
+so the next pass lists the same tickets from there, never the whole account. A mail about a refused end leaves
+the database's error out; `error_message` and `sync_error_message` keep it.
 
 **Switch.** `POST /switch` sets `switched_at`, phase `switch` and `queued`: the reply guard lets replies
 through from that moment. The worker runs one last `ModeFull` with its reconcile. OK: `finished`, key
@@ -363,6 +382,7 @@ erased. FAILED or UNVERIFIED: `sync_paused`, phase
 before its reconcile (no API calls, storage cap, knowledge base limit) is `sync_paused`, phase `switch`
 too, but `error_code` is that cause (`sync.state switch_paused`): there is no report to accept, so
 `accept_incomplete` needs `error_code switch_incomplete` and only `POST /switch` again goes on.
+A switch whose end is refused three times in a row stops there as well, with `error_code end_failed`.
 
 **A person's action on a running pass takes the claim.** Stop (cancel), pause, switch and undo null
 `claim_token` in their own update: the running pass gets a lost lease at its next heartbeat (every 30
@@ -420,6 +440,23 @@ number is imported as that, and anything else is not mapped.
   is read once. A sync pass only lists changed tickets: the full run at the switch fills the rest.
 - A dependent field (`nested_field`) is one dropdown per level; which choice belongs under which is not
   kept. A level is not made needed when a choice above it leads to nothing to pick.
+
+## Groups
+
+`freshdesk/ticket-groups.go`; the model is in [groups](groups.md). `GET /api/v2/groups` is documented without
+`agent_ids`, which `GET /api/v2/groups/{id}` has, so a listed group lacking the key is read alone. Tickets
+carry `group_id` on lists, single reads and the archive. `/admin/groups` is not used: only newer accounts
+have it.
+
+- **The ledger is the mapping** (entity `ticket_group`, `meta.created`). A team group with the same name is
+  shared; later runs rename, unarchive and remove nothing.
+- **A sync pass** reads the ledger only, and reads Freshdesk for a group id it has not seen.
+- **Teams that imported before groups existed.** A ledger entry without `meta.group` was never read: the
+  rerun fills it from the list page, an archived ticket is read once (the read it shares with fields), and
+  `updated_at` does not move.
+- **The source group is kept** on `conversations.origin.group` whatever happens here, also when Freshdesk
+  refuses the list (`ticket_groups_unavailable`, status `UNVERIFIED`).
+- **An import does not unassign**: group and assignee both come from Freshdesk.
 
 ## Knowledge base (solutions)
 

@@ -1416,6 +1416,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The workspace's groups (Billing, Technical, …): queues a conversation can belong to, at most one each. Groups sort work, they never limit access: whoever can read conversations still sees every group. Those in use come first by name, then the archived ones. Without `archived` both are listed; `archived=false` lists only the groups in use, `archived=true` only the archived ones. `counts=true` adds `conversations` and `open_conversations` of each group (read for the Settings page; null otherwise). Who is in a group and who is waiting to join (`members`, `waiting`) are listed only to a caller with `team:read`; `member_count` is always given. */
+        get: operations["listGroups"];
+        put?: never;
+        /** @description Adds a group, with its members in the same call. Names are unique ignoring case among the groups in use (409 `group_name_taken`). A workspace keeps at most 100 groups in use and 300 including archived ones (409 `group_limit`). Every id in `agent_ids` must be a team member of this workspace (400). */
+        post: operations["createGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Removes a group for good, only when nothing uses it: no conversation is in it, and no saved view or rule (those in the trash included) names it. Otherwise 409 `group_in_use`; archive the group instead. */
+        delete: operations["deleteGroup"];
+        options?: never;
+        head?: never;
+        /** @description Changes a group: its name or description, whether it is archived, who is in it (`add_agent_ids`, `remove_agent_ids`), or forgets someone waiting to join (`dismiss_waiting`, by `external_id`). An archived group is gone from pickers, the sidebar and rules, but its conversations keep it (shown as archived) and filters and views of it still open; bring it back with `archived: false` (409 `group_name_taken` when another group has its name by now). Someone removed here is not added again by a later import. Send the group's `updated_at` as you last read it when changing `name`, `description` or `archived`; if someone changed it since, nothing changes (409 `changed_elsewhere`). Adding and removing people needs no `updated_at`. */
+        patch: operations["updateGroup"];
+        trace?: never;
+    };
     "/api/v1/conversations/spam": {
         parameters: {
             query?: never;
@@ -2082,6 +2120,25 @@ export interface paths {
         get: operations["getEmailForwardingConfirmation"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{id}/email/forwarding-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Check that the support mailbox forwards here, without waiting for a customer to write: emails a short message with a code to the channel's support address, from the server's own address. When the mailbox forwards it on by itself, `forwarding_check.arrived_at` of the channel's settings (`GET /api/v1/channels/{id}/email`) is set, usually within a minute, and `mail_through_mailbox` becomes true. The message opens no conversation. A check a person forwards by hand proves nothing and is not counted. Five checks per workspace an hour (429 `rate_limited` with Retry-After after that). 404 `channel_not_found` when the id names no email channel of this workspace; 409 `nothing_to_forward` when the support address is itself an address of this server's hosted mail domain, `address_refused` when the mail server refused the support address, `sending_paused` while the workspace's sending is paused, `address_changed` when the support address changed meanwhile; 502 `mail_not_sent` when the message could not leave; 503 `mail_unavailable` on a server without outgoing mail (`forwarding_check.available` false). */
+        post: operations["checkEmailForwarding"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3351,6 +3408,120 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The addresses this workspace sends conversation events to, oldest first. The signing secret is never here: it is answered only by the call that makes or rotates it. Needs `workspace:update`, because an address often holds a key. */
+        get: operations["listWebhooks"];
+        put?: never;
+        /** @description Adds an address and the events it receives. The answer holds the signing secret once; it cannot be read again (rotate it if it is lost). At most 10 webhooks. The address must be public: on the hosted cloud it is https on port 443 or 1024 and up, without a user, password or fragment. A server without a secret key cannot keep a signing secret (409 `no_secret_store`). Refused in a sandbox (409 `sandbox_refused`). Also takes `conversations:read` and `messages:read`: the address is told about conversations. */
+        post: operations["createWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** @description Deletes the webhook with its delivery log, for good. To pause it, turn it off instead. */
+        delete: operations["deleteWebhook"];
+        options?: never;
+        head?: never;
+        /** @description Changes a webhook: its name, address, events, whether customer text is included, and whether it is on. Send the `updated_at` you last read: if someone saved it since, nothing changes and the answer is 409 `changed_elsewhere`. Turning it off marks what still waits as `not_sent` (reason `turned_off`) and records no new events; turn it on again with `enabled: true`. With `include_message` off, what waits, retries and "send again" go without the customer's words. Also takes `conversations:read` and `messages:read`. */
+        patch: operations["updateWebhook"];
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Makes a new signing secret and shows it once. For 24 hours deliveries are signed with both the old and the new secret, so a receiver can change its copy without missing one; a secret replaced by an earlier rotation keeps signing until its own 24 hours end. There is no route that reads a secret. Refused in a sandbox (409 `sandbox_refused`). */
+        post: operations["rotateWebhookSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends one `webhook.test` event with sample data to the webhook's address, waits for the answer (at most 10 seconds) and returns the delivery. It is tried once, never again by itself. Works on a webhook that is off. At most 10 a minute for a workspace (429 `rate_limited`). Refused in a sandbox (409 `sandbox_refused`). */
+        post: operations["testWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** @description The delivery log, newest event first, 30 a page, kept for 30 days: what was sent, each try with its answer code or what went wrong, and when the next try is. The receiver's answer body is never kept. The bodies name conversations and can hold what customers wrote, so it also takes `conversations:read` and `messages:read`. */
+        get: operations["listWebhookDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/deliveries/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Queues deliveries to be sent again, with the same `webhook-id` and the same body: the ones named (at most 100), or with `all_failed` every `failed` and `not_sent` one except tests (`webhook.test`; name a test delivery to send it again). A named one that waits for its next try is tried now. Send one of the two. A webhook that is off answers 409 `webhook_off`. Refused in a sandbox (409 `sandbox_refused`). A body queued with what the customer wrote goes without it once `include_message` is off. Also takes `conversations:read` and `messages:read`. */
+        post: operations["resendWebhookDeliveries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks/polar": {
         parameters: {
             query?: never;
@@ -3544,7 +3715,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description I have switched: Colliedesk becomes where the team answers. Forward the support email to Colliedesk first, so no mail lands in Freshdesk after this. Replies on the synced conversations are allowed at once; the sync stops (a pass running now ends at its next checkpoint), and a last catch-up of the whole account runs with its reconcile report (`sync.state` switching). When the report is OK the key is erased and `sync.state` is switched. When it finds something missing the key is kept and `sync.state` is switch_incomplete (`error_code` switch_incomplete, the report lists what): call this again to try again, or with `accept_incomplete` true to end with that report (the key is erased). When the catch-up stops before its reconcile (Freshdesk has no API calls, the plan's storage or the knowledge base limit) `sync.state` is switch_paused and `error_code` says why: fix it, then call this again. 409 `import_state` when the import is not kept in sync, is already switching, or `accept_incomplete` is sent without a switch that found something missing. */
+        /** @description I have switched: Colliedesk becomes where the team answers. Forward the support email to Colliedesk first, so no mail lands in Freshdesk after this. Replies on the synced conversations are allowed at once; the sync stops (a pass running now ends at its next checkpoint), and a last catch-up of the whole account runs with its reconcile report (`sync.state` switching). When the report is OK the key is erased and `sync.state` is switched. When it finds something missing the key is kept and `sync.state` is switch_incomplete (`error_code` switch_incomplete, the report lists what): call this again to try again, or with `accept_incomplete` true to end with that report (the key is erased). When the catch-up stops before its reconcile (Freshdesk has no API calls, the plan's storage or the knowledge base limit), or the server could not record its end (end_failed), `sync.state` is switch_paused and `error_code` says why: fix it (end_failed needs no fix), then call this again. 409 `import_state` when the import is not kept in sync, is already switching, or `accept_incomplete` is sent without a switch that found something missing. */
         post: operations["switchImport"];
         delete?: never;
         options?: never;
@@ -3564,7 +3735,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter; a dry run lists the help centers earlier runs mapped, `planned` for a portal no run mapped yet). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). When Freshdesk shows a category only on other portals, a run takes its collection off the primary help center where an import put it there: `knowledge_base.taken_off_primary` lists them (a dry run: would take off), each with `collection_id`, `name`, `freshdesk_id` and `help_centers` (`help_center_id`, `name`) it stays on; in a dry run a help center not made yet has no `help_center_id` and its `name` is the portal's. `kept_on_primary` lists those left there, with `reason` placed_by_person (not placed by an import: a person chose where it is shown, or changed the collection before this version, or it was imported from the command line before this version) or help_center_off (`help_centers` names those to turn on, a help center without a custom domain also needs the primary on; then run the import again). `back_on_primary` lists those a run took off and put back as Freshdesk shows them on the primary portal again, `kept_off_primary` those it left off because a person placed them since. An undo report counts the collections it put back on the primary in `kb_collections_back_on_primary` and names those it left off in `kept_kb_collections_off_primary` (a person chose where they are shown). `ticket_fields` (ImportTicketFieldsReport) lists each custom ticket field: what it became, how many tickets had a value at Freshdesk (`source`) and how many are in (`imported`; fewer makes the report FAILED), and `kept_changed_here`, values changed or cleared in Colliedesk, which runs leave alone. `not_mapped` names the fields and the tickets whose values are only on the conversation (`origin.custom_fields`). `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, `links` (`header`, `footer` and `social`, how many links were carried over to the help center's header_links, footer_links and social_links, each group only while the help center had none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became the help center's linkback_url; `already_set`, the groups the help center already had), and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Forums or the sign-in page, the old ticket links while the request form is off, a label it cannot hold, a link the help center has no place for, or a contact link it did not carry), each with `label`, `url` and `reason`. `article_counts` says whether the help center now shows each topic's number of articles: `state` turned_on (the old home page showed a number beside its folders), already_set (the setting was saved before and is kept), not_shown_on_old_portal, or unverified (the page could not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories and folders it does not know are left out) and `folders_with_count` (those that showed a number). `request_form` says whether the import turned on the primary help center's request form (Submit a request and My requests, the help center's `request_form`), read off the old header's and footer's links to its ticket pages (`/support/tickets/new`, `/support/tickets`): `state` turned_on, already_set (the help center had a request form channel, on or off, and it was kept; `detail` starts with `already on` or `kept off`), not_shown_on_old_portal (no ticket link), needs_email (the server cannot send email, so it was not turned on) or unverified (the page could not be read), with `detail`. While the form is on the ticket links are not listed in `not_copied` (the help center's header links its own pages); while it is off they are, with the reason.
+         * @description The reconcile report of the import (`status` OK, FAILED or UNVERIFIED), or while only the recent tickets are in, the interim report (`status` INTERIM, never OK; no Markdown yet). For an undo, what it removed. `format=markdown` answers the report as a Markdown file to download. 404 `report_not_ready` before there is one. `knowledge_base.help_centers` lists each Freshdesk portal and the help center its categories went to (items as in ImportPortalHelpCenter; a dry run lists the help centers earlier runs mapped, `planned` for a portal no run mapped yet). An undo report counts the help centers it removed in `kb_help_centers` and names the ones it kept in `kept_kb_help_centers` (they have a custom domain, or a help chat or web form serves them). When Freshdesk shows a category only on other portals, a run takes its collection off the primary help center where an import put it there: `knowledge_base.taken_off_primary` lists them (a dry run: would take off), each with `collection_id`, `name`, `freshdesk_id` and `help_centers` (`help_center_id`, `name`) it stays on; in a dry run a help center not made yet has no `help_center_id` and its `name` is the portal's. `kept_on_primary` lists those left there, with `reason` placed_by_person (not placed by an import: a person chose where it is shown, or changed the collection before this version, or it was imported from the command line before this version) or help_center_off (`help_centers` names those to turn on, a help center without a custom domain also needs the primary on; then run the import again). `back_on_primary` lists those a run took off and put back as Freshdesk shows them on the primary portal again, `kept_off_primary` those it left off because a person placed them since. An undo report counts the collections it put back on the primary in `kb_collections_back_on_primary` and names those it left off in `kept_kb_collections_off_primary` (a person chose where they are shown). `ticket_fields` (ImportTicketFieldsReport) lists each custom ticket field: what it became, how many tickets had a value at Freshdesk (`source`) and how many are in (`imported`; fewer makes the report FAILED), and `kept_changed_here`, values changed or cleared in Colliedesk, which runs leave alone. `not_mapped` names the fields and the tickets whose values are only on the conversation (`origin.custom_fields`). `ticket_groups` (ImportTicketGroupsReport) lists each Freshdesk group: the group it became, the tickets that were in it (`tickets_source`) against those in it here (`tickets_imported`), and its agents (`members_source`) against those in it (`members_in`), waiting for an account (`members_waiting`) or removed here (`members_removed_here`). Fewer of either makes the report FAILED, and a refused group list makes it UNVERIFIED. `missing_at_source` names groups tickets point at that Freshdesk no longer lists; those tickets keep it in `origin.group`. `portal_home` says what the import carried of the old portal's home page (`/support/home`, read once, after `search_console`'s tokens): `status` OK or UNVERIFIED with the reason in `detail` (it never changes the import's status), `source` the host read, `tabs.home` and `tabs.solutions` each carried, already_set (the help center's label was kept), same_as_default (the label is the help center's own word, so it stays translated), not_copied or not_found, `contact.state` carried, already_set (the help center's contact link was kept), not_found or invalid (found, not carried over: an address the contact link refuses, or Freshdesk's own mailbox) with `contact.kind` mailto or https when one was used, `links` (`header`, `footer` and `social`, how many links were carried over to the help center's header_links, footer_links and social_links, each group only while the help center had none, never the old contact link (a contact page kept out because the help center has a contact link is in `not_copied`); `linkback`, the logo's link when it became the help center's linkback_url; `already_set`, the groups the help center already had), and `not_copied`, the links of the old header and footer it did not copy (a page Colliedesk does not have, such as Forums or the sign-in page, the old ticket links while the request form is off, a label it cannot hold, a link the help center has no place for, or a contact link it did not carry), each with `label`, `url` and `reason`. `article_counts` says whether the help center now shows each topic's number of articles: `state` turned_on (the old home page showed a number beside its folders), already_set (the setting was saved before and is kept), not_shown_on_old_portal, or unverified (the page could not be read), with `detail`, `folders_seen` (the folders the import read that the old home page links; categories and folders it does not know are left out) and `folders_with_count` (those that showed a number). `request_form` says whether the import turned on the primary help center's request form (Submit a request and My requests, the help center's `request_form`), read off the old header's and footer's links to its ticket pages (`/support/tickets/new`, `/support/tickets`): `state` turned_on, already_set (the help center had a request form channel, on or off, and it was kept; `detail` starts with `already on` or `kept off`), not_shown_on_old_portal (no ticket link), needs_email (the server cannot send email, so it was not turned on) or unverified (the page could not be read), with `detail`. While the form is on the ticket links are not listed in `not_copied` (the help center's header links its own pages); while it is off they are, with the reason.
          *     `portal_home.author` says whether the import turned on `show_author` on the primary help center: it reads one public article page of the old portal (`/support/solutions/articles/<id>`) and looks for the author's name outside the article's text; `state` turned_on, already_set (the help center's setting was kept), not_shown_on_old_portal or unverified (no article to check, or the page could not be read), `detail` the page read or why it was not checked, and `unlinked` how many imported articles have a Freshdesk author who is not on the team (they show no author until that person is invited and the import runs again).
          *     `links` is the section on the old Freshdesk help center addresses and the Freshdesk links in imported articles, translations and saved replies. Each article or collection leads to the help center that shows it (`<primary address>/<handle>/…` for a portal's help center, or that help center's own custom domain once active): for a link inside an article, the help center showing that article when it shows the item too, else the primary, else the other help centers in the order of `GET /api/v1/help-centers`. A help center counts only while it is on and serves its address (the primary, one with an active custom domain once the workspace is past its Cloud trial, or one below the primary while the primary is on); an item shown only on help centers that are off is left with reason `help_center_off`, and `detail` names the help centers to turn on before running the import again. A link an earlier run wrote to a help center that no longer shows the article (`<help center address>/a/<number>`), or, inside an article, to another help center than the article's own while that one is on and shows both, is written again to the one picked as above, while the item is unchanged since the import. `help_center` stays the primary's address; `help_centers` lists every help center an old address or link leads to, each with `help_center_id`, `name`, `address`, `open` (it serves its address now) and `redirected` (how many old addresses lead to it); a help center that shows an item but is off is listed with `open` false and `redirected` 0, and `detail` names it. `old_addresses` (`found`, `redirected`, `languages`, `unmapped` with `path` and `reason`), `rewritten` (`articles`, `translations`, `saved_replies`, `links`) and `left` (`entity`, `freshdesk_id`, `url`, `reason`) count the old addresses and list the links left as written; a reason is not_imported, not_public, changed_in_colliedesk, help_center_off, no_server_address, no_new_page, request_form_off (a link to the old ticket form or ticket list while the primary's request form is off; while it is on such a link points at `<primary address>/requests/new` or `/requests`), unknown_host or write_failed.
          */
@@ -4327,7 +4498,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Records what the team said about itself on the About your team screens, which shape the setup plan (`GET /api/v1/workspace/setup`): how many agents, the help desk they use now, tickets a month, the month their current plan renews and what hurts most. Only the fields sent change; `null` clears an answer; an empty object records that the questions were skipped. Every answer is optional. A self-hosted workspace keeps its answers the same way. 422 `validation_failed` names each field with how to fix it. */
+        /** @description Records what the team said about itself on About your team and in Move my data for me, which shape the setup plan (`GET /api/v1/workspace/setup`): how many agents, the help desk they use now, tickets a month, the month their current plan renews and what hurts most. Only the fields sent change; `null` clears an answer; an empty object records that the questions were skipped. Every answer is optional. A self-hosted workspace keeps its answers the same way. 422 `validation_failed` names each field with how to fix it. */
         patch: operations["setOnboardingAnswers"];
         trace?: never;
     };
@@ -7492,6 +7663,12 @@ export interface components {
             ticket_fields_access?: components["schemas"]["ImportAccess"];
             /** @description The custom ticket fields of the account and what each becomes; missing on a preview made before fields were imported. When `ticket_fields_access` is refused the fields' values are kept on their conversations as imported text and the report is UNVERIFIED at best. */
             ticket_fields?: components["schemas"]["ImportTicketFieldPreview"][];
+            groups_access?: components["schemas"]["ImportAccess"];
+            /** @description The groups of the account and how many agents each holds; missing on a preview made before groups were imported. When `groups_access` is refused the tickets keep their group only as imported text and the report is UNVERIFIED at best. */
+            groups?: {
+                name: string;
+                members: number;
+            }[];
             /** @description The help center each Freshdesk portal would become, the portal with the most categories on the primary help center first; empty when the categories name no portal. Missing on a preview made before portals became help centers. The preview cannot see an earlier import: the import keeps the help centers an earlier run made. */
             help_centers?: components["schemas"]["ImportPortalHelpCenter"][];
             /** @description X-Ratelimit-Total; 0 when Freshdesk sent none */
@@ -7559,7 +7736,7 @@ export interface components {
              * @enum {string|null}
              */
             status: "OK" | "FAILED" | "UNVERIFIED" | null;
-            /** @description Why a job failed or waits: freshdesk_key_rejected, freshdesk_needs_admin_key, freshdesk_plan_no_api (the Freshdesk Free plan, or an ended trial of a higher plan, has no API calls), freshdesk_unavailable, import_running_elsewhere, retrying_failed_items, storage_cap, knowledge_base_limit, key_unavailable, no_progress, import_error, or switch_incomplete (the last reconcile of `POST /api/v1/imports/{id}/switch` found something missing; the report lists it). */
+            /** @description Why a job failed or waits: freshdesk_key_rejected, freshdesk_needs_admin_key, freshdesk_plan_no_api (the Freshdesk Free plan, or an ended trial of a higher plan, has no API calls), freshdesk_unavailable, import_running_elsewhere, retrying_failed_items, storage_cap, knowledge_base_limit, key_unavailable, no_progress, import_error, end_failed (the server could not record the end of the import; it waits and tries again, then fails with what was imported kept, or pauses a switch with its key kept; a preview whose result it could not record fails with it at once), or switch_incomplete (the last reconcile of `POST /api/v1/imports/{id}/switch` found something missing; the report lists it). */
             error_code: string | null;
             error_message: string | null;
             /** @description How many conversations of the Freshdesk account were in the workspace when the import ended (what an undo removes, less what the team changed since); null while it runs and for an undo. */
@@ -7590,7 +7767,7 @@ export interface components {
         /** @description Where the sync with Freshdesk stands. Times are UTC. Replies to customers on the synced conversations are refused while `state` is importing, on, running, paused or waiting_key. */
         ImportSync: {
             /**
-             * @description importing: the first import still runs; the sync starts when it ends. on: in sync, waiting for the next pass. running: a pass runs now. paused: no pass runs (`last_error_code` says when it paused by itself; `POST /api/v1/imports/{id}/sync` goes on). waiting_key: Freshdesk refused the key, or the server lost it; `PUT /api/v1/imports/{id}/key` goes on. switching: the team chose I have switched and the last catch-up and reconcile run. switch_incomplete: that reconcile found something missing (the report lists it); switch again to try again, or with `accept_incomplete`. switch_paused: the last catch-up stopped before its reconcile (`error_code` plan_no_api, storage_cap or knowledge_base_limit, `error_message` says what to do); fix that and switch again, `accept_incomplete` is refused. switched: done, the key is erased. stopped: the sync was cancelled; the key is erased.
+             * @description importing: the first import still runs; the sync starts when it ends. on: in sync, waiting for the next pass. running: a pass runs now. paused: no pass runs (`last_error_code` says when it paused by itself; `POST /api/v1/imports/{id}/sync` goes on). waiting_key: Freshdesk refused the key, or the server lost it; `PUT /api/v1/imports/{id}/key` goes on. switching: the team chose I have switched and the last catch-up and reconcile run. switch_incomplete: that reconcile found something missing (the report lists it); switch again to try again, or with `accept_incomplete`. switch_paused: the last catch-up stopped before its reconcile (`error_code` plan_no_api, storage_cap or knowledge_base_limit) or the server could not record its end (end_failed); `error_message` says what to do. Then switch again; `accept_incomplete` is refused. switched: done, the key is erased. stopped: the sync was cancelled; the key is erased.
              * @enum {string}
              */
             state: "importing" | "on" | "running" | "paused" | "waiting_key" | "switching" | "switch_incomplete" | "switch_paused" | "switched" | "stopped";
@@ -7608,7 +7785,7 @@ export interface components {
             changed_last_pass: number | null;
             /** @description Freshdesk tickets not in sync yet: those a running pass has still to do, and those that failed and are tried again on every pass. */
             behind: number | null;
-            /** @description Why the last pass did not end, or why the sync paused: freshdesk_key_rejected, freshdesk_needs_admin_key, freshdesk_plan_no_api, storage_cap, freshdesk_unavailable, import_running_elsewhere, key_unavailable or import_error. Cleared by a pass that ends. */
+            /** @description Why the last pass did not end, or why the sync paused: freshdesk_key_rejected, freshdesk_needs_admin_key, freshdesk_plan_no_api, storage_cap, freshdesk_unavailable, import_running_elsewhere, key_unavailable, end_failed (the server could not record the pass; the next one lists the same changes again) or import_error. Cleared by a pass that ends. */
             last_error_code: string | null;
             last_error_message: string | null;
             /** Format: date-time */
@@ -11315,6 +11492,8 @@ export interface components {
             search?: string;
             /** @description Conditions on field values, each as the `field` query of GET /api/v1/conversations writes them. */
             field?: string[];
+            /** @description Groups, each a group id, `mine` or `none`, as the `group` query of GET /api/v1/conversations. */
+            group?: string[];
             /** @description overdue (a running response target is past), due_soon (one is within warn_before_minutes of its target). */
             sla?: ("overdue" | "due_soon")[];
             satisfaction?: components["schemas"]["SatisfactionFilter"][];
@@ -11444,6 +11623,11 @@ export interface components {
             priority?: components["schemas"]["Priority"] | null;
             /** @description Set without telling the customer: no notice, no rating request. */
             status?: components["schemas"]["ConversationStatus"] | null;
+            /**
+             * Format: uuid
+             * @description A group of the workspace to put the conversation in; null puts it in none. The group is set before the assignee. A rule that assigns no one removes an assignee who is not in the group, as PATCH /api/v1/conversations/{id} does.
+             */
+            group_id?: string | null;
         };
         ArrivalRuleInput: {
             name: string;
@@ -11494,6 +11678,8 @@ export interface components {
             }[];
             priority: components["schemas"]["Priority"] | null;
             status: components["schemas"]["ConversationStatus"] | null;
+            /** @description The group it puts the conversation in; null when it does not. */
+            group?: null | components["schemas"]["ConversationGroup"];
         };
         ArrivalRule: {
             /** Format: uuid */
@@ -11521,8 +11707,8 @@ export interface components {
             last_error: string | null;
             /** Format: date-time */
             last_error_at: string | null;
-            /** @description agent_inactive: the person it assigns is deactivated, so it skips assigning. no_actions: its tags were deleted and it does nothing left; give it an action or delete it. */
-            warnings: ("agent_inactive" | "no_actions")[];
+            /** @description agent_inactive: the person it assigns is deactivated, so it skips assigning. group_archived: the group it puts conversations in is archived, so it skips that. no_actions: its tags were deleted and it does nothing left; give it an action or delete it. */
+            warnings: ("agent_inactive" | "group_archived" | "no_actions")[];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -11536,6 +11722,24 @@ export interface components {
              * @description When a deleted rule is removed for good.
              */
             purges_at: string | null;
+        };
+        TrialReplyRefusal: {
+            /**
+             * @description The error code the send route would answer.
+             * @enum {string}
+             */
+            code: "trial_outbound_restricted" | "trial_outbound_limit";
+            /**
+             * @description The `reason` of that error (see Error); null when it has none.
+             * @enum {string|null}
+             */
+            reason: "contact_address_differs" | "mail_not_via_hosted_address" | "sender_authentication_failed" | "address_not_confirmed" | null;
+            /** @description Why the reply cannot go now, for a person to read. */
+            why: string;
+            /** @description What lets it go: verifying the sending domain needs channels:update, choosing a plan needs billing:manage. */
+            what_to_do: string;
+            /** @description Only on trial_outbound_limit: when the trial takes a reply again; null otherwise. */
+            retry_after_seconds: number | null;
         };
         /** @description One rule that ran on the conversation, named as it was then. */
         ArrivalRuleRun: {
@@ -11561,7 +11765,13 @@ export interface components {
             outcome: "applied" | "failed";
             applied: {
                 /** @enum {string} */
-                action: "assign" | "add_tags" | "priority" | "status";
+                action: "assign" | "add_tags" | "priority" | "status" | "group" | "unassign";
+                /** @description With group. */
+                group?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
                 /** @description With assign. */
                 agent?: {
                     /** Format: uuid */
@@ -11579,12 +11789,17 @@ export interface components {
             }[];
             skipped: {
                 /** @enum {string} */
-                action: "assign";
+                action: "assign" | "group";
                 /**
-                 * @description agent_inactive: the person is deactivated.
+                 * @description agent_inactive: the person is deactivated. group_archived: the group is archived.
                  * @enum {string}
                  */
-                reason: "agent_inactive";
+                reason: "agent_inactive" | "group_archived";
+                group?: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
                 agent?: {
                     /** Format: uuid */
                     id: string;
@@ -11608,7 +11823,7 @@ export interface components {
         OnboardingTicketsPerMonthOrNull: "under_100" | "100_500" | "500_2000" | "over_2000" | null;
         /** @enum {string|null} */
         OnboardingPainOrNull: "cost" | "slow_replies" | "too_complex" | "missing_features" | "switching_effort" | "other" | null;
-        /** @description What the team said on the About your team screens; null is a question not answered. */
+        /** @description What the team said on About your team and in Move my data for me; null is a question not answered. */
         OnboardingAnswers: {
             agent_count: number | null;
             current_tool: components["schemas"]["OnboardingCurrentToolOrNull"];
@@ -14088,7 +14303,7 @@ export interface components {
         /** @description A color as #rrggbb; answers are lowercase. */
         ThemeColor: string | null;
         /**
-         * @description A font stack of the reader's own system: nothing is downloaded. Null is the default (system-sans for text, classic-serif for headings).
+         * @description A font stack of the reader's own system, except the serif stacks (classic-serif, transitional-serif), which start with Noto Serif that the help center serves itself in the languages whose letters it has (Latin and Cyrillic), so a heading has one typeface on every device. Null is the default (system-sans for text, classic-serif for headings).
          * @enum {string|null}
          */
         ThemeFont: "system-sans" | "humanist-sans" | "geometric-sans" | "classic-serif" | "transitional-serif" | "rounded-sans" | "mono" | null;
@@ -14470,6 +14685,8 @@ export interface components {
              * @enum {string|null}
              */
             synced_from?: "freshdesk" | null;
+            /** @description What POST /conversations/{id}/messages would refuse a reply without `cc` or files with now, because the workspace is on the trial, so nobody writes a reply that cannot go. null when the trial would take it, and always null for a workspace that is not on the trial. A reply into an open live chat is taken. Notes always work. Only on GET /conversations/{id}; missing in lists and on a change's answer. */
+            trial_reply_refusal?: null | components["schemas"]["TrialReplyRefusal"];
             /** @description The arrival rules that ran when the customer's message opened it, oldest first: the one that matched, after any that failed and were skipped. Only on GET /conversations/{id}; missing when none ran. */
             arrival_rules?: components["schemas"]["ArrivalRuleRun"][];
             /** @description The rules after a wait that ran on it, oldest first, each with its wait. Only on GET /conversations/{id}; missing when none ran. */
@@ -14502,6 +14719,8 @@ export interface components {
             priority: components["schemas"]["Priority"];
             /** Format: uuid */
             assignee_id: string | null;
+            /** @description The group it is in; null when it is in none. */
+            group?: null | components["schemas"]["ConversationGroup"];
             tags: components["schemas"]["Tag"][];
             channel: components["schemas"]["ConversationChannel"];
             /** @description The channel the conversation came through and the one its replies leave through; null for one that came through none (started by a team member, imported, a problem report) and has no channel to reply through. */
@@ -14564,6 +14783,13 @@ export interface components {
             first_response_due_at: string | null;
             cc: string[];
             forwarded_to: string[];
+            /** @description The group the ticket was in at the source; missing when it was in none or the import predates groups. */
+            group?: {
+                /** @description The source's id of the group */
+                id: string;
+                /** @description The source's name of the group; empty when the source no longer has it. */
+                name: string;
+            };
             /** @description The values of the source's ticket fields that no Colliedesk field holds (a type that cannot be mapped, or a value that does not fit it), as the source gave them. Missing when there are none, and from the rows of the conversation list: read the conversation to get them. */
             custom_fields?: {
                 /** @description The source's name of the field */
@@ -14588,6 +14814,114 @@ export interface components {
                 /** Format: date-time */
                 closed_at: string | null;
             };
+        };
+        ConversationGroup: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            archived: boolean;
+        };
+        GroupMember: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            email: string;
+            /** @description false: deactivated. They keep their place in the group and are not offered conversations. */
+            active: boolean;
+        };
+        /** @description Someone an import found in the group who has no account here yet. They join it as soon as they do. */
+        GroupWaiting: {
+            /** @description Their id in the source */
+            external_id: string;
+            name: string;
+            email: string;
+            /** @description An invite to their address is pending. */
+            invited: boolean;
+            /** @description The source had them as inactive at the last import: they may have left, so invite them only on purpose. */
+            inactive_at_source: boolean;
+        };
+        Group: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string;
+            /** @description The caller is in it. */
+            mine: boolean;
+            /** Format: date-time */
+            archived_at: string | null;
+            /** @description The people in it, deactivated ones included. */
+            member_count: number;
+            /** @description null without `team:read`. */
+            members: components["schemas"]["GroupMember"][] | null;
+            /** @description null without `team:read`. */
+            waiting: components["schemas"]["GroupWaiting"][] | null;
+            /** @description With counts=true: open and pending conversations in it. */
+            open_conversations: number | null;
+            /** @description With counts=true: every conversation in it. */
+            conversations: number | null;
+            /**
+             * @description The import that created it
+             * @enum {string|null}
+             */
+            imported_from: "freshdesk" | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        GroupList: {
+            items: components["schemas"]["Group"][];
+            /** @description The most groups a workspace keeps in use */
+            limit: number;
+        };
+        GroupInput: {
+            name: string;
+            description?: string;
+            agent_ids?: string[];
+        };
+        GroupChange: {
+            /**
+             * Format: date-time
+             * @description Required with name, description or archived.
+             */
+            updated_at?: string;
+            name?: string;
+            description?: string;
+            archived?: boolean;
+            add_agent_ids?: string[];
+            remove_agent_ids?: string[];
+            /** @description external_id of people waiting to join */
+            dismiss_waiting?: string[];
+        };
+        ImportTicketGroupsReport: {
+            groups: {
+                /** @description Freshdesk's id of the group */
+                external_id: string;
+                name: string;
+                /**
+                 * Format: uuid
+                 * @description null in a dry run and for a group that could not be made
+                 */
+                group_id: string | null;
+                /** @description This import created the group */
+                created: boolean;
+                /** @description Tickets in the group at Freshdesk */
+                tickets_source: number;
+                tickets_imported: number;
+                /** @description Tickets whose group a person, an agent or a rule changed here; runs leave them. */
+                kept_changed_here: number;
+                /** @description Agents in the group at Freshdesk */
+                members_source: number;
+                members_in: number;
+                /** @description Without an account here yet */
+                members_waiting: number;
+                /** @description Removed or dismissed in Colliedesk; runs do not add them back */
+                members_removed_here: number;
+                /** @description What differs from Freshdesk, or empty */
+                note: string;
+            }[];
+            missing_at_source: {
+                external_id: string;
+                tickets: number;
+            }[];
         };
         /** @enum {string} */
         ConversationFieldType: "text" | "number" | "dropdown" | "date";
@@ -14749,6 +15083,11 @@ export interface components {
                 status?: components["schemas"]["SettableConversationStatus"];
                 /** Format: uuid */
                 assignee_id?: string | null;
+                /**
+                 * Format: uuid
+                 * @description As on PATCH /api/v1/conversations/{id}: puts them all in that group, or null takes them out. An open or pending one whose assignee is not in the group loses the assignee unless `assignee_id` is sent here too; `unassigned` in the answer counts them.
+                 */
+                group_id?: string | null;
                 add_tag_ids?: string[];
                 remove_tag_ids?: string[];
                 /** @description false sets the status without telling the customers (the channels' status notices) and without asking them for a rating; a caller without messages:send is refused when one would be told or asked. true by default. */
@@ -14759,6 +15098,8 @@ export interface components {
             updated: number;
             /** @description How many customers its status change tells in their chats, a few seconds after it commits, or asks for a rating by email an hour later; 0 for a quiet change or no status. */
             told?: number;
+            /** @description How many lost their assignee because the change moved them to a group that person is not in. */
+            unassigned?: number;
         };
         ConversationPage: {
             items: components["schemas"]["Conversation"][];
@@ -15248,8 +15589,9 @@ export interface components {
         };
         EmailChannelSettings: {
             mail_switch: components["schemas"]["EmailMailSwitch"];
-            /** @description Whether customer mail has arrived on this channel through its support mailbox (forwarded here, or read from its connected Gmail inbox, under the current support address). Until it has, new customer mail may still arrive in the team's old help desk, and the inbox says so. A test message, Gmail's forwarding confirmation, an answer to a `reply+…@` address, dropped mail and mail under an earlier support address do not count. False without a channel. */
+            /** @description Whether customer mail has arrived on this channel through its support mailbox (forwarded here, or read from its connected Gmail inbox, under the current support address). Until it has, new customer mail may still arrive in the team's old help desk, and the inbox says so. A forwarding check that came back counts too: it passed the same mailbox. A test message, Gmail's forwarding confirmation, an answer to a `reply+…@` address, dropped mail and mail under an earlier support address do not count. False without a channel. */
             mail_through_mailbox: boolean;
+            forwarding_check: components["schemas"]["ForwardingCheck"];
             /**
              * @description Where a customer's answer to a reply goes while `mail_through_mailbox` is false. `colliedesk`: replies carry `Reply-To: reply+<token>@<server's sending domain>`, which this server receives, so the answer joins the conversation. `support_mailbox`: this server does not receive mail on its sending domain, so the answer goes to the support address and reaches Colliedesk only once that mailbox forwards here.
              * @enum {string}
@@ -15281,6 +15623,30 @@ export interface components {
             /** Format: uri */
             inbound_url: string;
             smtp: components["schemas"]["SMTPStatus"];
+        };
+        /** @description The latest forwarding check of the channel's current support address (`POST /api/v1/channels/{id}/email/forwarding-check`). */
+        ForwardingCheck: {
+            /** @description Whether a check can be sent: this server sends mail, and the support address is a mailbox of the team's own. False without a channel. */
+            available: boolean;
+            /**
+             * Format: date-time
+             * @description When the latest check left; null when none was sent.
+             */
+            sent_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the first mail after it came through the mailbox: the check itself, or a customer's email, which proves the same. Null while none did.
+             */
+            arrived_at: string | null;
+        };
+        ForwardingCheckSent: {
+            /**
+             * Format: email
+             * @description The channel's support address.
+             */
+            sent_to: string;
+            /** Format: date-time */
+            sent_at: string;
         };
         /** @description Mail to the knowledge base address dropped over an hourly cap, counted per sender, reason and hour (UTC). */
         KBAddressDrop: {
@@ -15819,7 +16185,7 @@ export interface components {
              * @enum {string}
              */
             status: "created" | "threaded" | "duplicate" | "dropped" | "held";
-            /** @description Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, channel_removed, unknown_recipient (no conversation for a reply+<token>@MAIL_FROM_DOMAIN recipient); for the knowledge base address: sender_not_verified (the trusted receiving server did not vouch for the From domain), sender_not_member, sender_not_permitted (the member's roles lack kb_articles:create), no_collection, invalid_content (the body is too long for an article), plan_limit (the plan's articles or storage are used up), sender_hourly_cap (the member's mail made as many drafts in the last hour as the server's kb_email.max_per_sender_per_hour), workspace_hourly_cap (the workspace's mail made as many drafts in the last hour as kb_email.max_per_workspace_per_hour). A drop over a cap is listed in `kb_address_drops` of the email settings. Why it was held: channel_off. */
+            /** @description Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, forwarding_check (the channel's forwarding check came back through its mailbox), channel_removed, unknown_recipient (no conversation for a reply+<token>@MAIL_FROM_DOMAIN recipient); for the knowledge base address: sender_not_verified (the trusted receiving server did not vouch for the From domain), sender_not_member, sender_not_permitted (the member's roles lack kb_articles:create), no_collection, invalid_content (the body is too long for an article), plan_limit (the plan's articles or storage are used up), sender_hourly_cap (the member's mail made as many drafts in the last hour as the server's kb_email.max_per_sender_per_hour), workspace_hourly_cap (the workspace's mail made as many drafts in the last hour as kb_email.max_per_workspace_per_hour). A drop over a cap is listed in `kb_address_drops` of the email settings. Why it was held: channel_off. */
             reason: string | null;
             /**
              * Format: uuid
@@ -16428,6 +16794,202 @@ export interface components {
             code: string;
             message: string;
         };
+        /**
+         * @description conversation.created: a conversation was opened (one that started in Spam: when it first leaves Spam). conversation.assigned: its assignee changed, removing one included. conversation.status_changed: its status changed (resolved, reopened, spam). conversation.customer_replied: its customer wrote after the first message.
+         * @enum {string}
+         */
+        WebhookEventType: "conversation.created" | "conversation.assigned" | "conversation.status_changed" | "conversation.customer_replied";
+        WebhookList: {
+            items: components["schemas"]["Webhook"][];
+            /** @description The most webhooks a workspace may have. */
+            limit: number;
+            /** @description false: the server has no secret key, so no webhook can be made until its operator adds one. */
+            can_store_secrets: boolean;
+        };
+        Webhook: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            url: string;
+            events: components["schemas"]["WebhookEventType"][];
+            /** @description Also send what the customer wrote (conversation.customer_replied only, plain text). */
+            include_message: boolean;
+            enabled: boolean;
+            /**
+             * @description person: turned off by the team. failing: nothing succeeded for 3 days. gone: the address answered 410. restored: the workspace was restored from a backup.
+             * @enum {string|null}
+             */
+            off_reason: "person" | "failing" | "gone" | "restored" | null;
+            /** Format: date-time */
+            off_at: string | null;
+            /** Format: date-time */
+            last_success_at: string | null;
+            /**
+             * Format: date-time
+             * @description The first failure since the last success.
+             */
+            failing_since: string | null;
+            /** @description Deliveries that wait to be sent. */
+            waiting: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WebhookCreate: {
+            name: string;
+            url: string;
+            events: components["schemas"]["WebhookEventType"][];
+            /**
+             * @description Also send the text the customer wrote. It is customer data leaving Colliedesk. The subject is always sent, and the subject of a chat is the start of the customer's first message.
+             * @default false
+             */
+            include_message: boolean;
+        };
+        WebhookChange: {
+            /** Format: date-time */
+            updated_at: string;
+            name?: string;
+            url?: string;
+            events?: components["schemas"]["WebhookEventType"][];
+            include_message?: boolean;
+            enabled?: boolean;
+        };
+        /**
+         * @description queued: waits for its first or next try. sent: answered 2xx. failed: every try failed, or the address answered 410. not_sent: it never got a try that counts (turned off, workspace locked, too old).
+         * @enum {string}
+         */
+        WebhookDeliveryStatus: "queued" | "sent" | "failed" | "not_sent";
+        WebhookAttempt: {
+            /** Format: date-time */
+            at: string;
+            /** @description The HTTP status the address answered; null when it did not answer. */
+            code: number | null;
+            /**
+             * @description What went wrong when there is no 2xx answer to read a code from.
+             * @enum {string|null}
+             */
+            error: "timeout" | "unreachable" | "blocked_address" | "tls" | "redirect" | "internal" | null;
+            ms: number;
+        };
+        WebhookDelivery: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The `webhook-id` header and the body's `id`; the same on every try and every resend.
+             */
+            event_id: string;
+            /** @description A WebhookEventType, or webhook.test. */
+            type: string;
+            conversation: null | {
+                /** Format: uuid */
+                id: string;
+                /** @description The conversation's code, such as #12. */
+                ref: string;
+            };
+            status: components["schemas"]["WebhookDeliveryStatus"];
+            /**
+             * @description Why it failed or was not sent.
+             * @enum {string|null}
+             */
+            reason: "exhausted" | "gone" | "turned_off" | "workspace_locked" | "expired" | "restored" | null;
+            attempts: number;
+            log: components["schemas"]["WebhookAttempt"][];
+            /** Format: date-time */
+            next_attempt_at: string | null;
+            /** @description The exact bytes sent (JSON, see WebhookEvent); null before the first try. */
+            body: string | null;
+            /**
+             * Format: date-time
+             * @description When the change happened.
+             */
+            created_at: string;
+        };
+        /** @description The body of a delivery, version 1. It is public: fields are only ever added. It is signed as Standard Webhooks (headers webhook-id, webhook-timestamp, webhook-signature). Delivery is at least once and may arrive out of order: use `id` to drop repeats and `created_at` to order them. */
+        WebhookEvent: {
+            /** Format: uuid */
+            id: string;
+            /** @description A WebhookEventType, or webhook.test. */
+            type: string;
+            /** @enum {integer} */
+            version: 1;
+            /**
+             * Format: date-time
+             * @description When the change happened.
+             */
+            created_at: string;
+            workspace: {
+                /** Format: uuid */
+                id: string;
+                slug: string;
+                name: string;
+            };
+            data: {
+                conversation: components["schemas"]["WebhookConversation"];
+                /** @description Only on conversation.assigned (assignee) and conversation.status_changed (status): what changed. */
+                changes?: {
+                    assignee?: {
+                        from: null | components["schemas"]["WebhookPerson"];
+                        to: null | components["schemas"]["WebhookPerson"];
+                    };
+                    status?: {
+                        from: components["schemas"]["ConversationStatus"];
+                        to: components["schemas"]["ConversationStatus"];
+                        /** @description Who changed it, as StatusChange.by: agent, token, customer, rule, auto_close and so on. Skip your own changes to avoid a loop. */
+                        by: string;
+                    };
+                };
+                /** @description Only on conversation.customer_replied. body and truncated only when the webhook includes what the customer wrote. */
+                message?: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: date-time */
+                    created_at: string;
+                    /** @description Plain text, at most 64 KB. */
+                    body?: string;
+                    truncated?: boolean;
+                };
+            };
+        };
+        WebhookPerson: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        WebhookConversation: {
+            /** Format: uuid */
+            id: string;
+            ref: string;
+            subject: string;
+            status: components["schemas"]["ConversationStatus"];
+            priority: components["schemas"]["Priority"];
+            channel: components["schemas"]["ConversationChannel"];
+            tags: string[];
+            assignee: null | {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                email: string;
+            };
+            /** @description The group of the conversation, also an archived one. */
+            group: null | {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            contact: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                email: string | null;
+                organization: string | null;
+            };
+            /** Format: uri */
+            url: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
         Error: {
             error: {
                 code: string;
@@ -16536,10 +17098,10 @@ export interface components {
                 /** @description Only on trial_outbound_restricted caused by Cc: exactly the addresses the trial refused to copy. */
                 refused_cc?: string[];
                 /**
-                 * @description Only on trial_outbound_restricted when the customer did write, but the trial cannot count the mail. `contact_address_differs`: the customer wrote from another address than the contact's (a contact merged into this one), and the reply would go to `reply_to`, which never wrote. `mail_not_via_hosted_address`: the mail was posted to the workspace's own inbound URL, or read from its connected Gmail inbox (where the account can add any message), not received at its hosted forwarding address, so nothing proves who sent it. `sender_authentication_failed`: the mail arrived at the forwarding address but failed sender verification (SPF, DKIM or DMARC).
+                 * @description Only on trial_outbound_restricted when the customer did write, but the trial cannot count the mail. `contact_address_differs`: the customer wrote from another address than the contact's (a contact merged into this one), and the reply would go to `reply_to`, which never wrote. `mail_not_via_hosted_address`: the mail was posted to the workspace's own inbound URL, or read from its connected Gmail inbox (where the account can add any message), not received at its hosted forwarding address, so nothing proves who sent it. `sender_authentication_failed`: the mail arrived at the forwarding address but failed sender verification (SPF, DKIM or DMARC). `address_not_confirmed`: the customer typed the address (a web form, a help chat), so nothing proves it is theirs.
                  * @enum {string}
                  */
-                reason?: "contact_address_differs" | "mail_not_via_hosted_address" | "sender_authentication_failed";
+                reason?: "contact_address_differs" | "mail_not_via_hosted_address" | "sender_authentication_failed" | "address_not_confirmed";
                 /** @description Only with reason contact_address_differs: the address the reply would go to. */
                 reply_to?: string;
                 /** @description Only on order_stale: the collections under the parent now, in their current order. */
@@ -17211,7 +17773,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Permission or CSRF check failed. A caller without the operation's permission gets error code `permission_missing` with `missing_permissions`, `missing_from` (`token` or `person`) and `ask` (who in the workspace holds them); an agent token on an action only a person makes gets `person_only` with `where`. On `POST /conversations/{id}/messages` a trial workspace gets error code `trial_outbound_restricted` for a reply to a conversation the customer did not start (unless it verified its sending domain), or for a `cc` address the customer never wrote from or copied (then `refused_cc` lists them), or when the customer wrote from another address than the contact's after a merge (then `reason` is `contact_address_differs` and `reply_to` names the contact's address). When the customer wrote but the mail does not count, `reason` says why: `mail_not_via_hosted_address` (posted to the workspace's own inbound URL, or read from its Gmail inbox) or `sender_authentication_failed` (sender verification failed). Nothing was stored. */
+        /** @description Permission or CSRF check failed. A caller without the operation's permission gets error code `permission_missing` with `missing_permissions`, `missing_from` (`token` or `person`) and `ask` (who in the workspace holds them); an agent token on an action only a person makes gets `person_only` with `where`. On `POST /conversations/{id}/messages` a trial workspace gets error code `trial_outbound_restricted` for a reply to a conversation the customer did not start (unless it verified its sending domain), or for a `cc` address the customer never wrote from or copied (then `refused_cc` lists them), or when the customer wrote from another address than the contact's after a merge (then `reason` is `contact_address_differs` and `reply_to` names the contact's address). When the customer wrote but the mail does not count, `reason` says why: `mail_not_via_hosted_address` (posted to the workspace's own inbound URL, or read from its Gmail inbox), `sender_authentication_failed` (sender verification failed) or `address_not_confirmed` (the customer typed the address in a web form or help chat). Nothing was stored. `trial_reply_refusal` of GET /conversations/{id} says the same before a reply is written. */
         Error403: {
             headers: {
                 [name: string]: unknown;
@@ -20169,6 +20731,8 @@ export interface operations {
                 channel_id?: string;
                 /** @description Conversations by the values of their fields (`GET /api/v1/conversation-fields`): up to 20 conditions, comma-separated. `<field id>.<option id>`: that option of a dropdown. `<field id>.none` / `<field id>.any`: empty / holds a value. `<field id>.is.<text>`: the value is exactly this text, ignoring case and surrounding spaces (percent-encode commas, `%` and dots of the text). `<field id>.min.<value>` / `<field id>.max.<value>`: a number or a date (YYYY-MM-DD) at least / at most this, included; refused on text and dropdown fields. Conditions on one field match any of them (a `min` and a `max` together make a range); conditions on different fields all apply. An unknown field or option is 400, one of another workspace included; an archived field or option still filters. */
                 field?: string;
+                /** @description Conversations by the group they are in (`GET /api/v1/groups`), comma-separated: a group id, `mine` (any group the caller is in) or `none` (no group). Several match any of them. An id this workspace has no group for is 400; an archived group still filters. */
+                group?: string;
                 created_after?: string;
                 created_before?: string;
                 updated_after?: string;
@@ -20361,6 +20925,11 @@ export interface operations {
                     priority?: components["schemas"]["Priority"];
                     /** Format: uuid */
                     assignee_id?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Puts the conversation in a group, or null takes it out. On an open or pending conversation whose assignee is not in the new group the assignee is removed too, unless this call names `assignee_id` (then that one is kept) or the new group has no one in it. A resolved or closed conversation keeps the person who handled it. An archived group, or one of another workspace, is 400.
+                     */
+                    group_id?: string | null;
                     tag_ids?: string[];
                     /** @description Field values to set, written before the status in the same transaction, so one call can fill the required fields and resolve. A field left out keeps its value. */
                     fields?: components["schemas"]["ConversationFieldSet"][];
@@ -20521,6 +21090,127 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listGroups: {
+        parameters: {
+            query?: {
+                archived?: boolean;
+                counts?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The groups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createGroup: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupInput"];
+            };
+        };
+        responses: {
+            /** @description The group an earlier request with the same Idempotency-Key created; nothing new was stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            /** @description The group */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    deleteGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupChange"];
+            };
+        };
+        responses: {
+            /** @description The group */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Group"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     markConversationsSpam: {
@@ -21817,6 +22507,66 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    checkEmailForwarding: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The check an earlier request with the same Idempotency-Key sent; nothing new was sent and the hourly allowance is not used */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForwardingCheckSent"];
+                };
+            };
+            /** @description The check left for the support address */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForwardingCheckSent"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+            /** @description Five checks were sent in the last hour; Retry-After says when the next one may go. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            /** @description This server cannot send mail. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     verifyEmailDomainByID: {
@@ -24715,6 +25465,326 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    listWebhooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Webhooks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createWebhook: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookCreate"];
+            };
+        };
+        responses: {
+            /** @description The webhook an earlier request with the same Idempotency-Key made, without its secret (shown once); nothing new was made */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        webhook: components["schemas"]["Webhook"];
+                    };
+                };
+            };
+            /** @description The webhook and its signing secret, shown once */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        webhook: components["schemas"]["Webhook"];
+                        /** @description `whsec_` and base64. Shown only here. */
+                        secret: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `webhook_limit`, `no_secret_store` or `sandbox_refused`; nothing was made */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    deleteWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookChange"];
+            };
+        };
+        responses: {
+            /** @description The changed webhook */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    rotateWebhookSecret: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An earlier request with the same Idempotency-Key rotated it; the secret is not shown again and nothing new was made */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        old_secret_until: string;
+                    };
+                };
+            };
+            /** @description The new secret, shown once */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        secret: string;
+                        /**
+                         * Format: date-time
+                         * @description Until then deliveries carry a signature of the old secret too.
+                         */
+                        old_secret_until: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
+    testWebhook: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What an earlier request with the same Idempotency-Key answered; nothing was sent again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        delivery: components["schemas"]["WebhookDelivery"];
+                    };
+                };
+            };
+            /** @description What the address answered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        delivery: components["schemas"]["WebhookDelivery"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+            /** @description `rate_limited`, with `Retry-After` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listWebhookDeliveries: {
+        parameters: {
+            query?: {
+                /** @description Only these statuses, comma separated (status=failed,not_sent); left out, all. */
+                status?: components["schemas"]["WebhookDeliveryStatus"][];
+                page?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of deliveries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WebhookDelivery"][];
+                        page: number;
+                        has_more: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    resendWebhookDeliveries: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    delivery_ids?: string[];
+                    /** @enum {boolean} */
+                    all_failed?: true;
+                };
+            };
+        };
+        responses: {
+            /** @description What an earlier request with the same Idempotency-Key answered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        queued: number;
+                    };
+                };
+            };
+            /** @description How many were queued */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        queued: number;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+        };
+    };
     receivePolarWebhook: {
         parameters: {
             query?: never;
@@ -25114,6 +26184,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         ticket_fields?: components["schemas"]["ImportTicketFieldsReport"];
+                        ticket_groups?: components["schemas"]["ImportTicketGroupsReport"];
+                        /** @description An undo: names of groups the import made that stay, because a conversation, rule or saved view uses them or the team changed them or added people; the first 20. */
+                        kept_groups?: string[];
+                        /** @description An undo: how many groups stay. */
+                        kept_groups_total?: number;
                     } & {
                         [key: string]: unknown;
                     };

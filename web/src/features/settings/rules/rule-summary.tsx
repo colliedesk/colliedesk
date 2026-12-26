@@ -20,8 +20,9 @@ function conditionParts(rule: Pick<ArrivalRule, 'conditions'>): Part[] {
 
 // The actions one value each come first, the tags (long, up to 10) last: a clamped line loses only tags.
 function actionParts(rule: Pick<ArrivalRule, 'actions'>): Part[] {
-  const { assignee, priority, status, tags } = rule.actions;
+  const { group, assignee, priority, status, tags } = rule.actions;
   const parts: Part[] = [];
+  if (group) parts.push({ verb: m.putIn, value: group.name });
   if (assignee) parts.push({ verb: m.assign, value: assignee.name });
   if (priority) parts.push({ verb: `${m.priority} `, value: priorityText(priority), urgent: priority === 'urgent' });
   if (status) parts.push({ verb: m.status, value: messages.statuses[status] });

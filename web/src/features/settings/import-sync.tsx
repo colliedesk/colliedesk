@@ -11,6 +11,7 @@ import { Confirm, Heading, KeyForm, ReportLedger, UndoButton } from './import-pa
 import { ImportSteps } from './import-steps';
 import { onlyArchiveRefused } from './import-verdict';
 import { ImportFieldsReport } from './import-fields';
+import { ImportGroupsReport } from './import-groups';
 import { fieldImportMessages } from './import-fields-messages';
 import './import-sync.css';
 
@@ -88,11 +89,14 @@ export function Sync(props: SyncProps) {
     case 'on': case 'running': {
       const running = sync.state === 'running';
       const progress = job.progress;
-      // An error kept from the last pass, with no pass running now: Freshdesk did not answer, and the sync tries again by itself.
+      // An error kept from the last pass, with no pass running now: Freshdesk did not answer, or the server could not
+      // record the pass (end_failed), and the sync tries again by itself.
       const retrying = !running && Boolean(sync.last_error_code);
-      const behind = sync.behind === null ? retrying ? m.notKnown : m.never : sync.behind > 0 ? m.tickets(sync.behind) : m.none;
+      const endFailed = sync.last_error_code === 'end_failed';
+      const next = at(sync.next_sync_at ?? job.next_run_at);
+      const behind = sync.behind === null ? retrying && !endFailed ? m.notKnown : m.never : sync.behind > 0 ? m.tickets(sync.behind) : m.none;
       const tone: Tone = retrying ? 'warn' : running ? 'busy' : 'ok';
-      const word = retrying ? m.retrying : running ? m.syncingNow : m.inSync;
+      const word = retrying ? endFailed ? m.retryingEnd : m.retrying : running ? m.syncingNow : m.inSync;
       const when = running ? (progress && progress.total > 0 ? m.progress(progress.done, progress.total) : undefined)
         : retrying ? undefined : sync.last_synced_at ? m.lastSynced(at(sync.last_synced_at)) : undefined;
       const rows: Fact[] = running || retrying ? [[m.factLast, at(sync.last_synced_at)], [m.factBehind, behind], key]
@@ -102,7 +106,7 @@ export function Sync(props: SyncProps) {
         <Facts rows={rows} />
         {props.report && !props.report.ticket_fields && <p>{fieldImportMessages.oldSync}</p>}
         {retrying && <div className="warning-note">
-          <p>{m.retryingNote(at(sync.last_error_at), at(sync.next_sync_at ?? job.next_run_at))}</p>
+          <p>{endFailed ? m.retryingEndNote(next) : m.retryingNote(at(sync.last_error_at), next)}</p>
           {sync.last_error_message && <details><summary>{importMessages.failureDetail}</summary><p className="muted-copy sync-error-detail">{sync.last_error_message}</p></details>}
         </div>}
         <div className="button-row import-actions">
@@ -224,6 +228,7 @@ function Switched({ job, report, onUndo, onSyncAgain, busy, at }: SyncProps & { 
       : <p className="import-status" data-status="OK">{m.switchedOK}</p>}
     <Facts rows={[[m.factSwitched, at(sync.switched_at)], [m.factLast, at(sync.last_synced_at)]]} />
     {report && <ReportLedger report={report} />}
+    {report?.ticket_groups && <ImportGroupsReport report={report.ticket_groups} />}
     {report?.ticket_fields && <ImportFieldsReport report={report.ticket_fields} />}
     <div className="button-row">
       <a className="link-action" href={reportDownloadPath(job.id)} download>{importMessages.downloadReport}</a>

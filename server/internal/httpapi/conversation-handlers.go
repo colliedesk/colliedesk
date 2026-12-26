@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/colliedesk/colliedesk/server/internal/auth"
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 )
 
@@ -101,8 +102,25 @@ func newContactProblem(contact *store.NewContact, withBody bool) string {
 	return ""
 }
 
+// conversationDetail is one conversation as GET answers it: with what the trial would refuse a reply with,
+// null when it would take one. Only a workspace on the trial pays for the check.
+type conversationDetail struct {
+	domain.Conversation
+	TrialReplyRefusal *domain.TrialReplyRefusal `json:"trial_reply_refusal"`
+}
+
 func (a *API) getConversation(response http.ResponseWriter, request *http.Request) {
-	item, err := a.store.GetConversation(request.Context(), principal(request).Workspace.ID, request.PathValue("id"))
+	who := principal(request)
+	var item conversationDetail
+	var err error
+	if who.Access.Plan == domain.PlanTrial {
+		var refusal *domain.TrialOutboundError
+		if item.Conversation, refusal, err = a.store.GetTrialConversation(request.Context(), who.Workspace.ID, request.PathValue("id")); refusal != nil {
+			item.TrialReplyRefusal = refusal.Foreseen()
+		}
+	} else {
+		item.Conversation, err = a.store.GetConversation(request.Context(), who.Workspace.ID, request.PathValue("id"))
+	}
 	if err != nil {
 		writeStoreError(response, err)
 		return
@@ -144,6 +162,7 @@ func (a *API) updateConversation(response http.ResponseWriter, request *http.Req
 		TagIDs     *[]string       `json:"tag_ids"`
 		Notify     *bool           `json:"notify"`
 		Fields     json.RawMessage `json:"fields"`
+		GroupID    json.RawMessage `json:"group_id"`
 	}
 	_, err := readBody(request)
 	if err != nil || decodeJSON(request, &input) != nil {
@@ -159,6 +178,10 @@ func (a *API) updateConversation(response http.ResponseWriter, request *http.Req
 		}
 		assignee = &value
 	}
+	group, ok := groupChangeOf(response, input.GroupID)
+	if !ok {
+		return
+	}
 	fields, err := fieldValueChanges(input.Fields)
 	if err != nil {
 		writeStoreError(response, err)
@@ -171,7 +194,7 @@ func (a *API) updateConversation(response http.ResponseWriter, request *http.Req
 	}
 	item, err := a.store.UpdateConversation(request.Context(), identity.Workspace.ID, request.PathValue("id"), store.ConversationUpdate{
 		Status: input.Status, Priority: input.Priority, AssigneeID: assignee, TagIDs: input.TagIDs, ActorID: identity.Agent.ID, TokenID: tokenOf(request), Quiet: quiet,
-		Fields: fields,
+		Fields: fields, Group: group,
 	})
 	if err != nil {
 		writeStoreError(response, err)

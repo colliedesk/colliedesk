@@ -48,7 +48,9 @@ func need(permission string) TokenAccess { return TokenAccess{Permission: permis
 // help center's navigation (its domain, theme and search console verification; a collection's place,
 // translated names and order) takes kb_articles:publish too; asking for an article from a conversation
 // puts it in Knowledge gaps (kb_articles:read); an article made from a reply carries its conversation
-// (conversations:read); accepting or undoing an AI triage changes the conversation (conversations:update).
+// (conversations:read); accepting or undoing an AI triage changes the conversation (conversations:update);
+// a webhook's address and log carry conversations and what customers wrote, so pointing one, reading its
+// log and sending from it again take conversations:read and messages:read.
 func (access TokenAccess) and(permissions ...string) TokenAccess {
 	access.Also = append(slices.Clone(access.Also), permissions...)
 	return access
@@ -126,7 +128,20 @@ var routeAccess = map[string]TokenAccess{
 	"POST /api/v1/conversation-fields":        need(auth.PermWorkspaceUpdate),
 	"PATCH /api/v1/conversation-fields/{id}":  need(auth.PermWorkspaceUpdate),
 	"DELETE /api/v1/conversation-fields/{id}": need(auth.PermWorkspaceUpdate),
+	"GET /api/v1/groups":                      need(auth.PermConversationsRead),
+	"POST /api/v1/groups":                     need(auth.PermWorkspaceUpdate),
+	"PATCH /api/v1/groups/{id}":               need(auth.PermWorkspaceUpdate),
+	"DELETE /api/v1/groups/{id}":              need(auth.PermWorkspaceUpdate),
 	"GET /api/v1/conversations/{id}/fields":   need(auth.PermConversationsRead),
+	// A webhook's address often carries a key, so even reading them is a workspace setting (#336).
+	"GET /api/v1/webhooks":                         need(auth.PermWorkspaceUpdate),
+	"POST /api/v1/webhooks":                        need(auth.PermWorkspaceUpdate).and(auth.PermConversationsRead, auth.PermMessagesRead),
+	"PATCH /api/v1/webhooks/{id}":                  need(auth.PermWorkspaceUpdate).and(auth.PermConversationsRead, auth.PermMessagesRead),
+	"DELETE /api/v1/webhooks/{id}":                 need(auth.PermWorkspaceUpdate),
+	"POST /api/v1/webhooks/{id}/secret":            need(auth.PermWorkspaceUpdate),
+	"POST /api/v1/webhooks/{id}/test":              need(auth.PermWorkspaceUpdate),
+	"GET /api/v1/webhooks/{id}/deliveries":         need(auth.PermWorkspaceUpdate).and(auth.PermConversationsRead, auth.PermMessagesRead),
+	"POST /api/v1/webhooks/{id}/deliveries/resend": need(auth.PermWorkspaceUpdate).and(auth.PermConversationsRead, auth.PermMessagesRead),
 	// Arrival rules route incoming mail like a channel's defaults, so they take the channel permissions.
 	"GET /api/v1/rules":                                                              need(auth.PermChannelsRead),
 	"GET /api/v1/rules/trash":                                                        need(auth.PermChannelsRead),
@@ -359,13 +374,15 @@ var routeAccess = map[string]TokenAccess{
 	// The code and link Gmail sent to the channel: read like the channel's settings; the email itself is
 	// already a conversation every reader of the inbox sees.
 	"GET /api/v1/channels/{id}/email/forwarding-confirmation": need(auth.PermChannelsRead),
-	"POST /api/v1/channels/{id}/email/domain-verification":    need(auth.PermChannelsUpdate),
-	"POST /api/v1/channels/{id}/email/secret":                 need(auth.PermChannelsManageCredentials),
-	"POST " + channelGmailPath:                                need(auth.PermChannelsManageCredentials),
-	"DELETE " + channelGmailPath:                              need(auth.PermChannelsManageCredentials),
-	"POST " + channelMicrosoftPath:                            need(auth.PermChannelsManageCredentials),
-	"DELETE " + channelMicrosoftPath:                          need(auth.PermChannelsManageCredentials),
-	"GET /api/v1/channels/email":                              need(auth.PermChannelsRead),
+	// Emails the team's own support address and moves the channel's setup on.
+	"POST /api/v1/channels/{id}/email/forwarding-check":    need(auth.PermChannelsUpdate),
+	"POST /api/v1/channels/{id}/email/domain-verification": need(auth.PermChannelsUpdate),
+	"POST /api/v1/channels/{id}/email/secret":              need(auth.PermChannelsManageCredentials),
+	"POST " + channelGmailPath:                             need(auth.PermChannelsManageCredentials),
+	"DELETE " + channelGmailPath:                           need(auth.PermChannelsManageCredentials),
+	"POST " + channelMicrosoftPath:                         need(auth.PermChannelsManageCredentials),
+	"DELETE " + channelMicrosoftPath:                       need(auth.PermChannelsManageCredentials),
+	"GET /api/v1/channels/email":                           need(auth.PermChannelsRead),
 	// A test message reaches nobody but the token's own agent: it opens a conversation, like a change
 	// that never reaches a customer (draft). Answering it is a reply, which needs send as always.
 	"POST /api/v1/channels/email/test-message":                     need(auth.PermConversationsUpdate),

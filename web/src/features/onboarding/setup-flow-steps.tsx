@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { channelsApi } from '../../api/channels';
@@ -16,6 +15,7 @@ import { useBillingShown } from '../billing/billing-shown';
 import { agentStepMessages, flowMessages as m } from './setup-flow-messages';
 import { AgentStep } from './setup-agent-step';
 import { useSetupFollows } from './use-setup-follows';
+import { useTestMessage } from './use-test-message';
 import { MoveMyData } from './move-my-data';
 import { moveMessages } from './setup-plan-messages';
 import { SavedRepliesStep } from './setup-saved-replies-step';
@@ -59,7 +59,7 @@ export function StepBody({ step, moved, progress, ...props }: StepProps & { step
 function MovedImport({ progress, me, tool }: { progress: SetupProgress; me: Me; tool: MigrationTool }) {
   const config = useQuery({ queryKey: ['public-config'], queryFn: api.config });
   if (!config.data) return loading;
-  if (config.data.billing.enabled) return <MoveMyData progress={progress} canRequest={can(me, 'billing:manage')} timezone={me.timezone} open />;
+  if (config.data.billing.enabled) return <MoveMyData progress={progress} canRequest={can(me, 'billing:manage')} canAnswer={can(me, 'workspace:update')} timezone={me.timezone} open />;
   return tool === 'helpscout' ? <p><a href={moveMessages.cliHref} target="_blank" rel="noreferrer">{moveMessages.cli}<span className="sr-only"> {agentStepMessages.newTab}</span></a></p> : null;
 }
 
@@ -106,10 +106,8 @@ function InviteStep({ canInvite, canRevoke, me, timezone }: StepProps) {
 // FirstReplyStep gives a workspace with a mailbox a first conversation to answer: a test message from the
 // person's own address, opened at once, as the empty inbox does.
 function FirstReplyStep({ admin, navigate }: StepProps) {
-  const client = useQueryClient();
   const counts = useQuery({ queryKey: ['channels', 'counts'], queryFn: api.channelCounts });
-  const test = useCreateAction((_nothing: void, key: string) => api.sendTestMessage(undefined, key));
-  const [failed, setFailed] = useState<string>();
+  const { send, pending, failed } = useTestMessage(navigate);
   if (counts.isError) return <LoadFailed onRetry={() => void counts.refetch()} />;
   if (!counts.data) return loading;
   const mailboxes = counts.data.types.find((info) => info.type === 'email')?.count ?? 0;
@@ -119,15 +117,8 @@ function FirstReplyStep({ admin, navigate }: StepProps) {
     <p className="button-row">{admin && <a className="button primary-action" href="/setup/email">{m.setUpEmail}</a>}{inbox}</p>
     <p className="muted-copy">{admin ? m.noMailboxAdmin : m.noMailbox}</p>
   </div>;
-  const send = () => {
-    setFailed(undefined);
-    test.run().then((sent) => {
-      void client.invalidateQueries({ queryKey: ['conversations'] });
-      navigate(`/conversations/${encodeURIComponent(sent.conversation_id)}`);
-    }, (error: unknown) => setFailed(error instanceof Error && !error.message.startsWith('API ') ? error.message : messages.testMessageFailed));
-  };
   return <div className="setup-flow-test">
-    <p className="button-row"><button type="button" disabled={test.pending} onClick={send}>{messages.sendTestMessage}</button>{inbox}</p>
+    <p className="button-row"><button type="button" disabled={pending} onClick={send}>{messages.sendTestMessage}</button>{inbox}</p>
     <p className="muted-copy">{messages.sendTestMessageHint}</p>
     {failed && <p role="alert" className="error-copy">{failed}</p>}
   </div>;

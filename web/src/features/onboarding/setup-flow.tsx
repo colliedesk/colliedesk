@@ -19,8 +19,6 @@ import { mayTake, visibleSteps } from './setup-steps';
 import { stepTitle } from './plan-words';
 import { PlanLoading, SetupPlan } from './setup-plan';
 import { AboutTeam } from './about-team';
-import { questions } from './setup-plan-messages';
-import type { Question } from './setup-plan-messages';
 import { planMessages } from './setup-plan-messages';
 import './setup-flow.css';
 
@@ -28,9 +26,12 @@ import './setup-flow.css';
 // an import) moves the steps on, as a save on this screen does at once.
 const pollMs = 5000;
 
+// About your team is one screen at /setup/about/agents; the others were a screen each and open the same one.
+const aboutAddresses: ReadonlySet<string> = new Set(['agents', 'tool', 'tickets', 'renewal', 'pain']);
+
 export interface SetupFlowRouteProps {
   // step is the address's step: a step key, done for the summary, or nothing for /setup (the plan). about is the
-  // question of /setup/about/<question>, edit true when it was opened from the plan's Edit answers.
+  // end of /setup/about/<…>, edit true when it was opened from the plan's Edit answers.
   step?: string;
   about?: string;
   edit?: boolean;
@@ -52,8 +53,8 @@ export function SetupFlowRoute({ step, about, edit = false, navigate }: SetupFlo
   const steps = me.data && setup.data ? visibleSteps(setup.data, me.data).filter((item) => item.status !== 'dismissed' || item.key === step) : undefined;
   const index = steps && step ? steps.findIndex((item) => item.key === step) : -1;
   // About your team is the workspace's to answer (workspace:update): without it the address opens the plan.
-  const question = can(me.data, 'workspace:update') ? questions.find((item) => item === about) : undefined;
-  const known = step === undefined || step === 'done' || index >= 0 || (step === 'about' && question !== undefined);
+  const asking = step === 'about' && about !== undefined && aboutAddresses.has(about) && can(me.data, 'workspace:update');
+  const known = step === undefined || step === 'done' || index >= 0 || asking;
   // A step this person cannot take, a dismissed one, an unknown question or none opens the plan.
   useEffect(() => {
     if (steps && !known) navigate('/setup', true);
@@ -73,9 +74,8 @@ export function SetupFlowRoute({ step, about, edit = false, navigate }: SetupFlo
       <button type="button" className="link-action" onClick={() => { void me.refetch(); void setup.refetch(); }}>{messages.tryAgain}</button></p>
   </SetupFlowFrame>;
   if (!steps || !known || !me.data || !setup.data) return <SetupFlowFrame me={me.data} busy>{step === undefined && <PlanLoading />}</SetupFlowFrame>;
-  if (step === undefined) return <SetupFlowFrame me={me.data}><SetupPlan progress={setup.data} me={me.data} heading={heading} /></SetupFlowFrame>;
-  if (question) return <SetupFlowFrame me={me.data}><AboutTeam key={question} question={question as Question} progress={setup.data} timezone={me.data.timezone} edit={edit}
-    navigate={navigate} heading={heading} /></SetupFlowFrame>;
+  if (step === undefined) return <SetupFlowFrame me={me.data}><SetupPlan progress={setup.data} me={me.data} heading={heading} navigate={navigate} /></SetupFlowFrame>;
+  if (asking) return <SetupFlowFrame me={me.data}><AboutTeam progress={setup.data} edit={edit} timezone={me.data.timezone} navigate={navigate} heading={heading} /></SetupFlowFrame>;
   if (step === 'done') return <SetupFlowFrame me={me.data}><SetupSummary steps={steps}
     dismissed={visibleSteps(setup.data, me.data).filter((item) => item.status === 'dismissed')} progress={setup.data} heading={heading} canChange={can(me.data, 'workspace:update')} /></SetupFlowFrame>;
 

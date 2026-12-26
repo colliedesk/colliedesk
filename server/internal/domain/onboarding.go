@@ -58,7 +58,7 @@ const (
 	MaxOnboardingAgents = 1000
 )
 
-// OnboardingAnswers are what a team said on the About your team screens. A nil field was not
+// OnboardingAnswers are what a team said on About your team and in Move my data for me. A nil field was not
 // answered; RenewalMonth is "YYYY-MM". AnsweredAt is when the team last answered or skipped them.
 type OnboardingAnswers struct {
 	AgentCount      *int       `json:"agent_count"`

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/colliedesk/colliedesk/server/internal/attachments"
 	"github.com/colliedesk/colliedesk/server/internal/channels"
@@ -61,7 +60,7 @@ func writeStoreError(response http.ResponseWriter, err error) {
 	if writePlanLimit(response, err) {
 		return
 	}
-	if writeFieldError(response, err) {
+	if writeFieldError(response, err) || writeGroupError(response, err) {
 		return
 	}
 	var database *pgconn.PgError
@@ -178,7 +177,7 @@ func writePlanLimit(response http.ResponseWriter, err error) bool {
 // customer did not write first) and 429 trial_outbound_limit, with Retry-After, for the daily cap.
 func writeTrialOutbound(response http.ResponseWriter, refusal *domain.TrialOutboundError) {
 	if !refusal.Limited() {
-		body := map[string]any{"code": "trial_outbound_restricted", "message": refusal.Error()}
+		body := map[string]any{"code": refusal.Code(), "message": refusal.Error()}
 		if len(refusal.RefusedCC) > 0 {
 			body["refused_cc"] = refusal.RefusedCC
 		}
@@ -191,10 +190,10 @@ func writeTrialOutbound(response http.ResponseWriter, refusal *domain.TrialOutbo
 		writeJSON(response, http.StatusForbidden, map[string]any{"error": errorBody(response, body)})
 		return
 	}
-	seconds := int((refusal.RetryAfter + time.Second - 1) / time.Second)
+	seconds := refusal.RetryAfterSeconds()
 	response.Header().Set("Retry-After", strconv.Itoa(seconds))
 	writeJSON(response, http.StatusTooManyRequests, map[string]any{"error": errorBody(response, map[string]any{
-		"code": "trial_outbound_limit", "message": refusal.Error(), "retry_after_seconds": seconds})})
+		"code": refusal.Code(), "message": refusal.Error(), "retry_after_seconds": seconds})})
 }
 
 // readJSONBody reads a JSON object body of at most domain.MaxAgentRequestBody into target, refusing

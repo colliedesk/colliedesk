@@ -73,15 +73,15 @@ func statusError(status int, header http.Header, requestID string) *Error {
 		err.Code = ErrorTooLarge
 	case status == http.StatusTooManyRequests:
 		err.Code = ErrorRateLimited
-		err.RetryAfter = retryAfter(header)
+		err.RetryAfter = RetryAfter(header)
 	case status == 529:
 		err.Code = ErrorOverloaded
-		err.RetryAfter = retryAfter(header)
+		err.RetryAfter = RetryAfter(header)
 	case status == http.StatusRequestTimeout || status == http.StatusGatewayTimeout:
 		err.Code = ErrorTimeout
 	case status >= 500:
 		err.Code = ErrorUnavailable
-		err.RetryAfter = retryAfter(header)
+		err.RetryAfter = RetryAfter(header)
 	case status >= 400:
 		err.Code = ErrorBadRequest
 	default:
@@ -90,9 +90,9 @@ func statusError(status int, header http.Header, requestID string) *Error {
 	return err
 }
 
-// retryAfter reads a retry-after header in seconds or as an HTTP date, at most maxRetryAfter; zero
+// RetryAfter reads a retry-after header in seconds or as an HTTP date, at most maxRetryAfter; zero
 // when absent or unreadable.
-func retryAfter(header http.Header) time.Duration {
+func RetryAfter(header http.Header) time.Duration {
 	value := header.Get("Retry-After")
 	if value == "" {
 		return 0

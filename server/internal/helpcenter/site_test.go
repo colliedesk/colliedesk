@@ -2,11 +2,15 @@ package helpcenter
 
 import (
 	"io/fs"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 )
+
+// servedFont is how site.css names a font of static/fonts.
+var servedFont = regexp.MustCompile(`url\("fonts/[a-z0-9-]+\.woff2"\)`)
 
 // The help center is the customer's own site (#125): no template or style may name the product, and
 // no page may carry an inline script or style. The one script a page may load is a channel type's own
@@ -15,6 +19,10 @@ import (
 func TestTemplatesCarryNoBrandingScriptOrInlineStyle(t *testing.T) {
 	check := func(path string, data []byte) {
 		text := strings.ReplaceAll(strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(string(data), `<script src="{{.Script}}" defer></script>`, ""), `<script src="{{.SuggestScript}}" defer></script>`, "")), `<script type="application/ld+json">`, "")
+		// site.css may name its own heading fonts, which the help center serves beside it; nothing else.
+		if path == "static/site.css" {
+			text = servedFont.ReplaceAllString(text, "")
+		}
 		for _, banned := range []string{"colliedesk", "hc labs", "powered by", "<script", "style=", "<style", "@import", "url("} {
 			if strings.Contains(text, banned) {
 				t.Errorf("%s holds %q", path, banned)

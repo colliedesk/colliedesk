@@ -35,9 +35,12 @@
 .setup-provider { display: grid; gap: var(--space-3); min-width: 0; }
 /* Waiting reads as a dot and words (the words stay text-2: the amber dot alone would fail contrast as text). */
 .setup-live { display: inline-flex; align-items: center; gap: var(--space-2); justify-self: start; margin: 0; border: 0; padding: 0; color: var(--text-2); font-size: var(--fs-small); font-weight: 500; line-height: 20px; }
-.setup-live::before { content: ""; width: 8px; height: 8px; border-radius: 999px; background: var(--pending); }
+.setup-live::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--pending); }
 .setup-live-ok { color: var(--ok); }
 .setup-live-ok::before { background: var(--ok); }
+/* A forwarding check that did not come back: where to look, then what each answer means. */
+.setup-check-help { display: grid; gap: var(--space-1); }
+.setup-check-help p { margin: 0; }
 /* Gmail's confirmation email: dashed while it is awaited, solid once it arrived. */
 .setup-confirmation { display: flex; gap: var(--space-3); align-items: flex-start; border: 1px dashed var(--line-strong); border-radius: var(--radius-lg); padding: var(--space-3); }
 .setup-confirmation-ok { border-style: solid; border-color: var(--ok); background: var(--ok-soft, var(--surface-1)); }

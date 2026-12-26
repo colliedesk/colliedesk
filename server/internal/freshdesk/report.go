@@ -73,7 +73,7 @@ const CauseArchiveRefused = "archive_refused"
 // archive API: every other total Freshdesk reports was confirmed. Empty otherwise.
 func (r *Report) UnverifiedCause() string {
 	v := r.Verification
-	if r.Status == StatusUnverified && !r.ticketFieldsRefused && v.Tickets.Cause == CauseArchiveRefused && v.Contacts.Verified && v.SavedReplies.Verified && v.KnowledgeBase.Verified {
+	if r.Status == StatusUnverified && !r.ticketFieldsRefused && !r.ticketGroupsRefused && v.Tickets.Cause == CauseArchiveRefused && v.Contacts.Verified && v.SavedReplies.Verified && v.KnowledgeBase.Verified {
 		return CauseArchiveRefused
 	}
 	return ""
@@ -279,6 +279,10 @@ type Report struct {
 	TicketFields TicketFieldsReport `json:"ticket_fields"`
 	// ticketFieldsRefused: Freshdesk would not list the fields.
 	ticketFieldsRefused bool
+	// TicketGroups are the account's groups and what became of them (ticket-groups.go).
+	TicketGroups TicketGroupsReport `json:"ticket_groups"`
+	// ticketGroupsRefused: Freshdesk would not list the groups.
+	ticketGroupsRefused bool
 	// TrialExtendedTo is the new trial end when this run extended the workspace's trial.
 	TrialExtendedTo *time.Time `json:"trial_extended_to,omitempty"`
 	// TrialExtensionError is set when the import finished but the trial could not be extended;
@@ -314,15 +318,15 @@ type StorageCapCheck struct {
 // report never implies more than it delivers.
 var notImported = []string{
 	"Custom contact fields, and which choice of a dependent ticket field goes with which (each level is imported as its own dropdown)",
-	"Ticket group, product, company link, escalation flags, watchers, parent/child and merge links (the ticket's mailbox, from email_config_id, is kept to choose the email channel of its replies)",
+	"Group settings: automatic assignment, business hours and escalation",
+	"Ticket product, company link, escalation flags, watchers, parent/child and merge links (the ticket's mailbox, from email_config_id, is kept to choose the email channel of its replies)",
 	"Contact phone numbers, other emails, addresses, job titles and social handles",
 	"Companies other than their name (domains, notes, custom fields)",
 	"Message structured_body, notified_to and edit history (last_edited_*)",
 	"Satisfaction ratings, SLA policies",
 	"Automations (dispatch'r, observer and supervisor rules): recreate the ones that route new tickets in Settings → Rules",
 	"Files attached to canned responses (saved replies hold text only; the report lists the canned responses that had files)",
-	"Knowledge base: article translations are stored and exported but not shown in Colliedesk yet; translated category and folder names are not imported; tags, SEO data, views and votes are kept only in the article's source_meta",
-	"Files attached to knowledge base articles (the Freshdesk docs list none; if the API sends them, the report lists the articles)",
+	"Knowledge base: tags and views of articles and translations are kept only in source_meta",
 	"Knowledge base markup Markdown cannot hold (iframes and video other than YouTube and Vimeo players, forms, scripts): left out of the article and listed; the original HTML is kept with the article and in the export",
 	"Images in message HTML that are not hosted by Freshdesk (other sites, tracking pixels) stay links; the original HTML is kept",
 	"Tickets in Freshdesk Trash or Spam (listed by id in this report)",

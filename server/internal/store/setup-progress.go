@@ -267,12 +267,20 @@ func setupDone(step SetupStep) bool {
 }
 
 // EmailSetupState is the setup guide's email step: the workspace's live email channels summarized by their
-// best state: working, then waiting for the first message, then needing attention (off or broken, with its
-// reason code); none without a channel. The daily workspace snapshot reports the same state.
+// best state: working, then waiting for the first customer email, then needing attention (off or broken, with
+// its reason code); none without a channel. A channel that works but received only mail that did not pass its
+// support mailbox (the person's own test message, Gmail's forwarding confirmation) is still waiting: the rule is
+// the settings' mail_through_mailbox. The trial emails and the daily workspace snapshot read the same state.
 func (s *Store) EmailSetupState(ctx context.Context, workspaceID string) (string, *string, error) {
 	list, err := s.listChannels(ctx, workspaceID, false, domain.ChannelEmail)
 	if err != nil {
 		return "", nil, fmt.Errorf("read email channels: %w", err)
+	}
+	var arrived map[string]bool
+	if slices.ContainsFunc(list, func(c ChannelPublic) bool { return c.Status.State == channels.StateWorking }) {
+		if arrived, err = s.customerMailArrived(ctx, workspaceID); err != nil {
+			return "", nil, err
+		}
 	}
 	state, rank := "none", 0
 	var detail *string
@@ -280,7 +288,10 @@ func (s *Store) EmailSetupState(ctx context.Context, workspaceID string) (string
 		next, nextRank := channels.StateNeedsAttention, 1
 		switch channel.Status.State {
 		case channels.StateWorking:
-			next, nextRank = channels.StateWorking, 3
+			next, nextRank = channels.StateWaiting, 2
+			if arrived[channel.Channel.ID] {
+				next, nextRank = channels.StateWorking, 3
+			}
 		case channels.StateWaiting:
 			next, nextRank = channels.StateWaiting, 2
 		}
@@ -296,4 +307,25 @@ func (s *Store) EmailSetupState(ctx context.Context, workspaceID string) (string
 		}
 	}
 	return state, detail, nil
+}
+
+// customerMailArrived are the ids of the workspace's live email channels that customer mail reached through their
+// support mailbox (forwardedRule). A sandbox's sample channel counts: no mailbox forwards to it.
+func (s *Store) customerMailArrived(ctx context.Context, workspaceID string) (map[string]bool, error) {
+	ids, err := scoped(ctx, s, workspaceID, func(tx pgx.Tx) ([]string, error) {
+		rows, err := tx.Query(ctx, `SELECT ch.id::text FROM channels ch JOIN workspaces w ON w.id=ch.workspace_id
+			WHERE ch.workspace_id=$1 AND ch.type='email' AND ch.deleted_at IS NULL AND (w.sandbox_of IS NOT NULL OR `+forwardedRule("ch.id")+`)`, workspaceID)
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rows, pgx.RowTo[string])
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read which mailboxes receive customer mail: %w", err)
+	}
+	arrived := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		arrived[id] = true
+	}
+	return arrived, nil
 }

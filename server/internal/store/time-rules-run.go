@@ -163,12 +163,12 @@ func (s *Store) RunTimeRule(ctx context.Context, candidate TimeRuleCandidate, no
 		var lastKind *string
 		var waitStarted time.Time
 		var unassignedSince *time.Time
-		var assigneeID, priority *string
+		var assigneeID, priority, groupID *string
 		var tagIDs []string
-		err := tx.QueryRow(ctx, `SELECT c.status,c.last_public_kind,c.assignee_id::text,c.priority,c.wait_started_at,c.unassigned_since,
+		err := tx.QueryRow(ctx, `SELECT c.status,c.last_public_kind,c.assignee_id::text,c.priority,c.wait_started_at,c.unassigned_since,c.group_id::text,
 				ARRAY(SELECT t.tag_id::text FROM conversation_tags t WHERE t.workspace_id=c.workspace_id AND t.conversation_id=c.id)
 			FROM conversations c WHERE c.workspace_id=$1 AND c.id::text=$2 FOR UPDATE`, candidate.WorkspaceID, candidate.ConversationID).
-			Scan(&target.status, &lastKind, &assigneeID, &priority, &waitStarted, &unassignedSince, &tagIDs)
+			Scan(&target.status, &lastKind, &assigneeID, &priority, &waitStarted, &unassignedSince, &groupID, &tagIDs)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, nil
 		}
@@ -183,6 +183,9 @@ func (s *Store) RunTimeRule(ctx context.Context, candidate TimeRuleCandidate, no
 		}
 		if priority != nil {
 			target.priority = *priority
+		}
+		if groupID != nil {
+			target.groupID = *groupID
 		}
 		target.tagIDs = make(map[string]bool, len(tagIDs))
 		for _, id := range tagIDs {
@@ -294,6 +297,9 @@ func applyTimeRule(ctx context.Context, tx pgx.Tx, candidate TimeRuleCandidate, 
 		b.Queue(`UPDATE conversation_rule_runs SET applied=$3,skipped=$4 WHERE workspace_id=$1 AND id=$2::uuid`,
 			candidate.WorkspaceID, runID, args[5], args[6])
 	})
+	if step := groupStep(candidate.WorkspaceID, candidate.ConversationID, rule, applied, ruleRun{"r.id=$7::uuid", runID}); step != nil {
+		steps = append(steps, step)
+	}
 	return inArrivalRuleSavepoint(ctx, tx, func(batch *pgx.Batch) {
 		for _, queue := range steps {
 			queue(batch)

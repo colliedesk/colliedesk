@@ -46,7 +46,7 @@ func setupProgressGetSpec() Spec {
 			`(email, import unless the team answers email only, invite unless it is a team of one, saved_replies, tags, first_reply); summary says the answers back ` +
 			`("5 agents, moving from Freshdesk, renewal in December."); answers holds them (change them with colliedesk_onboarding_answers_set). ` +
 			`Each step has a name, a status that means the same for every step (not_started, running, done, needs_attention with detail saying why, or dismissed: ` +
-			`set aside with colliedesk_setup_step_dismiss) and its detailed state: email (none, waiting, working, needs_attention), ` +
+			`set aside with colliedesk_setup_step_dismiss) and its detailed state: email (none, waiting: no customer mail through the support address yet, a test message does not count, a forwarding check that came back does, working, needs_attention), ` +
 			`import (none, running, done; running status also while a Move my data for me request waits, see migration_request), ai_drafts (none, on, nothing_to_read: off with no import and no published article to draft from, ` +
 			`unavailable: off with no built-in AI on this server and no provider of the workspace's own), reply_targets (none, on), ` +
 			`agent (none, connected), connected for a live agent token or an app connected with OAuth such as yours, invite (alone, invited, joined; progress counts the teammates joined of those the team said it has), ` +

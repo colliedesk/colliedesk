@@ -79,16 +79,17 @@ type restContact struct {
 }
 
 type restConversation struct {
-	ID         string    `json:"id"`
-	ContactID  string    `json:"contact_id"`
-	Subject    string    `json:"subject"`
-	Status     string    `json:"status"`
-	Priority   string    `json:"priority"`
-	AssigneeID *string   `json:"assignee_id"`
-	Tags       []restTag `json:"tags"`
-	Channel    string    `json:"channel"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID         string                    `json:"id"`
+	ContactID  string                    `json:"contact_id"`
+	Subject    string                    `json:"subject"`
+	Status     string                    `json:"status"`
+	Priority   string                    `json:"priority"`
+	AssigneeID *string                   `json:"assignee_id"`
+	Tags       []restTag                 `json:"tags"`
+	Group      *domain.ConversationGroup `json:"group"`
+	Channel    string                    `json:"channel"`
+	CreatedAt  time.Time                 `json:"created_at"`
+	UpdatedAt  time.Time                 `json:"updated_at"`
 	// LatestReplyNumber is the number of the newest reply, for seen_reply_number.
 	LatestReplyNumber int `json:"latest_reply_number"`
 	// DisplayRef is the code customers see and type back.
@@ -101,6 +102,8 @@ type restConversation struct {
 	MayTellCustomer bool `json:"may_tell_customer"`
 	// SyncedFrom is "freshdesk" while an import keeps the conversation in sync (#98); replies are refused.
 	SyncedFrom *string `json:"synced_from"`
+	// TrialReplyRefusal is why the trial would refuse a reply now (GET one conversation only).
+	TrialReplyRefusal *domain.TrialReplyRefusal `json:"trial_reply_refusal"`
 	// Satisfaction is its newest rating request and the customer's answer (#120).
 	Satisfaction *domain.Satisfaction `json:"satisfaction"`
 	// ArrivalRules are the arrival rules that ran as it opened (GET one conversation only).

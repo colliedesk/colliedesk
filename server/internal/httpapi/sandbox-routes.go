@@ -42,6 +42,7 @@ var (
 	noBilling     = refused("A sandbox has no plan or billing of its own. Do this in your workspace.")
 	noSupport     = refused("A sandbox sends nothing to anyone. Send this from your workspace.")
 	noInvites     = refused("Members come into a sandbox from its workspace. Invite people in your workspace.")
+	noWebhooks    = refused("A sandbox sends nothing to other systems. Add webhooks in your workspace.")
 	noLookups     = refused("A sandbox connects to no lookup server: its customers are samples. Do this in your workspace.")
 	ownAIKey      = allowed("the AI provider is the workspace's own key (the included AI is off on Cloud)")
 	closedSite    = allowed("the sandbox's help center cannot be turned on, so nothing of it is public")
@@ -60,6 +61,13 @@ var sandboxRoutes = map[string]sandboxRule{
 	"POST " + intakeDecideRoute:                                        simulated,
 	"POST /api/v1/channels/{id}/held/replay":                           simulated,
 	"POST /api/v1/operator/lifecycle-emails/{workspace_id}/{key}/send": allowed("an operator's call; a sandbox has no trial emails and the mail gate drops any"),
+
+	"POST /api/v1/webhooks":                        noWebhooks,
+	"PATCH /api/v1/webhooks/{id}":                  noWebhooks,
+	"POST /api/v1/webhooks/{id}/secret":            noWebhooks,
+	"POST /api/v1/webhooks/{id}/test":              noWebhooks,
+	"POST /api/v1/webhooks/{id}/deliveries/resend": noWebhooks,
+	"DELETE /api/v1/webhooks/{id}":                 nothingToStop,
 
 	"POST /api/v1/billing/migration-request": noSupport,
 	"POST " + problemReportPath:              noSupport,
@@ -122,6 +130,7 @@ var sandboxRoutes = map[string]sandboxRule{
 	"POST /api/v1/channels/{id}/email/domain-verification": noChannels,
 	"POST /api/v1/channels/email/test-message":             noChannels,
 	"POST /api/v1/channels/{id}/email/test-message":        noChannels,
+	"POST /api/v1/channels/{id}/email/forwarding-check":    noChannels,
 	"DELETE /api/v1/channels/email":                        noChannels,
 	"DELETE /api/v1/channels/{id}":                         noChannels,
 	"DELETE " + gmailPath:                                  nothingToStop,

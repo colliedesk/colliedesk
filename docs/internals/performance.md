@@ -4,11 +4,16 @@ Colliedesk targets a usable screen within 200 ms from a user action. The target 
 
 ## Inbox server budget
 
-`TestInboxListLatencyBudget` runs against real PostgreSQL. It creates two isolated workspaces with 5,000 conversations each. Every conversation has messages and tags. The test calls the authenticated inbox endpoint 50 times with a status filter and 50 times with a search query, using the maximum page size. Each path must stay at or below 100 ms p95. Three conversations in ten are in a chat (5 to 20 items each, one to one or in one of 50 groups, on a live Zalo channel or a removed one), so every row also reads its chat's channel (`may_tell_customer`). The same test then runs the newer filters and sorts on the same data under the same budget: who replies next with the waiting-longest sort, three tags with `tag_match=all`, a search on the contact name, a search that matches nothing, the priority sort, several statuses and priorities, a waiting draft, a failed delivery, channel with source and assignee, and a date range with an organization (`docs/internals/inbox-filters.md`). Each workspace also has 20 custom fields and five values on every conversation, and the same budget holds for a filter by a dropdown choice, by a range of dates, by "no value" (of a field every conversation holds, so it reads every row, and of one none holds) and by the three together. Measured on the dev host: 12 to 22 ms. `GET /api/v1/conversations` does not return fields.
+`TestInboxListLatencyBudget` runs against real PostgreSQL. It creates two isolated workspaces with 5,000 conversations each. Every conversation has messages and tags. The test calls the authenticated inbox endpoint 50 times with a status filter and 50 times with a search query, using the maximum page size. Each path must stay at or below 100 ms p95. Three conversations in ten are in a chat (5 to 20 items each, one to one or in one of 50 groups, on a live Zalo channel or a removed one), so every row also reads its chat's channel (`may_tell_customer`). The same test then runs the newer filters and sorts on the same data under the same budget: who replies next with the waiting-longest sort, three tags with `tag_match=all`, a search on the contact name, a search that matches nothing, the priority sort, several statuses and priorities, a waiting draft, a failed delivery, channel with source and assignee, and a date range with an organization (`docs/internals/inbox-filters.md`). Each workspace also has 20 custom fields and five values on every conversation, and the same budget holds for a filter by a dropdown choice, by a range of dates, by "no value" (of a field every conversation holds, so it reads every row, and of one none holds) and by the three together. Each workspace also has 100 groups with the conversations spread over them and over none, the
+admin in 20, and the same budget holds for a filter by `mine`, by `none`, by both and by one group, with the status counts. Measured on the dev host: 12 to 22 ms. `GET /api/v1/conversations` does not return fields.
 
 ## Conversation fields budget
 
 `TestConversationFieldsLatencyBudget` creates two workspaces with 20 fields and 100,000 values between them, five on every one of 10,000 conversations each. Without parallel query and on one connection, the field list with how many conversations hold each field (`GET /api/v1/conversation-fields?counts=true`) stays within 100 ms p95 and one conversation's fields (`GET /api/v1/conversations/{id}/fields`) within 20 ms. Measured on the dev host: 12 ms and 6 ms. Do not widen the limits.
+
+## Groups list budget
+
+`TestGroupsListLatencyBudget` creates two workspaces with 100 groups of 25 people and 100,000 conversations in them each. Without parallel query and on one connection, `GET /api/v1/groups?counts=true` (the Settings page: members and each group's conversations) stays within 100 ms p95. Measured on the dev host: 62 ms. Do not widen the limit. Its fixture inserts the conversations in batches of 5,000: numbering a conversation updates one row per workspace, which turns quadratic in one large transaction.
 
 ## Contact page budget
 
@@ -487,6 +492,17 @@ Every conversation of the gate is in a chat whose channel tells each status, so 
 If the gate fails, look for a statement inside a loop over the ids. Do not raise the 100 ms threshold.
 
 The bulk update locks the conversation rows first (`ORDER BY id`), then touches `conversation_tags`. The single-conversation tag endpoints use the same order, so the two never wait for each other. `TestBulkAndSingleTagAddsOnOneConversationDoNotDeadlock` pins this.
+
+## Outbound webhooks
+
+Queuing is a row trigger inside the change, so it counts against the change's own budget (bulk update,
+100 ms for 50 conversations). `TestWebhooksAddLittleToAChange` runs 30 interleaved rounds of a bulk
+status change of 50 with the trigger off and with 0, 1 and 10 webhooks: without a webhook the fastest
+run may cost at most 2 ms more, and with 10 the fastest stays inside the budget. Measured on
+2026-12-25 (Apple silicon, loaded machine, p50): no trigger 10.5 ms, none 8.2, one 12.1, ten 13.3.
+`TestWebhookClaimLatencyBudget`: claiming with 100,000 deliveries queued in 100 workspaces takes at most
+50 ms (measured p50 4.3, p95 16.0). `TestDeletingConversationsStaysFastWithALongWebhookLog`: deleting
+5,000 conversations with 100,000 log rows (about 0.9 s).
 
 ## MCP tool budget
 

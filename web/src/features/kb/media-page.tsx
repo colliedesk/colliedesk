@@ -5,7 +5,8 @@ import { useNavigate } from '@tanstack/react-router';
 import { api } from '../../api/client';
 import { formatBytes } from '../../lib/format-bytes';
 import { formatDate } from '../../lib/format-date';
-import { SearchIcon } from '../../ui/icons';
+import { messages } from '../../messages';
+import { SearchIcon, XIcon } from '../../ui/icons';
 import { typingDelayMs } from '../inbox/inbox-filters';
 import { Icon } from './editor/icons';
 import { kbApi } from './kb-api';
@@ -270,12 +271,14 @@ function Library({ search, go, onChanged, onUpload, tray }: { search: MediaSearc
   const [text, setText] = useState(search.q ?? '');
   useEffect(() => setText(search.q ?? ''), [search.q]);
   const typed = useRef<number | undefined>(undefined);
+  const searchBox = useRef<HTMLInputElement>(null);
   useEffect(() => () => window.clearTimeout(typed.current), []);
   const type = (value: string) => {
     setText(value);
     window.clearTimeout(typed.current);
     typed.current = window.setTimeout(() => go('library', { q: value.trim() || undefined }, true), typingDelayMs);
   };
+  const clear = () => { type(''); searchBox.current?.focus(); };
   const items = list.data?.pages.flatMap((page) => page.items) ?? [];
   const filtered = Boolean(search.q || search.kind || search.usage);
   const empty = list.isSuccess && items.length === 0 && !filtered;
@@ -298,10 +301,11 @@ function Library({ search, go, onChanged, onUpload, tray }: { search: MediaSearc
           <a className="media-review" href={viewPath.unused}>{mediaMessages.reviewNotUsed}</a>
         </p>}
         {!empty && <div className="media-toolbar" role="search">
-          <label className="search-field media-search">
+          <label className="list-search media-search">
             <SearchIcon />
-            <span className="sr-only">{mediaMessages.search}</span>
-            <input type="search" value={text} placeholder={mediaMessages.searchPlaceholder} maxLength={200} aria-describedby="media-search-hint" onChange={(event) => type(event.target.value)} />
+            <input ref={searchBox} type="search" value={text} placeholder={mediaMessages.searchPlaceholder} maxLength={200} aria-label={mediaMessages.search} aria-describedby="media-search-hint" onChange={(event) => type(event.target.value)} />
+            {text && <button type="button" className="list-search-clear" aria-label={messages.clearSearch} data-tip={messages.clearSearch}
+              onMouseDown={(event) => event.preventDefault()} onClick={clear}><XIcon /></button>}
           </label>
           <span id="media-search-hint" className="sr-only">{mediaMessages.searchHint}</span>
           <fieldset className="segmented">

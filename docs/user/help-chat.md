@@ -145,7 +145,8 @@ that article until the customer removes it: the AI chat folded under the message
 know which page they read.
 
 Without **Answer live** you reply by email. On a Colliedesk Cloud **trial**, an email reply to a help chat
-conversation is refused (error `trial_outbound_restricted`), as for the web form; the customer is told
+conversation is refused (error `trial_outbound_restricted`), as for the web form, and the conversation says so above
+the reply box before you write; the customer is told
 that you have their message, not that you will reply by email. One address may hand off 5 chats in 10
 minutes, and the channel opens at most 50 conversations in 10 minutes.
 
@@ -184,7 +185,8 @@ What happens then:
 - **End chat.** The visitor's **End chat** ends the live chat; replies after it go by email. A chat whose
   visitor has been gone for 30 minutes ends by itself.
 - **Trial.** On a Colliedesk Cloud trial, replies into the open chat work (they reach only the browser
-  that wrote); the email that continues the chat keeps the trial's rule and is refused.
+  that wrote); the email that continues the chat keeps the trial's rule and is refused, so once the visitor
+  leaves, the conversation says why above the reply box.
 - **Limits.** A visitor writes at most 2,000 characters a line and 120 lines in 10 minutes per chat, and
   20 lines a minute per address.
 

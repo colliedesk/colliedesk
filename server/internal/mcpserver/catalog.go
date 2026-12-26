@@ -50,8 +50,9 @@ func Catalog() []Spec {
 		savedRepliesListSpec(), savedReplyGetSpec(), savedReplyCreateSpec(), savedReplyApplySpec(), savedReplyUpdateSpec(), savedReplyTrashSpec(),
 		savedReplyHistorySpec(), savedReplyVersionRestoreSpec(),
 		savedViewsListSpec(), savedViewCreateSpec(), savedViewUpdateSpec(), savedViewTrashSpec(),
-		conversationFieldsListSpec(), conversationFieldSaveSpec(),
+		conversationFieldsListSpec(), conversationFieldSaveSpec(), groupsListSpec(), groupSaveSpec(),
 		rulesListSpec(), ruleSaveSpec(), ruleTrashSpec(),
+		webhooksGetSpec(), webhookSaveSpec(), webhookSendSpec(), webhookDeleteSpec(),
 		kbCollectionsListSpec(), kbCollectionCreateSpec(), kbCollectionUpdateSpec(), kbCollectionDeleteSpec(), kbCollectionUndeleteSpec(), kbOrderSetSpec(),
 		kbTemplatesListSpec(), kbTemplateGetSpec(), kbTemplateSaveSpec(), kbTemplateTrashSpec(),
 		kbTemplateHistorySpec(), kbTemplateVersionRestoreSpec(),
@@ -71,7 +72,7 @@ func Catalog() []Spec {
 		workspaceSettingsGetSpec(), workspaceSettingsUpdateSpec(), myKBSettingsSetSpec(), teamMemberUpdateSpec(),
 		invitesListSpec(), inviteCreateSpec(), inviteResendSpec(), inviteRevokeSpec(), sessionsListSpec(), sessionRevokeSpec(),
 		rolesListSpec(), roleSaveSpec(), roleDeleteSpec(), roleResetSpec(), roleRestoreSpec(),
-		helpCenterCreateSpec(), helpCenterUpdateSpec(), helpCenterDeleteSpec(), helpCenterThemeUpdateSpec(), helpCenterSearchConsoleUpdateSpec(), helpCenterAnalyticsSetSpec(), helpCenterAnalyticsTestSpec(), helpCenterDomainSetSpec(), helpCenterDomainCheckSpec(), webFormGetSpec(), webFormUpdateSpec(), emailChannelGetSpec(), emailChannelUpdateSpec(), emailDomainVerifySpec(), emailTestMessageSendSpec(), emailForwardingConfirmationGetSpec(), billingGetSpec(),
+		helpCenterCreateSpec(), helpCenterUpdateSpec(), helpCenterDeleteSpec(), helpCenterThemeUpdateSpec(), helpCenterSearchConsoleUpdateSpec(), helpCenterAnalyticsSetSpec(), helpCenterAnalyticsTestSpec(), helpCenterDomainSetSpec(), helpCenterDomainCheckSpec(), webFormGetSpec(), webFormUpdateSpec(), emailChannelGetSpec(), emailChannelUpdateSpec(), emailDomainVerifySpec(), emailTestMessageSendSpec(), emailForwardingCheckSendSpec(), emailForwardingConfirmationGetSpec(), billingGetSpec(),
 		importsListSpec(), importGetSpec(), importPreviewSpec(), importStartSpec(), importCancelSpec(), importKeySetSpec(), importReportSpec(), importUndoSpec(),
 		importPeopleListSpec(), importPersonLinkSpec(), importSyncSpec(), importSwitchSpec(),
 		aiSettingsGetSpec(), aiModelsListSpec(), aiProviderAddSpec(), aiProviderUpdateSpec(), aiProviderKeySetSpec(), aiProviderCheckSpec(), aiProviderRemoveSpec(), aiSlotSetSpec(), aiUsageGetSpec(), aiAutomaticLimitsSetSpec(),
@@ -125,8 +126,11 @@ const (
 
 	personSchema = `{"type":["object","null"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"email":{"type":"string"}}}`
 
+	conversationGroupSchema = `{"type":"object","required":["id","name","archived"],"description":"The team group it is in; left out when none. Its name is a label your team wrote.",` +
+		`"properties":{"id":{"type":"string"},"name":{"type":"string"},"archived":{"type":"boolean"}}}`
+
 	stateSchema = `{"type":"object","required":["id","status","priority","assignee","tags","updated_at"],"properties":{` +
-		`"id":{"type":"string"},"status":{"type":"string"},"priority":{"type":"string"},"assignee":` + personSchema + `,` +
+		`"id":{"type":"string"},"status":{"type":"string"},"priority":{"type":"string"},"assignee":` + personSchema + `,"group":` + conversationGroupSchema + `,` +
 		`"tags":{"type":"array","items":{"type":"string"}},"updated_at":{"type":"string"}}}`
 )
 
@@ -134,7 +138,7 @@ const (
 var conversationRowSchema = `{"type":"object","required":["id","status","priority","assignee","tags","updated_at","untrusted_customer_content"],"properties":{` +
 	`"id":{"type":"string"},"display_ref":{"type":"string","description":"The code customers see and type back (#12); find one with ref."},` +
 	`"sla":{"type":"object","description":"Its response clocks (state, first_response, resolution with due_at); left out when it has none."},"status":{"type":"string","enum":["open","pending","resolved","closed","spam"]},` +
-	`"priority":{"type":"string","enum":["low","normal","high","urgent"]},"assignee":` + personSchema + `,` +
+	`"priority":{"type":"string","enum":["low","normal","high","urgent"]},"assignee":` + personSchema + `,"group":` + conversationGroupSchema + `,` +
 	`"tags":{"type":"array","items":{"type":"string"}},` +
 	`"channel":{"type":"string","enum":` + conversationChannelEnum + `,"description":"How it started: a customer's mail, the web form, an import from another helpdesk, a team member, or Report a problem."},` +
 	`"created_at":{"type":"string"},"updated_at":{"type":"string","description":"UTC, to the second"},` +

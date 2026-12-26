@@ -37,6 +37,8 @@ func TestLifecycleSequence(t *testing.T) {
 		e.exec(e.t, `INSERT INTO workspace_events(workspace_id,kind,at,source) VALUES($1,'paid',$2,'app')`, w.ID, day(0.05))
 	}
 	both := func(a, b setup) setup { return func(e *env, w workspace) { a(e, w); b(e, w) } }
+	tested := func(e *env, w workspace) { e.mailArrives(e.t, w, true) }
+	customerMail := func(e *env, w workspace) { e.mailArrives(e.t, w, false) }
 	for _, c := range []struct {
 		name string
 		key  string
@@ -49,6 +51,8 @@ func TestLifecycleSequence(t *testing.T) {
 		{"E1/not_sent_import_started", "E1", day(1), both(tool("freshdesk"), importStarted), false},
 		{"E1/not_sent_zendesk", "E1", day(1), tool("zendesk"), false},
 		{"E2/sent", "E2", day(2), none, true},
+		{"E2/sent_only_a_test_message", "E2", day(2), tested, true},
+		{"E2/not_sent_customer_mail_arrived", "E2", day(2), customerMail, false},
 		{"E4/sent", "E4", day(5), none, true},
 		{"E4/not_sent_signed_in", "E4", day(5), signedInLater, false},
 		{"E5/sent", "E5", day(7), both(activated, alone), true},
@@ -107,6 +111,20 @@ func TestPlanNudgeNamesOpenStep(t *testing.T) {
 	if message.Subject != "Next in your setup: Receive customer email" || !strings.Contains(message.Body, "/setup/email?utm_source=lifecycle&utm_content=P3") ||
 		!strings.Contains(message.Body, "Your setup plan for Nudge Desk has 5 steps left. Next: Receive customer email.") {
 		t.Fatalf("P3 = %q\n%s", message.Subject, message.Body)
+	}
+}
+
+// Once customer mail arrives, the reminder goes on to the next open step instead of asking for email again.
+func TestPlanNudgePassesOverEmailOnceCustomerMailArrived(t *testing.T) {
+	e := newEnv(t)
+	w := e.workspace(t, "Mail Desk")
+	e.mailArrives(t, w, false)
+	e.markSentBefore(t, w, "P3")
+	if got := e.run(t, day(3)); len(got) != 1 || got[0] != "P3" {
+		t.Fatalf("day 3 = %v, want P3", got)
+	}
+	if subject := e.last(t).Subject; subject != "Next in your setup: Import your history" {
+		t.Fatalf("P3 subject = %q, want the import, the first step still open", subject)
 	}
 }
 

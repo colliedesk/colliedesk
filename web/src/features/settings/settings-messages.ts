@@ -4,6 +4,7 @@ import { leaveUnsavedQuestion } from './unsaved-probe';
 
 // Strings of the Settings sections other than the help center; they load with the Settings chunk, not with the first screen.
 export const settingsMessages = {
+  exportContents: 'It holds every conversation, contact, tag, note and attachment.',
   notificationsLabel: 'Desktop notifications for new, assigned and customer-replied conversations',
   notificationsBlocked: 'Blocked by this browser. Allow notifications for this site in its site settings, then reload.',
   workspaceTimezone: 'Workspace timezone',
@@ -25,9 +26,8 @@ export const settingsMessages = {
   showLessText: 'Show less',
   confirmDelete: 'Delete',
   conversationFields: conversationFieldsTitle,
+  webhooks: 'Webhooks',
   fieldsLead: 'Extra details on every conversation, like order number.',
-  groupsComingTitle: 'Coming — groups imported from Freshdesk',
-  groupsComingBody: 'When this ships, you can put people in groups such as Billing or Technical, and the Freshdesk import brings your groups across. Until then, tags carry that detail.',
   followProgress: 'Follow progress',
   tabBuiltIn: 'Built-in AI',
   tabExternal: 'External AI agents',
@@ -38,7 +38,6 @@ export const settingsMessages = {
   tabAdvanced: 'Advanced',
   defaultRolesNote: 'Everyone is an Admin or an Agent. Custom roles: Advanced.',
   customRolesNote: 'Custom roles are under Advanced.',
-  coming: 'Coming',
   navChannelProblem: 'A channel needs attention',
   navPaymentFailed: 'The last payment failed',
   // One line under each page's title: what the page holds.
