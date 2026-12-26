@@ -31,7 +31,7 @@ func (a *API) lifecycleService() *lifecycle.Service {
 	if a.config.Lifecycle != nil {
 		return a.config.Lifecycle
 	}
-	return lifecycle.New(lifecycle.Config{DB: a.db, Now: a.now})
+	return lifecycle.New(lifecycle.Config{DB: a.db, Store: a.store, Now: a.now})
 }
 
 func listLimit(response http.ResponseWriter, request *http.Request) (int, bool) {

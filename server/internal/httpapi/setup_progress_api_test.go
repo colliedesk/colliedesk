@@ -243,3 +243,47 @@ func TestSetupGuideHiddenFlagRoundTripsPerAgent(t *testing.T) {
 		}
 	}
 }
+
+// The email step is done only once a customer's mail came through the support mailbox. The person's own test
+// message proves that the workspace can answer, not that customer mail reaches it: the step keeps waiting, also
+// after the test message was answered, and so does the plan.
+func TestATestMessageDoesNotFinishTheEmailStep(t *testing.T) {
+	api, service, pool, _ := testAPIWithConfig(t, platformConfig)
+	admin := createSession(t, api, service, "Try First", "admin@try-first.example.com")
+	secret := connectEmail(t, api, admin, "support@try-first.example.com")
+
+	got, sent := sendTestMessage(t, api, admin, "/api/v1/channels/email/test-message")
+	if got.Code != http.StatusCreated {
+		t.Fatalf("test message: status=%d body=%s", got.Code, got.Body)
+	}
+	wantSetup(t, readSetup(t, api, admin), "waiting", "none", "alone", "none")
+
+	reply := create(t, api, admin, "/api/v1/conversations/"+sent.ConversationID+"/messages", map[string]any{"kind": "outgoing", "body": "It works."})
+	if _, err := pool.Exec(t.Context(), `UPDATE channel_outbox SET status='sent',sent_at=now(),attempts=1 WHERE message_id=$1`, reply); err != nil {
+		t.Fatal(err)
+	}
+	wantSetup(t, readSetup(t, api, admin), "waiting", "none", "alone", "sent")
+
+	inboundOK(t, api, secret, mail([]string{"From: Quinn <quinn@customer.example>", "To: support@try-first.example.com",
+		"Subject: Where is my order", "Message-ID: <quinn-try-first@customer.example>"}, "Hello."))
+	wantSetup(t, readSetup(t, api, admin), "working", "none", "alone", "sent")
+}
+
+// With two mailboxes, one that receives customer mail finishes the step, whichever one was only tested.
+func TestOneMailboxWithCustomerMailFinishesTheEmailStep(t *testing.T) {
+	api, service, _, _ := testAPIWithConfig(t, platformConfig)
+	admin := createSession(t, api, service, "Two Boxes", "admin@two-boxes.example.com")
+	connectEmail(t, api, admin, "support@two-boxes.example.com")
+	billing := addEmailChannel(t, api, admin, "billing@two-boxes.example.com")
+	if got, _ := sendTestMessage(t, api, admin, "/api/v1/channels/email/test-message"); got.Code != http.StatusCreated {
+		t.Fatalf("test message: status=%d body=%s", got.Code, got.Body)
+	}
+	if state := readSetup(t, api, admin).state(t, "email"); state != "waiting" {
+		t.Fatalf("one tested, one untouched = %q, want waiting", state)
+	}
+	inboundOK(t, api, rotateChannelSecret(t, api, admin, billing), mail([]string{"From: Rae <rae@customer.example>", "To: billing@two-boxes.example.com",
+		"Subject: Invoice", "Message-ID: <rae-two-boxes@customer.example>"}, "Wrong amount."))
+	if state := readSetup(t, api, admin).state(t, "email"); state != "working" {
+		t.Fatalf("customer mail in billing = %q, want working", state)
+	}
+}

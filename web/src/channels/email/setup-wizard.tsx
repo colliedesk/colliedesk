@@ -83,7 +83,7 @@ export function EmailSetup({ channel, named = false, step, canManage, timezone, 
   };
   const summary: Record<StepID, () => ReactNode> = {
     address: () => <span className="setup-value">{address}</span>,
-    forward: () => <span className="setup-pill">{data?.mail_through_mailbox === false ? m.noCustomerMailYet
+    forward: () => <span className={`setup-pill${customerMailMissing ? ' setup-pill-wait' : ''}`}>{customerMailMissing ? m.noCustomerMailYet
       : channel?.last_inbound_at ? m.firstEmail(clockTime(channel.last_inbound_at, timezone)) : m.firstEmail('')}</span>,
     replies: () => <span className="muted-copy">{repliesSummary(data)}</span>,
     test: () => <span className="setup-pill">{m.testDelivered}</span>,
@@ -98,7 +98,7 @@ export function EmailSetup({ channel, named = false, step, canManage, timezone, 
       </div>
       {finished && <p role="status" aria-label={m.finished} className="notice notice-plain"><span><strong>{m.finished}.</strong> {m.finishedBody} <a href="/">{m.openInbox}</a></span></p>}
       {!ready || open === undefined ? <div className="ch-loading" aria-busy="true" /> : <ol className="setup-steps">
-        {steps.map((step, index) => <Step key={step} step={step} n={index + 1} title={titles[step]} state={states[step]} open={open === step}
+        {steps.map((step, index) => <Step key={step} step={step} n={index + 1} title={titles[step]} state={states[step]} ticked={states[step] === 'done' && !(step === 'forward' && customerMailMissing)} open={open === step}
           later={open !== step && states[step] === 'todo'} summary={summary[step]} body={body[step]} onOpen={canManage && id ? () => setChosen(step) : undefined} />)}
       </ol>}
     </section>
@@ -106,12 +106,13 @@ export function EmailSetup({ channel, named = false, step, canManage, timezone, 
   </div>;
 }
 
-function Step({ step, n, title, state, open, later, summary, body, onOpen }: { step: StepID; n: number; title: string; state: StepState; open: boolean; later: boolean;
+// ticked: the step is done and proven. Forwarding that only a test message went around keeps its number.
+function Step({ step, n, title, state, ticked, open, later, summary, body, onOpen }: { step: StepID; n: number; title: string; state: StepState; ticked: boolean; open: boolean; later: boolean;
   summary: () => ReactNode; body: () => ReactNode; onOpen?: () => void }) {
   const heading = `setup-step-${step}`;
-  return <li role="group" aria-labelledby={heading} aria-disabled={later || undefined} className={`setup-step setup-${state}${open ? ' setup-open' : ''}`}>
+  return <li role="group" aria-labelledby={heading} aria-disabled={later || undefined} className={`setup-step setup-${state === 'done' && !ticked ? 'todo' : state}${open ? ' setup-open' : ''}`}>
     <div className="setup-step-head">
-      <span className="setup-num" aria-hidden="true">{state === 'done' && !open ? '✓' : n}</span>
+      <span className="setup-num" aria-hidden="true">{ticked && !open ? '✓' : n}</span>
       <h3 id={heading}>{title}</h3>
       {!open && state === 'done' && summary()}
       {!open && state === 'skipped' && <span className="setup-pill setup-pill-muted">{m.skipped}</span>}

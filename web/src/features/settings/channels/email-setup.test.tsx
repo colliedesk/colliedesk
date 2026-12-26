@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { ChannelsRoute } from './channels-route';
 import { permissionsOf, rolesOf } from '../../../test-roles';
@@ -255,6 +255,20 @@ test('folded, step 2 after mail that is not customer mail says no customer mail 
   show(`${MAIN}/setup`);
   expect(await screen.findByRole('group', { name: /Send replies from/ })).toHaveTextContent('Step 3 of 4');
   expect(step(/Forward its mail to Colliedesk/)).toHaveTextContent('Mail arrived, but no customer mail through your mailbox yet.');
+});
+
+test('mail that is not customer mail does not tick step 2; the first customer mail does', async () => {
+  waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { mail_through_mailbox: false }));
+  show(`${MAIN}/setup`, { step: 'address' });
+  await screen.findByRole('textbox', { name: 'Support address' });
+  const number = () => step(/Forward its mail to Colliedesk/).querySelector('.setup-num');
+  expect(number()).toHaveTextContent('2');
+  cleanup();
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { mail_through_mailbox: true }));
+  show(`${MAIN}/setup`, { step: 'address' });
+  await screen.findByRole('textbox', { name: 'Support address' });
+  expect(number()).toHaveTextContent('✓');
 });
 
 test('step 2 flips to First email received when inbox activity brings a conversation, without a reload, and Continue opens step 3', async () => {
