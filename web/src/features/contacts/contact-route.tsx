@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
-import { api } from '../../api/client';
+import { api, NotFoundError } from '../../api/client';
 import { contactApi } from './contact-api';
 import type { Contact, ContactMerge } from '../../api/schemas';
 import { ContactPage } from './contact-page';
@@ -41,7 +41,7 @@ export function ContactRoute() {
   const edits = can(me.data, 'contacts:update');
   return <ContactPage contact={contact.data} conversations={history.data?.items} page={page} pageSize={contactHistoryPageSize}
     onPage={(next) => setPaged({ contactId, page: next })} timezone={me.data?.timezone}
-    loading={contact.isPending} failed={contact.isError} historyLoading={history.isPending}
+    loading={contact.isPending} failed={contact.isError && (contact.error instanceof NotFoundError ? 'not_found' : true)} historyLoading={history.isPending}
     onRename={edits ? async (name: string) => { await contactApi.renameContact(contactId, name); await changed(); } : undefined}
     onCompany={edits ? async (company: string | null) => {
       await contactApi.setCompany(contactId, company);

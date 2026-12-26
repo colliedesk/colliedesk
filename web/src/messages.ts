@@ -322,6 +322,8 @@ export const messages = {
   deliverySavedNotSent: 'Saved, not sent',
   deliveryNotSent: 'Not sent',
   conversationNotLoaded: 'This conversation could not be loaded.',
+  conversationNotFound: 'Conversation not found',
+  conversationNotFoundExplanation: 'The link may be wrong, or the conversation was deleted or is in another workspace.',
   retryLoad: 'Retry',
   downloadOriginalEmail: 'Download original email',
   senderFailedVerification: 'Failed sender verification',

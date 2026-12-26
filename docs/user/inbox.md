@@ -195,6 +195,10 @@ page. Close it with **Esc**: the focus goes back to where it was.
   page; use **Next page** to go on.
 - The list loads again each time you open the inbox, so mail that arrived meanwhile is there.
   You do not need to reload to see new mail.
+- The address `/conversations/<id>` opens one conversation, so it can be bookmarked or shared with a teammate.
+  A link to a conversation that is not there (a wrong link, one that was deleted when an import was undone, or
+  one of another workspace) says **Conversation not found**, with **Back to Inbox**. When the conversation is
+  there but could not be loaded (the network or the server failed), the page says so and offers **Retry**.
 
 ## Log time
 
@@ -673,6 +677,9 @@ The routes are in `contracts/openapi.yaml`; the MCP tools are in [MCP](mcp.md).
 - Moving your email: `GET /api/v1/channels/email`, or the MCP tool `colliedesk_email_channel_get`, gives
   the same facts in one call: `mail_switch` (the mailboxes, each with `old_help_desk`, and whether the
   workspace finished an import), `mail_through_mailbox` and `answers_before_forwarding`.
+- A wrong id: `GET /api/v1/conversations/{id}` and `GET /api/v1/contacts/{id}` answer `404 not_found` for an id
+  that is not there, also for something that is not an id. Other requests under such an id, for example its
+  messages, can answer `400 invalid_request` for something that is not an id.
 - Search: AI agents search the same way as the inbox with `colliedesk_inbox_search` (conversations) and
   `colliedesk_contacts_find` (customers).
 - Filters and counts: the inbox filters are the filters of `GET /api/v1/conversations` and of

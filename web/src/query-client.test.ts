@@ -26,6 +26,18 @@ test('other failures are retried once and leave the session alone', async () => 
   expect(client.getQueryState(['me'])).toBeUndefined();
 });
 
+test('a linked conversation or customer that is not there is asked for once; another failure of it is retried once', async () => {
+  const client = createQueryClient();
+  for (const queryKey of [['conversations', 'one', 'gone'], ['contact', 'gone']]) {
+    const missing = vi.fn().mockRejectedValue(new NotFoundError());
+    await client.fetchQuery({ queryKey, queryFn: missing, retryDelay: 0 }).catch(() => {});
+    expect(missing).toHaveBeenCalledTimes(1);
+    const failing = vi.fn().mockRejectedValue(new Error('API 500'));
+    await client.fetchQuery({ queryKey, queryFn: failing, retryDelay: 0 }).catch(() => {});
+    expect(failing).toHaveBeenCalledTimes(2);
+  }
+});
+
 test('a 402 workspace_locked on any request locks the cached session at once and is not retried', async () => {
   const client = createQueryClient();
   const me = { agent: {}, workspace: {}, timezone: 'UTC', plan: { plan: 'trial', trial_ends_at: '2026-10-15T09:00:00Z', locked: false, trial_extended: true, agents_over: 0, seat_paused: false, internal: false } };

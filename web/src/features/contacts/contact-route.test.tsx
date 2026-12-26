@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
+import { NotFoundError } from '../../api/client';
 import { ContactRoute } from './contact-route';
 
 const api = vi.hoisted(() => ({ me: vi.fn(), contact: vi.fn(), conversations: vi.fn(), undoMerge: vi.fn(), contacts: vi.fn(), setCompany: vi.fn() }));
@@ -65,4 +66,18 @@ test('a changed company has the time report read again', async () => {
   fireEvent.change(screen.getByRole('textbox', { name: 'Company' }), { target: { value: 'Northwind' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save company' }));
   await waitFor(() => expect(reportIsStale()).toBe(true));
+});
+
+test('a customer the server does not have is not found, with the way back; a server failure says it could not be loaded', async () => {
+  api.me.mockResolvedValue({ timezone: 'UTC', permissions: ['contacts:read'] });
+  api.conversations.mockResolvedValue({ items: [], page: 1, page_size: 25 });
+  api.contact.mockRejectedValue(new NotFoundError());
+  draw();
+  expect(await screen.findByRole('heading', { name: 'Customer not found' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Back to Inbox' })).toHaveAttribute('href', '/');
+  cleanup();
+  api.contact.mockRejectedValue(new Error('API 500'));
+  draw();
+  expect(await screen.findByRole('alert')).toHaveTextContent('This customer could not be loaded.');
+  expect(screen.queryByRole('heading', { name: 'Customer not found' })).toBeNull();
 });

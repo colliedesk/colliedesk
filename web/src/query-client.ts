@@ -1,5 +1,5 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
-import { SeatPausedError, UnauthorizedError, WorkspaceLockedError } from './api/client';
+import { NotFoundError, SeatPausedError, UnauthorizedError, WorkspaceLockedError } from './api/client';
 import type { Me } from './api/schemas';
 
 // createQueryClient builds the app's query cache. A 401 on any request means the session is gone
@@ -19,6 +19,11 @@ export function createQueryClient(): QueryClient {
       staleTime: 15_000, retry: retryQuery,
     } },
   });
+  // The one conversation or customer an address names takes a 404 as its answer (deleted, a wrong link, another
+  // workspace's): the page says "not found" at once instead of after a second try.
+  const retryLinked = (failures: number, error: Error) => !(error instanceof NotFoundError) && retryQuery(failures, error);
+  client.setQueryDefaults(['conversations', 'one'], { retry: retryLinked });
+  client.setQueryDefaults(['contact'], { retry: retryLinked });
   function signedOut(error: Error, key?: unknown) {
     if (!(error instanceof UnauthorizedError)) return;
     if (key !== 'me') { void client.invalidateQueries({ queryKey: ['me'] }); return; }
