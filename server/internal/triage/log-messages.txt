@@ -129,6 +129,7 @@ key	deleted
 key	deleted_last_24h
 key	delivered
 key	delivery
+key	delivery_id
 key	detail
 key	dns
 key	domain
@@ -420,7 +421,9 @@ log	polar subscription event ignored
 log	polar subscription has an unknown status; stored as not paid
 log	prune old agent requests
 log	prune old intake reasons
+log	prune old webhook deliveries
 log	pruned old agent requests
+log	pruned webhook deliveries older than 30 days
 log	purge knowledge base trash
 log	purge saved reply trash
 log	purged knowledge base articles and collections deleted more than 30 days ago, and unused images
@@ -486,6 +489,7 @@ log	seal mailbox grant with the current key
 log	secrets are sealed with a key MAILBOX_TOKEN_KEYS no longer has: they read as unset; set them again
 log	send migration request
 log	send operator alert
+log	send webhooks
 log	serve a channel file
 log	server settings missing
 log	set a product on sale
@@ -531,6 +535,13 @@ log	usage report not sent
 log	usage report sent
 log	verified email domain released
 log	web form: take back a request avoided
+log	webhook deliveries never tried for 3 days are not sent
+log	webhook delivery not read
+log	webhook notice
+log	webhook notice not returned
+log	webhook notice not sent, will retry
+log	webhook notice rejected for good
+log	webhook try not recorded
 log	weekly results email
 log	workspace deleted after 12 months locked
 log	workspace retention

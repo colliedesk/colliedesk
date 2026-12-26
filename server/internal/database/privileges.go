@@ -54,6 +54,15 @@ const (
 	PrivilegeRequestLogin Privilege = "request-login"
 	// PrivilegeOutboxClaim leases due outbox rows of every workspace for the email worker.
 	PrivilegeOutboxClaim Privilege = "outbox-claim"
+	// PrivilegeWebhookClaim leases, in every workspace, the webhook deliveries that are due (stamping on
+	// each webhook when its turn came), marks those never tried for 3 days, and lists the webhooks turned
+	// off for failing whose admins were not told yet.
+	// Only workspace, webhook and delivery ids and claim tokens leave the transaction; each delivery is
+	// read, sent and recorded, and each email written, in its own workspace.
+	PrivilegeWebhookClaim Privilege = "webhook-claim"
+	// PrivilegeWebhookPrune deletes, in every workspace, the webhook deliveries older than 30 days with
+	// one DELETE; nothing leaves the transaction.
+	PrivilegeWebhookPrune Privilege = "webhook-prune"
 	// PrivilegeChannelRoute resolves the live channel that is an account outside (a chat account), from
 	// an event a channel's webhook received, or that a public address names by its random id (a web
 	// form's own address). Accounts are unique on the server; only the workspace and channel ids leave

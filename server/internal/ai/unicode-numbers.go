@@ -20,8 +20,9 @@ type unicodeNumber struct{ written, folded string }
 const longDashes = "\u2012\u2013\u2014\u2015"
 
 var (
-	// groupedAmount: a thousands group between no-break or thin spaces ("100 000"), as many languages write it.
-	groupedAmount = regexp.MustCompile(`^[1-9]\d{0,2}(?:[\x{a0}\x{202f}\x{2009}]\d{3})+$`)
+	// groupedAmount: a thousands group between no-break or thin spaces ("100 000", "1 299.50"), as many languages
+	// write it, with the list mark, bracket or full stop a sentence puts beside it.
+	groupedAmount = regexp.MustCompile(`^(?:\d{1,2}[.)]\s)?[\s(-]*[1-9]\d{0,2}(?:[\x{a0}\x{202f}\x{2009}]\d{3})+(?:[.,]\d{1,2})?[\s().,-]*$`)
 	// dashedGroups: three groups or more joined by long dashes ("0987–654–321"). Two are a range
 	// ("2024–2026"), and a dash with spaces around it separates two things ("0912 345 678 – 24/7").
 	dashedGroups = regexp.MustCompile(`\(?\d+\)?(?:[` + longDashes + `]\(?\d+\)?){2,}`)
@@ -83,7 +84,7 @@ func foldNumber(run string) string {
 	})
 	parts := strings.FieldsFunc(run, func(r rune) bool { return strings.ContainsRune(longDashes, r) })
 	for i, part := range parts {
-		if groupedAmount.MatchString(strings.Trim(part, " \t\r\n\f.,")) {
+		if groupedAmount.MatchString(part) {
 			continue
 		}
 		parts[i] = strings.Map(func(r rune) rune {

@@ -70,6 +70,7 @@ const rolesRoutePart = lazyPart(() => import('./features/settings/roles/roles-ro
 const targetsRoutePart = lazyPart(() => import('./features/settings/targets/targets-route'));
 // Settings → Rules is its own chunk: the editor and its words load only when the page opens.
 const rulesRoutePart = lazyPart(() => import('./features/settings/rules/rules-route'));
+const webhooksRoutePart = lazyPart(() => import('./features/settings/webhooks/webhooks-route'));
 const aiRoutePart = lazyPart(() => import('./features/settings/ai-route'));
 // Results is its own chunk too: the rail link starts loading it on hover and focus.
 const resultsRoutePart = lazyPart(() => import('./features/results/results-route'));
@@ -596,6 +597,9 @@ const rulesRoute = createRoute({
     return <Part part={rulesRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ RulesRoute }) => <RulesRoute focus={rule} />} />;
   },
 });
+// Settings → Webhooks. ?webhook= is one webhook's page: the chunk reads it.
+const webhooksRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings/webhooks', loader: pageChunk(webhooksRoutePart),
+  component: () => <Part part={webhooksRoutePart} failed={<main className="settings-page"><PartUnavailable /></main>} render={({ WebhooksPage }) => <WebhooksPage />} /> });
 // Settings → Built-in AI, with a chat's transcript below it (/settings/ai/chats/<id>): the chunk reads its path.
 // ?tab= names the view: Built-in AI or External agents ('chat' is the built-in AI's chat tab, which a transcript goes back to).
 // An old anchor to the agent tokens opens External agents.
@@ -831,7 +835,7 @@ const trialOfferRoute = createRoute({
   },
 });
 
-export const routeTree = rootRoute.addChildren([oauthAuthorizeRoute, trialOfferRoute, inboxRoute, conversationRoute, mentionsRoute, mentionRoute, contactRoute, knowledgeRoute, mediaRoute, unusedMediaRoute, mediaTrashRoute, newArticleRoute, articleRoute, languagesRoute, templatesRoute, reviewsRoute, kbReviewRoute, searchesRoute, gapsRoute, translationRoute, helpCenterSettingsRoute, helpCenterSettingsByIdRoute, settingsRoute, accountRoute, generalRoute, membersRoute, fieldsRoute, savedRepliesRoute, tagsRoute, dataRoute, requestsRoute, reviewRoute, billingRoute, ...movedRoutes, newRoleRoute, roleRoute, targetsRoute, rulesRoute, aiRoute, autofixSettingsRoute, channelRoute, helpChatRoute, resultsRoute, backtestRoute, backtestRunRoute, backtestRowRoute, fixesRoute, resultsShareRoute, signInRoute, setupRoute, setupStepRoute, setupAboutRoute]);
+export const routeTree = rootRoute.addChildren([oauthAuthorizeRoute, trialOfferRoute, inboxRoute, conversationRoute, mentionsRoute, mentionRoute, contactRoute, knowledgeRoute, mediaRoute, unusedMediaRoute, mediaTrashRoute, newArticleRoute, articleRoute, languagesRoute, templatesRoute, reviewsRoute, kbReviewRoute, searchesRoute, gapsRoute, translationRoute, helpCenterSettingsRoute, helpCenterSettingsByIdRoute, settingsRoute, accountRoute, generalRoute, membersRoute, fieldsRoute, savedRepliesRoute, tagsRoute, dataRoute, requestsRoute, reviewRoute, billingRoute, ...movedRoutes, newRoleRoute, roleRoute, targetsRoute, rulesRoute, webhooksRoute, aiRoute, autofixSettingsRoute, channelRoute, helpChatRoute, resultsRoute, backtestRoute, backtestRunRoute, backtestRowRoute, fixesRoute, resultsShareRoute, signInRoute, setupRoute, setupStepRoute, setupAboutRoute]);
 // Every router Link loads its page ahead when the pointer or the focus reaches it (plain links: lib/in-app-links.ts).
 export const router = createRouter({ routeTree, context: {}, defaultPreload: 'intent' });
 

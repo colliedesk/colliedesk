@@ -215,6 +215,7 @@ func (s idleSink) SavedReplyVersion(export.SavedReplyVersion) error             
 func (s idleSink) SavedView(export.SavedView) error                                     { return nil }
 func (s idleSink) ArrivalRule(export.ArrivalRule) error                                 { return nil }
 func (s idleSink) ConversationRuleRun(export.ConversationRuleRun) error                 { return nil }
+func (s idleSink) Webhook(export.Webhook) error                                         { return nil }
 func (s idleSink) KBCollection(export.KBCollection) error                               { return nil }
 func (s idleSink) KBArticle(export.KBArticle) error                                     { return nil }
 func (s idleSink) KBArticleVersion(export.KBArticleVersion) error                       { return nil }

@@ -45,8 +45,11 @@ func TestMadeUpPhoneNumbersInUnicodeFormsAreHidden(t *testing.T) {
 		"09٨٧\u00a0６５４–3２1",           // mixed scripts and separators
 		"+84\u2009(98)\u2009765–4321", // thin spaces, brackets and a dash
 		"1900\u00a02000",              // two groups of a hotline
-		"1900\u20112000",              // the same with a non-breaking hyphen
-		"(098)–765–4321",              // brackets beside a long dash
+		"+987\u00a0654\u00a0321",      // no amount has a plus
+		"(987)\u00a0654\u00a0321",
+		"987\u00a0654\u00a0321.4455",
+		"1900\u20112000", // the same with a non-breaking hyphen
+		"(098)–765–4321", // brackets beside a long dash
 		"+1–(415)–555–0123",
 		"（０９８）–７６５–４３２１",
 		"0987–65–43",             // no such month
@@ -107,6 +110,12 @@ func TestOrdinaryTextWithUnicodeAroundFiguresIsShown(t *testing.T) {
 		"It costs 1\u202f299\u202f000 ₫ a year.",
 		"It costs 1\u202f299\u202f–\u202f1\u202f499 € a year.",
 		"It costs 1\u202f299,00 € a year.",
+		// Beside a list mark or a bracket, or with decimals; the articles do not hold these amounts.
+		"- 1\u202f188\u202f000 ₫ a year",
+		"1) 250\u00a0000 emails a month",
+		"Growth costs 99\u202f000 ₫ a month (1\u202f188\u202f000 ₫ a year).",
+		"Pro costs 1\u202f388.00 USD a year.",
+		"Pro costs (1\u202f388.50 USD) a year.",
 		"Teams of 1–10 · 11–50 · 51–200 agents.",
 		"Packs of 10 · 25 · 50 · 100 seats.",
 		"Versions 2.14.3–2.15.0 are affected.",

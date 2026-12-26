@@ -1,0 +1,79 @@
+/* Settings → Webhooks (features/settings/webhooks, a lazy part). The list is the conversation fields' (fields-settings.css) and
+   the secret is an invite's one-time link (.inv-link); this file holds the state line, one webhook's page and its log. */
+.wh-url { display: block; max-width: 100%; overflow: hidden; color: var(--text-3); font-family: var(--font-mono); font-size: var(--fs-label); font-weight: 400; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+/* A dot and words: green while it answers, red while it does not, a ring while it is off, grey before the first send. */
+.wh-state { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; color: var(--text-1); font-size: var(--fs-small); font-weight: 400; line-height: 18px; }
+.wh-state::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--text-3); translate: 0 -1px; }
+.wh-state[data-state="ok"]::before { background: var(--ok); }
+.wh-state[data-state="bad"]::before { background: var(--danger); }
+.wh-state[data-state="bad"] { color: var(--danger); }
+.wh-state[data-state="off"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--text-3); }
+.wh-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+.wh-row > .fields-main { justify-items: stretch; justify-content: stretch; }
+
+/* One webhook. */
+.wh-back { justify-self: start; display: inline-flex; align-items: center; gap: var(--space-1); min-height: var(--control); color: var(--text-2); font-size: var(--fs-small); text-decoration: none; }
+.wh-back:hover { color: var(--text-1); }
+.wh-back svg { width: 14px; height: 14px; }
+.wh-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-2) var(--space-4); }
+.wh-top h2 { margin: 0; font-size: var(--fs-body); font-weight: 600; line-height: 24px; overflow-wrap: anywhere; }
+.wh-top h2:focus { outline: none; }
+.wh-top > div:first-child { display: grid; gap: 2px; min-width: 0; }
+.wh-acts { display: flex; align-items: center; gap: var(--space-2); }
+.settings-v2 .settings-rows > .wh-facts { display: grid; margin: 0; border-bottom: 0; }
+.wh-facts > div { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: var(--space-1) var(--space-4); border-bottom: 1px solid var(--line); padding: var(--space-3) var(--space-4); font-size: var(--fs-ui); line-height: 20px; }
+.wh-facts > div:last-child { border-bottom: 0; }
+.wh-facts dt { color: var(--text-2); font-weight: 500; }
+.wh-facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.wh-facts .wh-full { max-height: 7.5rem; overflow-y: auto; font-family: var(--font-mono); font-size: var(--fs-label); }
+
+/* The log: a row says what, about which conversation, how it went and when; opened, the tries and the body sent. */
+.wh-log-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.wh-log-head h2 { margin: 0; font-size: var(--fs-body); font-weight: 600; line-height: 24px; }
+.wh-log-head > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.wh-log { margin: 0; padding: 0; list-style: none; }
+.wh-log > li { border-bottom: 1px solid var(--line); }
+.wh-log > li:last-child { border-bottom: 0; }
+.wh-log > li > button { display: grid; grid-template-columns: 14px minmax(0, 1fr) minmax(0, 16rem) 7.5rem; align-items: center; justify-content: stretch; gap: var(--space-1) var(--space-3); width: 100%; min-height: 44px; height: auto; border: 0; border-radius: 0; background: none; box-shadow: none; padding: var(--space-2) var(--space-4); font-size: var(--fs-ui); font-weight: 400; text-align: left; white-space: normal; }
+.wh-log > li > button:hover:not(:disabled) { border: 0; background: var(--surface-2); }
+.wh-log > li > button:focus-visible { outline-offset: -2px; }
+.wh-log > li > button > svg { width: 14px; height: 14px; color: var(--text-3); transition: rotate var(--dur-fast) var(--ease); }
+.wh-log > li > button[aria-expanded="true"] > svg { rotate: 90deg; }
+.wh-log time { text-align: right; color: var(--text-3); font-size: var(--fs-label); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wh-what small { color: var(--text-3); font-size: var(--fs-label); }
+.wh-open { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: 0 var(--space-4) var(--space-4) calc(var(--space-4) + 14px + var(--space-3)); font-size: var(--fs-small); }
+.wh-open h3 { margin: 0; color: var(--text-2); font-size: var(--fs-label); font-weight: 600; }
+.wh-tries { display: grid; gap: var(--space-1); margin: var(--space-1) 0 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+.wh-tries li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-4); line-height: 18px; }
+.wh-body { max-height: 18rem; overflow: auto; margin: var(--space-1) 0 0; border-radius: var(--radius); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); padding: var(--space-3); font-family: var(--font-mono); font-size: var(--fs-label); line-height: 18px; white-space: pre; }
+
+/* The dialog. */
+.wh-events { display: grid; min-width: 0; margin: 0; border: 0; padding: 0; }
+.wh-events legend { margin-bottom: var(--space-1); padding: 0; }
+.wh-events .check-row { align-items: center; min-height: var(--control); }
+/* The switch, its tip right after the words, then what leaves Colliedesk. */
+.wh-include { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); min-width: 0; }
+.wh-include > small { flex-basis: 100%; padding-left: var(--space-6); color: var(--text-2); font-size: var(--fs-small); line-height: 18px; }
+.wh-secret { display: grid; gap: var(--space-2); }
+.wh-answer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: var(--control); }
+
+@media (max-width: 44rem) {
+  .wh-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .wh-row > .wh-state { grid-column: 1; }
+  .wh-row > .row-menu-wrap { grid-column: 2; grid-row: 1; }
+  .wh-top { grid-template-columns: minmax(0, 1fr); }
+  .wh-facts > div { grid-template-columns: minmax(0, 1fr); }
+  .wh-log > li > button { grid-template-columns: 14px minmax(0, 1fr) auto; }
+  .wh-log > li > button > .wh-state { grid-column: 2 / -1; grid-row: 2; }
+  .wh-open { padding-left: var(--space-4); }
+}
+@media (pointer: coarse), (max-width: 30rem) {
+  .wh-events .check-row { min-height: var(--touch); }
+  .form-dialog .field input { font-size: 16px; }
+}
+
+/* A name with nowhere to break (a long host) wraps, so the box keeps its close button. */
+.wh-dialog header > div { min-width: 0; }
+.wh-dialog h2 { overflow-wrap: anywhere; }
+/* Held while it saves: still focusable, so the focus stays in the box. */
+.wh-dialog button[aria-disabled="true"] { opacity: 0.6; cursor: progress; }

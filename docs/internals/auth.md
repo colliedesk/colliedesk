@@ -182,7 +182,8 @@ null scope is a person's session. It reuses the session machinery on purpose: `l
   contract by `token-permissions.test.ts`.
 - **Credentials in answers.** `read` permissions never return a token, an invite link or the inbound
   secret (`TestTokensReadSettingsWithoutLinksOrSecrets`); only the creating call (with `team:invite`,
-  `channels:manage_credentials`, `workspace:export`, `results:share`) returns one, once.
+  `channels:manage_credentials`, `workspace:export`, `results:share`) returns one, once. A webhook's
+  signing secret follows the same rule (`workspace:update`, when made and when rotated).
 - **Revoking sessions from a token** follows the person's rules: its own person's sessions and tokens
   always, another person's with `team:revoke` when the person outranks them. The session list shows the
   revocation; `revokeSession` also logs the token session that did it.
