@@ -143,7 +143,7 @@ export function MediaPicker({ onInsert, onUpload, onClose }: { onInsert: (items:
           : <button type="button" className="primary-action" disabled={!ready || busy} aria-describedby={missing.length ? `${id}-missing ${id}-missing-tip` : undefined} onClick={() => void insert()}>{insertLabel}</button>}
       </>}>
       <div className="picker-tools">
-        <label className="search-field picker-search">
+        <label className="picker-search">
           <SearchIcon />
           <span className="sr-only">{mediaMessages.search}</span>
           {/* On a phone the keyboard would cover the grid, so the search does not take the focus. */}
