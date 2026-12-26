@@ -136,6 +136,7 @@ func TestTheAnswerSaysWhichFieldsAIChose(t *testing.T) {
 func TestABacktestLooksNothingUp(t *testing.T) {
 	d := newBacktestDesk(t, allowPrivateLookups)
 	stand := allowedLookup(t, d.api, d.adminA)
+	stand.WaitClosed(t)
 	connected, _ := stand.Requests()
 	d.answer()
 	run := d.start(t, d.adminA, map[string]any{"sample_size": 3})

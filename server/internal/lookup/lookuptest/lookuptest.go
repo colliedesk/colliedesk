@@ -112,7 +112,8 @@ func (s *Server) Requests() ([]*http.Request, []string) {
 }
 
 // WaitClosed waits until every session opened so far has said goodbye: the client closes them in the background, so
-// its DELETE may arrive after the work is done. A test that counts requests calls it first.
+// its DELETE may arrive after the work is done. A test that counts requests, or reads the last one, calls it first. A
+// session the server refused never opened, so it is not waited for.
 func (s *Server) WaitClosed(t testing.TB) {
 	t.Helper()
 	open := 0
@@ -123,7 +124,7 @@ func (s *Server) WaitClosed(t testing.TB) {
 			switch {
 			case request.Method == http.MethodDelete:
 				open--
-			case strings.Contains(bodies[i], `"method":"initialize"`):
+			case strings.Contains(bodies[i], `"method":"notifications/initialized"`):
 				open++
 			}
 		}
