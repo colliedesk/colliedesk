@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { dialogKeys, keepDialogFocus, useReturnFocus } from './dialog-keys';
+import { XIcon } from './icons';
 import './controls.css';
 
 // Dialog is the frame of a form dialog: Escape closes, Tab stays inside, focus returns to what opened it.
@@ -17,7 +18,7 @@ export function Dialog({ title, titleTip, help, onClose, children, footer, onSub
       <form className={`dialog form-dialog ${className}`.trim()} role={alert ? 'alertdialog' : 'dialog'} aria-modal="true" aria-labelledby={titleId} ref={root}
         onKeyDown={dialogKeys(root, onClose)} onSubmit={(event) => { event.preventDefault(); onSubmit?.(event); }} noValidate>
         <header><div>{titleTip ? <div className="heading-with-tip"><h2 id={titleId}>{title}</h2>{titleTip}</div> : <h2 id={titleId}>{title}</h2>}{help && <p>{help}</p>}</div>
-          {!alert && <button type="button" className="icon-button" aria-label={closeLabel} onClick={onClose}>×</button>}</header>
+          {!alert && <button type="button" className="icon-button" aria-label={closeLabel} onClick={onClose}><XIcon /></button>}</header>
         <div className="form-dialog-body">{children}</div>
         <footer className="button-row form-dialog-footer">{footer}</footer>
       </form>

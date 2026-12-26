@@ -104,7 +104,7 @@
 .welcome-dialog { width: min(36rem, 100%); gap: var(--space-5); padding: var(--space-6); }
 .welcome-dialog > header { align-items: center; }
 .welcome-dialog > header h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
-.welcome-dialog > header .icon-button { margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0; font-size: 22px; line-height: 1; font-weight: 400; }
+.welcome-dialog > header .icon-button { margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0; }
 .welcome-dialog .form-dialog-body { gap: var(--space-5); }
 /* Focus starts on the step heading (tabindex -1) so a phone keeps its keyboard down; it is not a control, so it draws no ring. */
 .welcome-dialog .migration-step h3[tabindex="-1"]:focus { outline: none; }
