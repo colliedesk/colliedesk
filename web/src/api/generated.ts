@@ -3870,7 +3870,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** @description Replaces a provider's key. The new key is checked first; when the check fails nothing changes and the old key keeps working (422 `ai_check_failed`). It needs `ai_settings:manage_credentials`. */
+        /** @description Replaces a provider's key. The new key is checked first; when the check fails nothing changes and the old key keeps working (422 `ai_check_failed`). It needs `ai_settings:manage_credentials`. 409 `secret_keys_missing` when the server cannot store keys; 404 `not_found` when the provider is not in this workspace, checked first. */
         put: operations["setAIProviderKey"];
         post?: never;
         delete?: never;
@@ -4356,7 +4356,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Make a draft article from a reply the team sent; needs conversations:read too. The text is the reply's, the title the conversation subject, and the customer question it answered (the customer message just before it) is kept as `reply_source` for the editor to show beside it. All three are masked: the customer's names and company, the team members' names, an email address and a run of 6 or more digits are replaced. The draft is never published. A private note, a customer message or a notice answers 400. It goes to `collection_id`, else to the first collection; 400 when the workspace has none. */
+        /** @description Make a draft article from a reply the team sent; needs conversations:read too. The text is the reply's, the title the conversation subject, and the customer question it answered (the customer message just before it) is kept as `reply_source` for the editor to show beside it. All three are masked: the customer's names and company, the team members' names, an email address and a run of 6 or more digits are replaced. The draft is never published. A private note, a customer message or a notice answers 400. It goes to `collection_id`, else to the first collection; 400 when the workspace has none. 404 `not_found` when the conversation or the message is not in this workspace, checked before the collections. */
         post: operations["makeKBArticleFromReply"];
         delete?: never;
         options?: never;
@@ -4821,7 +4821,7 @@ export interface paths {
         /** @description A page of the conversation's drafts (the AI's and the written ones), newest first, with how each ended: `limit` of them (20 unless asked, at most 50). `next_before` names the last one when older drafts remain; send it as `before` for the next page. 400 when `before` is not a draft of this conversation. */
         get: operations["listAIDrafts"];
         put?: never;
-        /** @description Asks for an AI draft of a reply, with an optional prompt (what the reply should say). The draft is written in the background (202, `status` queued); read it with `GET …/ai-drafts/{draftId}?wait=`. It uses the conversation (never its private notes), matching knowledge base articles and similar solved tickets, and is plain text a person edits and sends: AI never sends a draft a person asked for. The person's earlier draft on the conversation is replaced. 409 `ai_feature_off` when reply drafts are off, 402 `ai_allowance_reached` when the server's provider spent this month's allowance, 429 `ai_drafts_rate_limited` past 30 drafts a minute in the workspace. */
+        /** @description Asks for an AI draft of a reply, with an optional prompt (what the reply should say). The draft is written in the background (202, `status` queued); read it with `GET …/ai-drafts/{draftId}?wait=`. It uses the conversation (never its private notes), matching knowledge base articles and similar solved tickets, and is plain text a person edits and sends: AI never sends a draft a person asked for. The person's earlier draft on the conversation is replaced. 409 `ai_feature_off` when reply drafts are off, 402 `ai_allowance_reached` when the server's provider spent this month's allowance, 429 `ai_drafts_rate_limited` past 30 drafts a minute in the workspace. 404 `not_found` when the conversation or the procedure is not in this workspace, checked before the AI settings. */
         post: operations["createAIDraft"];
         delete?: never;
         options?: never;
@@ -5020,7 +5020,7 @@ export interface paths {
         /** @description The conversation's newest AI triage suggestion (tags, priority, assignee), or null. A new ticket's first customer message queues one by itself when triage is on (never an imported message). */
         get: operations["getAITriage"];
         put?: never;
-        /** @description Asks for a triage suggestion by hand (202, `status` queued), replacing the open one. Refused at once like an AI draft: 409 `ai_feature_off`, 402 `ai_allowance_reached`, 429 `ai_drafts_rate_limited` (30 drafts and suggestions a minute in the workspace). */
+        /** @description Asks for a triage suggestion by hand (202, `status` queued), replacing the open one. Refused at once like an AI draft: 409 `ai_feature_off`, 402 `ai_allowance_reached`, 429 `ai_drafts_rate_limited` (30 drafts and suggestions a minute in the workspace). 404 `not_found` when the conversation is not in this workspace, checked before the AI settings. */
         post: operations["createAITriage"];
         delete?: never;
         options?: never;
@@ -5854,7 +5854,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Has the reply-draft model write an article for the gap and keeps it as a draft, never published: publish it with the normal publish call (`kb_articles:publish`, review gate and approvals). The model reads the gap's masked signals and up to 8 resolved conversations of the workspace that match it best, masked (no email address, no run of 6 or more digits); the answer names them in `gap_source`. The article goes to `collection_id`, else to the first collection; 400 when the workspace has none. It counts against the workspace's AI limits like a reply draft: 409 `ai_feature_off` when no model writes reply drafts, 402 `ai_allowance_reached` when the server's provider spent this month's allowance, 429 `ai_drafts_rate_limited` past 30 drafts a minute, 502 `ai_failed` when the model gave no usable answer. 404 `not_found` when the gap is not in this workspace, checked before the AI settings. */
+        /** @description Has the reply-draft model write an article for the gap and keeps it as a draft, never published: publish it with the normal publish call (`kb_articles:publish`, review gate and approvals). The model reads the gap's masked signals and up to 8 resolved conversations of the workspace that match it best, masked (no email address, no run of 6 or more digits); the answer names them in `gap_source`. The article goes to `collection_id`, else to the first collection; 400 when the workspace has none. It counts against the workspace's AI limits like a reply draft: 409 `ai_feature_off` when no model writes reply drafts, 402 `ai_allowance_reached` when the server's provider spent this month's allowance, 429 `ai_drafts_rate_limited` past 30 drafts a minute, 502 `ai_failed` when the model gave no usable answer. 404 `not_found` when the gap is not in this workspace, checked before the AI settings and the collections. */
         post: operations["draftKBGapArticle"];
         delete?: never;
         options?: never;
@@ -5873,7 +5873,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Starts a draft article for the gap without AI and keeps it as a draft, never published. The title is the gap's title; the text is the collection's default template, else empty. The answer's `gap_source` names up to 8 conversations the gap was asked from (a team member's request or a recurring topic), newest first, so the editor shows them beside the text; it is empty for a caller without conversations:read. The article goes to `collection_id`, else to the first collection; 400 when the workspace has none. */
+        /** @description Starts a draft article for the gap without AI and keeps it as a draft, never published. The title is the gap's title; the text is the collection's default template, else empty. The answer's `gap_source` names up to 8 conversations the gap was asked from (a team member's request or a recurring topic), newest first, so the editor shows them beside the text; it is empty for a caller without conversations:read. The article goes to `collection_id`, else to the first collection; 400 when the workspace has none. 404 `not_found` when the gap is not in this workspace, checked before the collections. */
         post: operations["startKBGapArticle"];
         delete?: never;
         options?: never;

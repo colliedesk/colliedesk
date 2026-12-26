@@ -25,11 +25,11 @@ func (a *API) draftKBGapArticle(response http.ResponseWriter, request *http.Requ
 		}
 	}
 	who := principal(request)
-	collectionID, ok := a.gapDraftCollection(response, request, input.CollectionID)
+	gapID := request.PathValue("id")
+	collectionID, ok := a.gapDraftCollection(response, request, input.CollectionID, a.gapOf(request, gapID))
 	if !ok {
 		return
 	}
-	gapID := request.PathValue("id")
 	// A press sent again (its Idempotency-Key) answers the article the first one wrote: one paid answer per press.
 	a.createOnce(response, request, draftKBGapArticleOperation, []string{gapID, collectionID}, func(ctx context.Context) (any, error) {
 		draft, err := a.ai.DraftFromKBGap(ctx, who.Workspace.ID, aiActor(request), gapID)
@@ -67,8 +67,10 @@ func (a *API) draftKBGapArticle(response http.ResponseWriter, request *http.Requ
 }
 
 // gapDraftCollection is the live collection of the workspace an article from a gap goes to: the one
-// chosen, or the first one. It answers the request itself when there is none.
-func (a *API) gapDraftCollection(response http.ResponseWriter, request *http.Request, chosen string) (string, bool) {
+// chosen, or the first one. It answers the request itself when there is none. source looks up what the
+// article is made from: a wrong id there is not found, never a reason to make a collection. It is asked
+// only then, so a repeated press is still answered from its Idempotency-Key.
+func (a *API) gapDraftCollection(response http.ResponseWriter, request *http.Request, chosen string, source func() error) (string, bool) {
 	collections, err := a.store.ListKBCollections(request.Context(), principal(request).Workspace.ID)
 	if err != nil {
 		writeKBError(response, err)
@@ -79,12 +81,24 @@ func (a *API) gapDraftCollection(response http.ResponseWriter, request *http.Req
 			return collection.ID, true
 		}
 	}
+	if err := source(); err != nil {
+		writeKBError(response, err)
+		return "", false
+	}
 	if chosen != "" {
 		writeError(response, http.StatusBadRequest, "invalid_request", "The collection was not found, or it is in the trash. Leave collection_id out for the first collection.")
 	} else {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Make a collection first: the article needs one.")
 	}
 	return "", false
+}
+
+// gapOf looks up the gap an article is made from.
+func (a *API) gapOf(request *http.Request, gapID string) func() error {
+	return func() error {
+		_, _, err := a.store.KBGapForArticle(request.Context(), principal(request).Workspace.ID, gapID)
+		return err
+	}
 }
 
 // hideGapConversations leaves out the conversations an article was drafted or made from, and the

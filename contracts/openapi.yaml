@@ -6834,7 +6834,9 @@ paths:
       x-permission: ai_settings:manage_credentials
       description: >
         Replaces a provider's key. The new key is checked first; when the check fails nothing changes and
-        the old key keeps working (422 `ai_check_failed`). It needs `ai_settings:manage_credentials`.
+        the old key keeps working (422 `ai_check_failed`). It needs `ai_settings:manage_credentials`. 409
+        `secret_keys_missing` when the server cannot store keys; 404 `not_found` when the provider is not in this
+        workspace, checked first.
       requestBody:
         required: true
         content:
@@ -7738,7 +7740,8 @@ paths:
         before it) is kept as `reply_source` for the editor to show beside it. All three are masked: the
         customer's names and company, the team members' names, an email address and a run of 6 or more digits
         are replaced. The draft is never published. A private note, a customer message or a notice answers 400.
-        It goes to `collection_id`, else to the first collection; 400 when the workspace has none.
+        It goes to `collection_id`, else to the first collection; 400 when the workspace has none. 404
+        `not_found` when the conversation or the message is not in this workspace, checked before the collections.
       parameters:
         - {$ref: '#/components/parameters/CreateIdempotencyKey'}
       requestBody:
@@ -8541,7 +8544,8 @@ paths:
         solved tickets, and is plain text a person edits and sends: AI never sends a draft a person asked for. The person's
         earlier draft on the conversation is replaced. 409 `ai_feature_off` when reply drafts are off, 402
         `ai_allowance_reached` when the server's provider spent this month's allowance, 429
-        `ai_drafts_rate_limited` past 30 drafts a minute in the workspace.
+        `ai_drafts_rate_limited` past 30 drafts a minute in the workspace. 404 `not_found` when the conversation
+        or the procedure is not in this workspace, checked before the AI settings.
       requestBody:
         required: false
         content:
@@ -8882,7 +8886,8 @@ paths:
       description: >
         Asks for a triage suggestion by hand (202, `status` queued), replacing the open one. Refused at
         once like an AI draft: 409 `ai_feature_off`, 402 `ai_allowance_reached`, 429
-        `ai_drafts_rate_limited` (30 drafts and suggestions a minute in the workspace).
+        `ai_drafts_rate_limited` (30 drafts and suggestions a minute in the workspace). 404 `not_found` when the
+        conversation is not in this workspace, checked before the AI settings.
       responses:
         '202':
           description: The suggestion, queued
@@ -10729,7 +10734,8 @@ paths:
         counts against the workspace's AI limits like a reply draft: 409 `ai_feature_off` when no model
         writes reply drafts, 402 `ai_allowance_reached` when the server's provider spent this month's
         allowance, 429 `ai_drafts_rate_limited` past 30 drafts a minute, 502 `ai_failed` when the model gave
-        no usable answer. 404 `not_found` when the gap is not in this workspace, checked before the AI settings.
+        no usable answer. 404 `not_found` when the gap is not in this workspace, checked before the AI settings and
+        the collections.
       parameters:
         - {$ref: '#/components/parameters/CreateIdempotencyKey'}
       requestBody:
@@ -10768,7 +10774,7 @@ paths:
         names up to 8 conversations the gap was asked from (a team member's request or a recurring topic),
         newest first, so the editor shows them beside the text; it is empty for a caller without
         conversations:read. The article goes to `collection_id`, else to the first collection; 400 when the
-        workspace has none.
+        workspace has none. 404 `not_found` when the gap is not in this workspace, checked before the collections.
       parameters:
         - {$ref: '#/components/parameters/CreateIdempotencyKey'}
       requestBody:
