@@ -46,6 +46,18 @@ func TestTheExportSaysWhoCanReadEachArticleAndCollection(t *testing.T) {
 	// A collection in the trash still names the parent it goes back to, so that parent still counts.
 	binned := collection(admin, "Binned", "everyone", team.ID)
 	collections["Binned"] = visibility{"everyone", "agents"}
+	// So do its parents that are in the trash themselves, two levels and three: a collection goes there only
+	// once it is empty, so the inner one always went first.
+	oldTeam := collection(admin, "Old team", "agents", "")
+	collections["Old team"] = visibility{"agents", "agents"}
+	oldInside := collection(admin, "Inside the old team", "everyone", oldTeam.ID)
+	collections["Inside the old team"] = visibility{"everyone", "agents"}
+	oldBook := collection(admin, "Old book", "signed_in", "")
+	collections["Old book"] = visibility{"signed_in", "signed_in"}
+	oldChapter := collection(admin, "Old chapter", "everyone", oldBook.ID)
+	collections["Old chapter"] = visibility{"everyone", "signed_in"}
+	oldPart := collection(admin, "Old part", "help_chat", oldChapter.ID)
+	collections["Old part"] = visibility{"help_chat", "agents"}
 
 	article(admin, "For everyone", "everyone", open.ID)
 	articles["For everyone"] = visibility{"everyone", "everyone"}
@@ -67,7 +79,9 @@ func TestTheExportSaysWhoCanReadEachArticleAndCollection(t *testing.T) {
 	articles["In the trash"] = visibility{"agents", "agents"}
 
 	kbCall(t, api, http.MethodDelete, "/api/v1/kb/articles/"+trashed.ID+"?updated_at="+url.QueryEscape(trashed.UpdatedAt), nil, admin, http.StatusNoContent, nil)
-	kbCall(t, api, http.MethodDelete, "/api/v1/kb/collections/"+binned.ID+"?updated_at="+url.QueryEscape(binned.UpdatedAt), nil, admin, http.StatusNoContent, nil)
+	for _, gone := range []kbVisibleCollection{binned, oldInside, oldTeam, oldPart, oldChapter, oldBook} {
+		kbCall(t, api, http.MethodDelete, "/api/v1/kb/collections/"+gone.ID+"?updated_at="+url.QueryEscape(gone.UpdatedAt), nil, admin, http.StatusNoContent, nil)
+	}
 	article(other, "Another team's", "agents", collection(other, "Theirs", "agents", "").ID)
 
 	exported := request(t, api, http.MethodGet, "/api/v1/export", nil, admin, nil)

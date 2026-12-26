@@ -212,6 +212,7 @@ and compare it with `sha256` in `manifest.json`.
 Each line of `kb-articles.ndjson` and `kb-collections.ndjson` has two fields that say who may read it, as in
 [Visibility](knowledge-base.md#visibility). `visibility` is its own choice. `effective_visibility` is what
 counts: the most restrictive of its own choice and that of every collection it is in, their parents included.
+For a collection, parents in the trash count too, also when it is in the trash itself.
 Both have one of these values:
 
 | Value | Who may read it |
@@ -224,7 +225,8 @@ Both have one of these values:
 `signed_in` together with `help_chat` is `agents`. An article whose home collection is in the trash is
 `agents`; another collection of it that is in the trash does not count. The fields do not say whether an article is published: also read `status` and `deleted_at`. To
 publish a copy somewhere else, show only the articles whose `effective_visibility` is `everyone`, whose
-`status` is `published` and whose `deleted_at` is `null`. An export from before the fields were added has
+`status` is `published` and whose `deleted_at` is `null`. Show the name of a collection only when its own
+`effective_visibility` is `everyone` and its `deleted_at` is `null`. An export from before the fields were added has
 neither: it does not say who could read an article, so do not take it for `everyone`.
 
 ## What is not exported

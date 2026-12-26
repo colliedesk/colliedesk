@@ -744,11 +744,14 @@ func exportMessages(ctx context.Context, tx pgx.Tx, workspaceID, conversationID 
 	return rowsError("export messages", rows)
 }
 
-// kbExportedCollectionVisibility reads collection c's own visibility and its effective one. Unlike the view,
-// which leaves the trash out, it counts the parents of a collection in the trash too: a copy built from the
-// file must not show it to more people than putting it back would.
-const kbExportedCollectionVisibility = `c.visibility,kb_visibility_name(kb_visibility_rank(c.visibility)
-	| COALESCE(kb_parents_visibility_rank(c.workspace_id,c.parent_id),0))`
+// kbExportedCollectionVisibility reads collection c's own visibility and its effective one. Unlike the view
+// and kb_parents_visibility_rank, which stop at the trash, it counts every parent, in the trash or not: a copy
+// built from the file must not show a collection to more people than putting it back would. UNION drops a
+// level already read, so parents that led in a circle would end too.
+const kbExportedCollectionVisibility = `c.visibility,kb_visibility_name((WITH RECURSIVE up(id,parent_id,visibility_rank) AS (
+		SELECT c.id,c.parent_id,kb_visibility_rank(c.visibility)
+		UNION SELECT p.id,p.parent_id,kb_visibility_rank(p.visibility) FROM up JOIN kb_collections p ON p.workspace_id=c.workspace_id AND p.id=up.parent_id
+	) SELECT bit_or(visibility_rank) FROM up))`
 
 // exportKB writes the whole knowledge base: collections and articles in the trash too, every version,
 // translation and image, and the help center settings. Articles carry the original HTML an import kept.
