@@ -24,17 +24,23 @@ test('shows the page content next to the rail', () => {
   expect(screen.getByText('inbox')).toBeInTheDocument();
 });
 
-test('a signed-out visitor is told how to get back in instead of seeing an empty workspace', () => {
+test('a signed-out visitor is told how to get back in instead of seeing an empty workspace', async () => {
   render(<AppShell signedOut><p>inbox</p></AppShell>);
-  expect(screen.getByRole('alert')).toHaveTextContent('You are signed out. Ask your workspace admin for a new link.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('You are signed out. Ask your workspace admin for a new link.');
   expect(screen.queryByText('inbox')).not.toBeInTheDocument();
 });
 
-test('a signed-out visitor of a self-hosted instance keeps the pair hint', () => {
+test('a signed-out visitor of a self-hosted server is led to the page that prints a new link, not to a command with blanks', async () => {
+  render(<AppShell signedOut selfHosted><p>inbox</p></AppShell>);
+  expect(await screen.findByText(/Running your own server\?/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Print a new link' })).toHaveAttribute('href', 'https://colliedesk.com/docs/self-host/troubleshooting#the-sign-in-link-expired');
+  expect(screen.queryByText(/<slug>|<your email>/)).not.toBeInTheDocument();
+});
+
+test('a signed-out visitor of a hosted server is told nothing about running one', async () => {
   render(<AppShell signedOut><p>inbox</p></AppShell>);
-  expect(screen.getByText(/collie pair/)).toBeInTheDocument();
-  // The command is a value to copy, so it stands alone; the sentence before it stays short.
-  expect(screen.getByText('collie pair --workspace <slug> --email <your email>').tagName).toBe('CODE');
+  await screen.findByRole('alert');
+  expect(screen.queryByText(/Running your own server|collie pair/)).not.toBeInTheDocument();
 });
 
 test('the workspace and the signed-in address sit in an always-visible bar, not in a tooltip', () => {

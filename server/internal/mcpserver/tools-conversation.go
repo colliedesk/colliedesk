@@ -63,7 +63,9 @@ type conversationGetOut struct {
 	Hint    string      `json:"hint,omitempty"`
 	// SyncedFrom is "freshdesk" while the team still answers this conversation in Freshdesk.
 	SyncedFrom *string `json:"synced_from,omitempty"`
-	Timezone   string  `json:"timezone"`
+	// TrialReplyRefusal is set while the trial refuses a reply: colliedesk_reply_send would answer the same.
+	TrialReplyRefusal *trialRefusalOut `json:"trial_reply_refusal,omitempty"`
+	Timezone          string           `json:"timezone"`
 	// LatestReplyNumber is what colliedesk_reply_send takes as seen_reply_number.
 	LatestReplyNumber int    `json:"latest_reply_number"`
 	Detail            string `json:"detail"`
@@ -74,6 +76,13 @@ type conversationGetOut struct {
 	// Fields are the conversation fields that apply, and MissingToClose the required ones still empty.
 	Fields         []conversationFieldOut `json:"fields,omitempty"`
 	MissingToClose []string               `json:"missing_to_close,omitempty"`
+}
+
+// trialRefusalOut is the API's trial_reply_refusal; its words are in the hint.
+type trialRefusalOut struct {
+	Code              string  `json:"code"`
+	Reason            *string `json:"reason,omitempty"`
+	RetryAfterSeconds *int    `json:"retry_after_seconds,omitempty"`
 }
 
 func conversationGet(c *call, arguments map[string]any) (any, error) {
@@ -165,6 +174,11 @@ func conversationGet(c *call, arguments map[string]any) (any, error) {
 	var hints []string
 	if out.SyncedFrom != nil {
 		hints = append(hints, `This conversation is kept in sync with Freshdesk: the team still answers it there, so colliedesk_reply_send is refused until an admin switches (colliedesk_import_switch). Write a note with colliedesk_note_add instead.`)
+	}
+	if refusal := conversation.TrialReplyRefusal; refusal != nil {
+		out.TrialReplyRefusal = &trialRefusalOut{Code: refusal.Code, Reason: refusal.Reason, RetryAfterSeconds: refusal.RetryAfterSeconds}
+		hints = append(hints, "colliedesk_reply_send is refused on this conversation now. "+refusal.Why+" "+refusal.WhatToDo+
+			" Until then, write a note with colliedesk_note_add or leave the words with colliedesk_reply_draft.")
 	}
 	if anyCut || out.OlderMessagesOmitted > 0 {
 		hints = append(hints, `Part of this conversation was left out or cut short. Call colliedesk_conversation_get again with detail=full to read every message and field value in full.`)

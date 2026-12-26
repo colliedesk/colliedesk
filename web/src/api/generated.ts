@@ -2126,6 +2126,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channels/{id}/email/forwarding-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Check that the support mailbox forwards here, without waiting for a customer to write: emails a short message with a code to the channel's support address, from the server's own address. When the mailbox forwards it on by itself, `forwarding_check.arrived_at` of the channel's settings (`GET /api/v1/channels/{id}/email`) is set, usually within a minute, and `mail_through_mailbox` becomes true. The message opens no conversation. A check a person forwards by hand proves nothing and is not counted. Five checks per workspace an hour (429 `rate_limited` with Retry-After after that). 404 `channel_not_found` when the id names no email channel of this workspace; 409 `nothing_to_forward` when the support address is itself an address of this server's hosted mail domain, `address_refused` when the mail server refused the support address, `sending_paused` while the workspace's sending is paused, `address_changed` when the support address changed meanwhile; 502 `mail_not_sent` when the message could not leave; 503 `mail_unavailable` on a server without outgoing mail (`forwarding_check.available` false). */
+        post: operations["checkEmailForwarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels/{id}/email/domain-verification": {
         parameters: {
             query?: never;
@@ -3696,7 +3715,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description I have switched: Colliedesk becomes where the team answers. Forward the support email to Colliedesk first, so no mail lands in Freshdesk after this. Replies on the synced conversations are allowed at once; the sync stops (a pass running now ends at its next checkpoint), and a last catch-up of the whole account runs with its reconcile report (`sync.state` switching). When the report is OK the key is erased and `sync.state` is switched. When it finds something missing the key is kept and `sync.state` is switch_incomplete (`error_code` switch_incomplete, the report lists what): call this again to try again, or with `accept_incomplete` true to end with that report (the key is erased). When the catch-up stops before its reconcile (Freshdesk has no API calls, the plan's storage or the knowledge base limit) `sync.state` is switch_paused and `error_code` says why: fix it, then call this again. 409 `import_state` when the import is not kept in sync, is already switching, or `accept_incomplete` is sent without a switch that found something missing. */
+        /** @description I have switched: Colliedesk becomes where the team answers. Forward the support email to Colliedesk first, so no mail lands in Freshdesk after this. Replies on the synced conversations are allowed at once; the sync stops (a pass running now ends at its next checkpoint), and a last catch-up of the whole account runs with its reconcile report (`sync.state` switching). When the report is OK the key is erased and `sync.state` is switched. When it finds something missing the key is kept and `sync.state` is switch_incomplete (`error_code` switch_incomplete, the report lists what): call this again to try again, or with `accept_incomplete` true to end with that report (the key is erased). When the catch-up stops before its reconcile (Freshdesk has no API calls, the plan's storage or the knowledge base limit), or the server could not record its end (end_failed), `sync.state` is switch_paused and `error_code` says why: fix it (end_failed needs no fix), then call this again. 409 `import_state` when the import is not kept in sync, is already switching, or `accept_incomplete` is sent without a switch that found something missing. */
         post: operations["switchImport"];
         delete?: never;
         options?: never;
@@ -7717,7 +7736,7 @@ export interface components {
              * @enum {string|null}
              */
             status: "OK" | "FAILED" | "UNVERIFIED" | null;
-            /** @description Why a job failed or waits: freshdesk_key_rejected, freshdesk_needs_admin_key, freshdesk_plan_no_api (the Freshdesk Free plan, or an ended trial of a higher plan, has no API calls), freshdesk_unavailable, import_running_elsewhere, retrying_failed_items, storage_cap, knowledge_base_limit, key_unavailable, no_progress, import_error, or switch_incomplete (the last reconcile of `POST /api/v1/imports/{id}/switch` found something missing; the report lists it). */
+            /** @description Why a job failed or waits: freshdesk_key_rejected, freshdesk_needs_admin_key, freshdesk_plan_no_api (the Freshdesk Free plan, or an ended trial of a higher plan, has no API calls), freshdesk_unavailable, import_running_elsewhere, retrying_failed_items, storage_cap, knowledge_base_limit, key_unavailable, no_progress, import_error, end_failed (the server could not record the end of the import; it waits and tries again, then fails with what was imported kept, or pauses a switch with its key kept; a preview whose result it could not record fails with it at once), or switch_incomplete (the last reconcile of `POST /api/v1/imports/{id}/switch` found something missing; the report lists it). */
             error_code: string | null;
             error_message: string | null;
             /** @description How many conversations of the Freshdesk account were in the workspace when the import ended (what an undo removes, less what the team changed since); null while it runs and for an undo. */
@@ -7748,7 +7767,7 @@ export interface components {
         /** @description Where the sync with Freshdesk stands. Times are UTC. Replies to customers on the synced conversations are refused while `state` is importing, on, running, paused or waiting_key. */
         ImportSync: {
             /**
-             * @description importing: the first import still runs; the sync starts when it ends. on: in sync, waiting for the next pass. running: a pass runs now. paused: no pass runs (`last_error_code` says when it paused by itself; `POST /api/v1/imports/{id}/sync` goes on). waiting_key: Freshdesk refused the key, or the server lost it; `PUT /api/v1/imports/{id}/key` goes on. switching: the team chose I have switched and the last catch-up and reconcile run. switch_incomplete: that reconcile found something missing (the report lists it); switch again to try again, or with `accept_incomplete`. switch_paused: the last catch-up stopped before its reconcile (`error_code` plan_no_api, storage_cap or knowledge_base_limit, `error_message` says what to do); fix that and switch again, `accept_incomplete` is refused. switched: done, the key is erased. stopped: the sync was cancelled; the key is erased.
+             * @description importing: the first import still runs; the sync starts when it ends. on: in sync, waiting for the next pass. running: a pass runs now. paused: no pass runs (`last_error_code` says when it paused by itself; `POST /api/v1/imports/{id}/sync` goes on). waiting_key: Freshdesk refused the key, or the server lost it; `PUT /api/v1/imports/{id}/key` goes on. switching: the team chose I have switched and the last catch-up and reconcile run. switch_incomplete: that reconcile found something missing (the report lists it); switch again to try again, or with `accept_incomplete`. switch_paused: the last catch-up stopped before its reconcile (`error_code` plan_no_api, storage_cap or knowledge_base_limit) or the server could not record its end (end_failed); `error_message` says what to do. Then switch again; `accept_incomplete` is refused. switched: done, the key is erased. stopped: the sync was cancelled; the key is erased.
              * @enum {string}
              */
             state: "importing" | "on" | "running" | "paused" | "waiting_key" | "switching" | "switch_incomplete" | "switch_paused" | "switched" | "stopped";
@@ -7766,7 +7785,7 @@ export interface components {
             changed_last_pass: number | null;
             /** @description Freshdesk tickets not in sync yet: those a running pass has still to do, and those that failed and are tried again on every pass. */
             behind: number | null;
-            /** @description Why the last pass did not end, or why the sync paused: freshdesk_key_rejected, freshdesk_needs_admin_key, freshdesk_plan_no_api, storage_cap, freshdesk_unavailable, import_running_elsewhere, key_unavailable or import_error. Cleared by a pass that ends. */
+            /** @description Why the last pass did not end, or why the sync paused: freshdesk_key_rejected, freshdesk_needs_admin_key, freshdesk_plan_no_api, storage_cap, freshdesk_unavailable, import_running_elsewhere, key_unavailable, end_failed (the server could not record the pass; the next one lists the same changes again) or import_error. Cleared by a pass that ends. */
             last_error_code: string | null;
             last_error_message: string | null;
             /** Format: date-time */
@@ -11704,6 +11723,24 @@ export interface components {
              */
             purges_at: string | null;
         };
+        TrialReplyRefusal: {
+            /**
+             * @description The error code the send route would answer.
+             * @enum {string}
+             */
+            code: "trial_outbound_restricted" | "trial_outbound_limit";
+            /**
+             * @description The `reason` of that error (see Error); null when it has none.
+             * @enum {string|null}
+             */
+            reason: "contact_address_differs" | "mail_not_via_hosted_address" | "sender_authentication_failed" | "address_not_confirmed" | null;
+            /** @description Why the reply cannot go now, for a person to read. */
+            why: string;
+            /** @description What lets it go: verifying the sending domain needs channels:update, choosing a plan needs billing:manage. */
+            what_to_do: string;
+            /** @description Only on trial_outbound_limit: when the trial takes a reply again; null otherwise. */
+            retry_after_seconds: number | null;
+        };
         /** @description One rule that ran on the conversation, named as it was then. */
         ArrivalRuleRun: {
             /** @description Only on a rule after a wait, as it was when it ran; since is when the wait began. */
@@ -14266,7 +14303,7 @@ export interface components {
         /** @description A color as #rrggbb; answers are lowercase. */
         ThemeColor: string | null;
         /**
-         * @description A font stack of the reader's own system: nothing is downloaded. Null is the default (system-sans for text, classic-serif for headings).
+         * @description A font stack of the reader's own system, except the serif stacks (classic-serif, transitional-serif), which start with Noto Serif that the help center serves itself in the languages whose letters it has (Latin and Cyrillic), so a heading has one typeface on every device. Null is the default (system-sans for text, classic-serif for headings).
          * @enum {string|null}
          */
         ThemeFont: "system-sans" | "humanist-sans" | "geometric-sans" | "classic-serif" | "transitional-serif" | "rounded-sans" | "mono" | null;
@@ -14648,6 +14685,8 @@ export interface components {
              * @enum {string|null}
              */
             synced_from?: "freshdesk" | null;
+            /** @description What POST /conversations/{id}/messages would refuse a reply without `cc` or files with now, because the workspace is on the trial, so nobody writes a reply that cannot go. null when the trial would take it, and always null for a workspace that is not on the trial. A reply into an open live chat is taken. Notes always work. Only on GET /conversations/{id}; missing in lists and on a change's answer. */
+            trial_reply_refusal?: null | components["schemas"]["TrialReplyRefusal"];
             /** @description The arrival rules that ran when the customer's message opened it, oldest first: the one that matched, after any that failed and were skipped. Only on GET /conversations/{id}; missing when none ran. */
             arrival_rules?: components["schemas"]["ArrivalRuleRun"][];
             /** @description The rules after a wait that ran on it, oldest first, each with its wait. Only on GET /conversations/{id}; missing when none ran. */
@@ -15550,8 +15589,9 @@ export interface components {
         };
         EmailChannelSettings: {
             mail_switch: components["schemas"]["EmailMailSwitch"];
-            /** @description Whether customer mail has arrived on this channel through its support mailbox (forwarded here, or read from its connected Gmail inbox, under the current support address). Until it has, new customer mail may still arrive in the team's old help desk, and the inbox says so. A test message, Gmail's forwarding confirmation, an answer to a `reply+…@` address, dropped mail and mail under an earlier support address do not count. False without a channel. */
+            /** @description Whether customer mail has arrived on this channel through its support mailbox (forwarded here, or read from its connected Gmail inbox, under the current support address). Until it has, new customer mail may still arrive in the team's old help desk, and the inbox says so. A forwarding check that came back counts too: it passed the same mailbox. A test message, Gmail's forwarding confirmation, an answer to a `reply+…@` address, dropped mail and mail under an earlier support address do not count. False without a channel. */
             mail_through_mailbox: boolean;
+            forwarding_check: components["schemas"]["ForwardingCheck"];
             /**
              * @description Where a customer's answer to a reply goes while `mail_through_mailbox` is false. `colliedesk`: replies carry `Reply-To: reply+<token>@<server's sending domain>`, which this server receives, so the answer joins the conversation. `support_mailbox`: this server does not receive mail on its sending domain, so the answer goes to the support address and reaches Colliedesk only once that mailbox forwards here.
              * @enum {string}
@@ -15583,6 +15623,30 @@ export interface components {
             /** Format: uri */
             inbound_url: string;
             smtp: components["schemas"]["SMTPStatus"];
+        };
+        /** @description The latest forwarding check of the channel's current support address (`POST /api/v1/channels/{id}/email/forwarding-check`). */
+        ForwardingCheck: {
+            /** @description Whether a check can be sent: this server sends mail, and the support address is a mailbox of the team's own. False without a channel. */
+            available: boolean;
+            /**
+             * Format: date-time
+             * @description When the latest check left; null when none was sent.
+             */
+            sent_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the first mail after it came through the mailbox: the check itself, or a customer's email, which proves the same. Null while none did.
+             */
+            arrived_at: string | null;
+        };
+        ForwardingCheckSent: {
+            /**
+             * Format: email
+             * @description The channel's support address.
+             */
+            sent_to: string;
+            /** Format: date-time */
+            sent_at: string;
         };
         /** @description Mail to the knowledge base address dropped over an hourly cap, counted per sender, reason and hour (UTC). */
         KBAddressDrop: {
@@ -16121,7 +16185,7 @@ export interface components {
              * @enum {string}
              */
             status: "created" | "threaded" | "duplicate" | "dropped" | "held";
-            /** @description Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, channel_removed, unknown_recipient (no conversation for a reply+<token>@MAIL_FROM_DOMAIN recipient); for the knowledge base address: sender_not_verified (the trusted receiving server did not vouch for the From domain), sender_not_member, sender_not_permitted (the member's roles lack kb_articles:create), no_collection, invalid_content (the body is too long for an article), plan_limit (the plan's articles or storage are used up), sender_hourly_cap (the member's mail made as many drafts in the last hour as the server's kb_email.max_per_sender_per_hour), workspace_hourly_cap (the workspace's mail made as many drafts in the last hour as kb_email.max_per_workspace_per_hour). A drop over a cap is listed in `kb_address_drops` of the email settings. Why it was held: channel_off. */
+            /** @description Why a message was dropped: auto_submitted, bulk, mailer_daemon, own_message, own_address, forwarding_check (the channel's forwarding check came back through its mailbox), channel_removed, unknown_recipient (no conversation for a reply+<token>@MAIL_FROM_DOMAIN recipient); for the knowledge base address: sender_not_verified (the trusted receiving server did not vouch for the From domain), sender_not_member, sender_not_permitted (the member's roles lack kb_articles:create), no_collection, invalid_content (the body is too long for an article), plan_limit (the plan's articles or storage are used up), sender_hourly_cap (the member's mail made as many drafts in the last hour as the server's kb_email.max_per_sender_per_hour), workspace_hourly_cap (the workspace's mail made as many drafts in the last hour as kb_email.max_per_workspace_per_hour). A drop over a cap is listed in `kb_address_drops` of the email settings. Why it was held: channel_off. */
             reason: string | null;
             /**
              * Format: uuid
@@ -17034,10 +17098,10 @@ export interface components {
                 /** @description Only on trial_outbound_restricted caused by Cc: exactly the addresses the trial refused to copy. */
                 refused_cc?: string[];
                 /**
-                 * @description Only on trial_outbound_restricted when the customer did write, but the trial cannot count the mail. `contact_address_differs`: the customer wrote from another address than the contact's (a contact merged into this one), and the reply would go to `reply_to`, which never wrote. `mail_not_via_hosted_address`: the mail was posted to the workspace's own inbound URL, or read from its connected Gmail inbox (where the account can add any message), not received at its hosted forwarding address, so nothing proves who sent it. `sender_authentication_failed`: the mail arrived at the forwarding address but failed sender verification (SPF, DKIM or DMARC).
+                 * @description Only on trial_outbound_restricted when the customer did write, but the trial cannot count the mail. `contact_address_differs`: the customer wrote from another address than the contact's (a contact merged into this one), and the reply would go to `reply_to`, which never wrote. `mail_not_via_hosted_address`: the mail was posted to the workspace's own inbound URL, or read from its connected Gmail inbox (where the account can add any message), not received at its hosted forwarding address, so nothing proves who sent it. `sender_authentication_failed`: the mail arrived at the forwarding address but failed sender verification (SPF, DKIM or DMARC). `address_not_confirmed`: the customer typed the address (a web form, a help chat), so nothing proves it is theirs.
                  * @enum {string}
                  */
-                reason?: "contact_address_differs" | "mail_not_via_hosted_address" | "sender_authentication_failed";
+                reason?: "contact_address_differs" | "mail_not_via_hosted_address" | "sender_authentication_failed" | "address_not_confirmed";
                 /** @description Only with reason contact_address_differs: the address the reply would go to. */
                 reply_to?: string;
                 /** @description Only on order_stale: the collections under the parent now, in their current order. */
@@ -17709,7 +17773,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description Permission or CSRF check failed. A caller without the operation's permission gets error code `permission_missing` with `missing_permissions`, `missing_from` (`token` or `person`) and `ask` (who in the workspace holds them); an agent token on an action only a person makes gets `person_only` with `where`. On `POST /conversations/{id}/messages` a trial workspace gets error code `trial_outbound_restricted` for a reply to a conversation the customer did not start (unless it verified its sending domain), or for a `cc` address the customer never wrote from or copied (then `refused_cc` lists them), or when the customer wrote from another address than the contact's after a merge (then `reason` is `contact_address_differs` and `reply_to` names the contact's address). When the customer wrote but the mail does not count, `reason` says why: `mail_not_via_hosted_address` (posted to the workspace's own inbound URL, or read from its Gmail inbox) or `sender_authentication_failed` (sender verification failed). Nothing was stored. */
+        /** @description Permission or CSRF check failed. A caller without the operation's permission gets error code `permission_missing` with `missing_permissions`, `missing_from` (`token` or `person`) and `ask` (who in the workspace holds them); an agent token on an action only a person makes gets `person_only` with `where`. On `POST /conversations/{id}/messages` a trial workspace gets error code `trial_outbound_restricted` for a reply to a conversation the customer did not start (unless it verified its sending domain), or for a `cc` address the customer never wrote from or copied (then `refused_cc` lists them), or when the customer wrote from another address than the contact's after a merge (then `reason` is `contact_address_differs` and `reply_to` names the contact's address). When the customer wrote but the mail does not count, `reason` says why: `mail_not_via_hosted_address` (posted to the workspace's own inbound URL, or read from its Gmail inbox), `sender_authentication_failed` (sender verification failed) or `address_not_confirmed` (the customer typed the address in a web form or help chat). Nothing was stored. `trial_reply_refusal` of GET /conversations/{id} says the same before a reply is written. */
         Error403: {
             headers: {
                 [name: string]: unknown;
@@ -22443,6 +22507,66 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    checkEmailForwarding: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The client's name for this submit, 1 to 200 printable ASCII characters; the same on every retry of it. A repeat within a day returns what the first request created (200) and creates nothing; a repeat that arrives while the first still runs waits up to 10 seconds for its answer, then answers 409 `request_in_progress`. The same key with other input answers 422 `idempotency_key_reused`. Keys belong to the workspace. */
+                "Idempotency-Key"?: components["parameters"]["CreateIdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The check an earlier request with the same Idempotency-Key sent; nothing new was sent and the hourly allowance is not used */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForwardingCheckSent"];
+                };
+            };
+            /** @description The check left for the support address */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForwardingCheckSent"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["IdempotencyKeyReused"];
+            /** @description Five checks were sent in the last hour; Retry-After says when the next one may go. */
+            429: {
+                headers: {
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            /** @description This server cannot send mail. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     verifyEmailDomainByID: {

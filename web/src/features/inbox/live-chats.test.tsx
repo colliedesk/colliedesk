@@ -175,3 +175,24 @@ test('nothing is notified when they are off', async () => {
   // The title still counts it: the tab is in the background.
   expect(document.title).toBe('(1) Inbox');
 });
+
+test('a visitor who leaves, comes back or ends the chat has the open conversation read again: a trial takes a reply only into the chat', async () => {
+  api.inboxActivity.mockResolvedValue(activity(true));
+  const read = vi.fn(async () => ({ id: conversation }));
+  const watching = new QueryObserver(client, { queryKey: ['conversations', 'one', conversation], queryFn: read, staleTime: Infinity }).subscribe(() => undefined);
+  const { unmount } = renderHook(() => useInboxActivity(true, me), { wrapper });
+  await tick(0);
+  const visitor = (here: boolean) => ({ ...chat('live'), visitor: { here, typing: false, seen_at: null } });
+  await answer(list('2026-11-29T10:00:10Z', [visitor(true)]));
+  const before = read.mock.calls.length;
+  await answer(list('2026-11-29T10:00:11Z', [visitor(true)]));
+  expect(read).toHaveBeenCalledTimes(before);
+  await answer(list('2026-11-29T10:00:12Z', [visitor(false)]));
+  expect(read).toHaveBeenCalledTimes(before + 1);
+  await answer(list('2026-11-29T10:00:13Z', [visitor(true)]));
+  expect(read).toHaveBeenCalledTimes(before + 2);
+  await answer(list('2026-11-29T10:00:14Z', []));
+  expect(read).toHaveBeenCalledTimes(before + 3);
+  watching();
+  unmount();
+});

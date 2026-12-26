@@ -353,10 +353,11 @@ func (s *Store) enqueueReplyOn(ctx context.Context, tx pgx.Tx, workspaceID, conv
 			return err
 		}
 	}
-	route, err := s.replyRoute(ctx, tx, workspaceID, conversationID)
+	carrier, err := s.replyCarrier(ctx, tx, workspaceID, conversationID)
 	if err != nil {
 		return err
 	}
+	route := carrier.route
 	failed := func(channel channels.Channel, code, reason string) error {
 		_, err := tx.Exec(ctx, `INSERT INTO channel_outbox(workspace_id,message_id,status,last_error,last_error_code,created_at,recipients,transport,channel_type,channel_id,
 				fallback_from,fallback_reason)
@@ -388,24 +389,66 @@ func (s *Store) enqueueReplyOn(ctx context.Context, tx pgx.Tx, workspaceID, conv
 	if err := pinReply(ctx, tx, workspaceID, conversationID, route); err != nil {
 		return err
 	}
-	adapter, _ := s.channels.Adapter(channel.Type)
-	definition := adapter.Definition()
-	recipient, err := replyRecipient(ctx, tx, workspaceID, conversationID, channel.ID)
-	if err != nil {
-		return err
-	}
-	if !reachable(recipient, definition.ReplyTo) {
+	if !carrier.reachable {
 		return failed(channel, DeliveryCodeNoRecipient, "This customer has no address on "+channel.Name+", so the reply cannot be sent there.")
 	}
 	if !channel.Enabled {
 		return failed(channel, DeliveryCodeChannelOff, channel.Name+" is off: this reply is saved but not sent until the channel is on.")
 	}
-	prepared, err := adapter.Outbound().Prepare(ctx, tx, channels.PrepareRequest{WorkspaceID: workspaceID, Channel: channel,
-		ConversationID: conversationID, MessageID: messageID, CC: cc, Recipient: recipient, Host: s})
+	prepared, err := carrier.adapter.Outbound().Prepare(ctx, tx, channels.PrepareRequest{WorkspaceID: workspaceID, Channel: channel,
+		ConversationID: conversationID, MessageID: messageID, CC: cc, Recipient: carrier.recipient, Host: s})
 	if err != nil {
 		return err
 	}
 	return s.queueReply(ctx, tx, workspaceID, messageID, cc, channel, prepared, fallback)
+}
+
+// replyCarrier is the channel that takes a conversation's reply when no fallback type delivers it itself,
+// and whether it can: route.Channel is nil when none carries it, and it takes one only while takes is true.
+type replyCarrier struct {
+	route     ReplyRoute
+	adapter   channels.Adapter
+	recipient channels.Recipient
+	reachable bool
+}
+
+func (c replyCarrier) takes() bool {
+	return c.route.Channel != nil && c.reachable && c.route.Channel.Enabled
+}
+
+func (s *Store) replyCarrier(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string) (replyCarrier, error) {
+	route, err := s.replyRoute(ctx, tx, workspaceID, conversationID)
+	if err != nil || route.Channel == nil {
+		return replyCarrier{route: route}, err
+	}
+	carrier := replyCarrier{route: route}
+	carrier.adapter, _ = s.channels.Adapter(route.Channel.Type)
+	if carrier.recipient, err = replyRecipient(ctx, tx, workspaceID, conversationID, route.Channel.ID); err != nil {
+		return replyCarrier{}, err
+	}
+	carrier.reachable = reachable(carrier.recipient, carrier.adapter.Definition().ReplyTo)
+	return carrier, nil
+}
+
+// trialReplyRefusal is what enqueueReply would refuse a reply without copies or files with on the trial, nil
+// when it would take it: the same steps, asked to check only, so nothing is written. Only email has the
+// trial's rules; a reply saved with a failed delivery is not refused.
+func (s *Store) trialReplyRefusal(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string) (*domain.TrialOutboundError, error) {
+	own, _, _, err := s.prepareOwn(ctx, tx, channels.PrepareRequest{WorkspaceID: workspaceID, ConversationID: conversationID, Check: true})
+	if err != nil || own != nil {
+		return nil, err
+	}
+	carrier, err := s.replyCarrier(ctx, tx, workspaceID, conversationID)
+	if err != nil || !carrier.takes() || string(carrier.route.Channel.Type) != domain.ChannelEmail {
+		return nil, err
+	}
+	_, err = carrier.adapter.Outbound().Prepare(ctx, tx, channels.PrepareRequest{WorkspaceID: workspaceID, Channel: *carrier.route.Channel,
+		ConversationID: conversationID, Recipient: carrier.recipient, Check: true, Host: s})
+	var refusal *domain.TrialOutboundError
+	if errors.As(err, &refusal) {
+		return refusal, nil
+	}
+	return nil, err
 }
 
 // ownFallback is what a fallback type's own try decided: done when it queued the reply itself, else
@@ -420,7 +463,7 @@ type ownFallback struct {
 // channel when it can reach the customer now (prepareOwn). Every other conversation is left to the
 // carrier route, untouched.
 func (s *Store) enqueueOwn(ctx context.Context, tx pgx.Tx, workspaceID, conversationID, messageID string, cc []string) (ownFallback, error) {
-	channel, prepared, result, err := s.prepareOwn(ctx, tx, workspaceID, conversationID, messageID, cc, false)
+	channel, prepared, result, err := s.prepareOwn(ctx, tx, channels.PrepareRequest{WorkspaceID: workspaceID, ConversationID: conversationID, MessageID: messageID, CC: cc})
 	if err != nil || channel == nil {
 		return result, err
 	}
@@ -430,10 +473,12 @@ func (s *Store) enqueueOwn(ctx context.Context, tx pgx.Tx, workspaceID, conversa
 // prepareOwn runs a fallback type's own Prepare when its channel can take the reply now: the channel
 // lives and is on, the customer has an address of its ReplyTo kind there, and Prepare does not answer
 // DeliveryFallback. channel is nil when the carrier takes the reply instead; the result then says why.
-func (s *Store) prepareOwn(ctx context.Context, tx pgx.Tx, workspaceID, conversationID, messageID string, cc []string, retry bool) (*channels.Channel, channels.Prepared, ownFallback, error) {
+// request holds the reply; its Channel, Recipient and Host are set here.
+func (s *Store) prepareOwn(ctx context.Context, tx pgx.Tx, request channels.PrepareRequest) (*channels.Channel, channels.Prepared, ownFallback, error) {
 	if s.channels == nil {
 		return nil, channels.Prepared{}, ownFallback{}, nil
 	}
+	workspaceID, conversationID := request.WorkspaceID, request.ConversationID
 	// One read, also of a live chat merged into the conversation (it answers that chat too), so the
 	// reply path of every other conversation costs no extra round trip.
 	var origin string
@@ -477,8 +522,8 @@ func (s *Store) prepareOwn(ctx context.Context, tx pgx.Tx, workspaceID, conversa
 	if !reachable(recipient, adapter.Definition().ReplyTo) {
 		return nil, channels.Prepared{}, result, nil
 	}
-	prepared, err := adapter.Outbound().Prepare(ctx, tx, channels.PrepareRequest{WorkspaceID: workspaceID, Channel: channel,
-		ConversationID: conversationID, MessageID: messageID, CC: cc, Recipient: recipient, Retry: retry, Host: s})
+	request.Channel, request.Recipient, request.Host = channel, recipient, s
+	prepared, err := adapter.Outbound().Prepare(ctx, tx, request)
 	if err != nil {
 		return nil, channels.Prepared{}, result, err
 	}
@@ -616,7 +661,7 @@ func (s *Store) retryDelivery(ctx context.Context, tx pgx.Tx, workspaceID, conve
 		return s.retryNotice(ctx, tx, workspaceID, conversationID, messageID, *message.ChannelID)
 	}
 	// A fallback type takes its reply back while it can reach the customer now; else its carrier does.
-	own, ownPrepared, fallback, err := s.prepareOwn(ctx, tx, workspaceID, conversationID, messageID, message.CC, true)
+	own, ownPrepared, fallback, err := s.prepareOwn(ctx, tx, channels.PrepareRequest{WorkspaceID: workspaceID, ConversationID: conversationID, MessageID: messageID, CC: message.CC, Retry: true})
 	if err != nil {
 		return domain.Message{}, err
 	}

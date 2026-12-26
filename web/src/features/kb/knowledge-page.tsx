@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { api } from '../../api/client';
 import type { KBListColumn } from '../../api/schemas';
 import { messages } from '../../messages';
-import { SearchIcon } from '../../ui/icons';
+import { SearchIcon, XIcon } from '../../ui/icons';
 import { typingDelayMs } from '../inbox/inbox-filters';
 import { usePreloadEditor } from './editor-part';
 import { ArticleRow } from './article-row';
@@ -78,19 +78,25 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
   const [text, setText] = useState(search.q ?? '');
   useEffect(() => setText(search.q ?? ''), [search.q]);
   const typed = useRef<number | undefined>(undefined);
+  const searchBox = useRef<HTMLInputElement>(null);
   useEffect(() => () => window.clearTimeout(typed.current), []);
   const type = (value: string) => {
     setText(value);
     window.clearTimeout(typed.current);
     typed.current = window.setTimeout(() => setSearch({ q: value.trim() || undefined }, true), typingDelayMs);
   };
-  // One form at a time: a new collection (inside the chosen one, or at the top), or editing the chosen one.
-  const [form, setForm] = useState<'new' | 'new-inside' | 'edit' | null>(null);
+  const clear = () => { type(''); searchBox.current?.focus(); };
   const [confirming, setConfirming] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [trashOpen, setTrashOpen] = useState(false);
   const closeTrash = () => setTrashOpen(false);
-  useEffect(() => { setForm(null); setConfirming(false); setProblem(undefined); }, [search.collection]);
+  const noCollections = collections.isSuccess && nodes.length === 0;
+  // One form at a time: a new collection (inside the chosen one, or at the top), or editing the chosen one.
+  // undefined until the person opens, closes or types in one. Until then the new collection form shows by
+  // itself while there is no collection, and goes away when one appears (an import, a teammate, an AI agent).
+  const [chosenForm, setForm] = useState<'new' | 'new-inside' | 'edit' | null>();
+  const form = chosenForm === undefined ? (noCollections ? 'new' : null) : chosenForm;
+  useEffect(() => { setForm(undefined); setConfirming(false); setProblem(undefined); }, [search.collection]);
   const save = async (values: CollectionValues) => {
     if (form === 'edit' && selected) {
       const original = selected.collection;
@@ -183,7 +189,6 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
     return saved;
   };
   const names = new Map(nodes.map((node) => [node.collection.id, node.collection.name]));
-  const noCollections = collections.isSuccess && nodes.length === 0;
   const total = nodes.reduce((sum, node) => sum + node.collection.article_count, 0);
   // Published is not public while the help center is off: the page says so, and how to turn it on.
   const holds = useHolds();
@@ -195,6 +200,8 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
   const { shown, widest } = useFittingColumns(listBox, columns, { ordered: Boolean(ordered), selects });
   const center = useQuery({ queryKey: ['help-center'], queryFn: kbApi.helpCenter, enabled: holds('help_center:read') });
   const publicNow = center.data?.enabled;
+  // Typing in the form that opened by itself makes it the person's: a collection that appears then leaves it open.
+  const typedInForm = () => { if (form === 'new') setForm('new'); };
   const newCollection = () => { setProblem(undefined); setForm(form === 'new' ? null : 'new'); };
   return (
     <main className="kb-frame kb-articles-page" aria-labelledby="kb-heading">
@@ -210,14 +217,15 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
       {trashOpen && <KBTrash timezone={timezone} onChanged={() => void refresh()} onClose={closeTrash} />}
       <OrderAnnouncement message={moves.message} />
       <div className="kb-art-layout" ref={layout}>
-        <nav className="kb-collections" aria-labelledby="kb-collections-heading" data-form={creates && (form === 'new' || noCollections) ? 'true' : undefined} data-failed={collections.isError || undefined}>
+        <nav className="kb-collections" aria-labelledby="kb-collections-heading" onChange={typedInForm} data-form={creates && form === 'new' ? 'true' : undefined}
+          data-empty={creates && noCollections && form !== 'new' ? 'true' : undefined} data-failed={collections.isError || undefined}>
           <div className="kb-collections-head">
             <h2 id="kb-collections-heading">{kbMessages.collections}</h2>
             {creates && <button type="button" className="icon-button" aria-label={kbMessages.newCollection} data-tip={kbMessages.newCollection} aria-expanded={form === 'new'} onClick={newCollection}><Icon name="plus" /></button>}
           </div>
           {collections.isError && <p role="alert" className="error-copy kb-collections-failed">{kbMessages.collectionsFailed}{' '}
             <button type="button" className="link-action" onClick={retryCollections}>{kbMessages.retry}</button></p>}
-          {creates && (form === 'new' || (noCollections && form === null)) && <CollectionForm tree={tree} onSubmit={save} onCancel={() => setForm(null)} />}
+          {creates && form === 'new' && <CollectionForm tree={tree} onSubmit={save} onCancel={() => setForm(null)} />}
           {noCollections && <p className="muted-copy">{creates ? <>{kbMessages.noCollections} <HelpTip label={kbMessages.collections} text={kbMessages.noCollectionsTip} /></> : kbMessages.noCollectionsYet}</p>}
           {nodes.length > 0 && <div className="kb-tree-scroll"><CollectionTree tree={tree} total={total} selected={search.collection} hrefTo={(collection?: KBCollection) => collectionHref(search, collection?.id)} /></div>}
         </nav>
@@ -236,11 +244,12 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
               </select>
               {creates && <button type="button" className="icon-button" aria-label={kbMessages.newCollection} aria-expanded={form === 'new'} onClick={newCollection}><Icon name="plus" /></button>}
             </span>}
-            <label className="search-field kb-search">
+            <label className="list-search kb-search">
               <SearchIcon />
-              <span className="sr-only">{kbMessages.searchArticles}</span>
-              <input type="search" value={text} placeholder={kbMessages.searchPlaceholder} maxLength={200} aria-describedby="kb-search-hint"
+              <input ref={searchBox} type="search" value={text} placeholder={kbMessages.searchPlaceholder} maxLength={200} aria-label={kbMessages.searchArticles} aria-describedby="kb-search-hint"
                 onChange={(event) => type(event.target.value)} />
+              {text && <button type="button" className="list-search-clear" aria-label={messages.clearSearch} data-tip={messages.clearSearch}
+                onMouseDown={(event) => event.preventDefault()} onClick={clear}><XIcon /></button>}
             </label>
             <span id="kb-search-hint" className="sr-only">{kbMessages.searchHint}</span>
             <fieldset className="segmented">

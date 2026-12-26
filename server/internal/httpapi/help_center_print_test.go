@@ -8,7 +8,7 @@ import (
 
 // strictHelpCenterPolicy is the help center's Content-Security-Policy on every page without the chat's
 // script: no script runs, nothing is framed but the two video players.
-const strictHelpCenterPolicy = "default-src 'none'; img-src 'self'; style-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; media-src 'self'; script-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+const strictHelpCenterPolicy = "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; media-src 'self'; script-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 // An article prints from a page at its own address: the article alone, without the header, the rail,
 // the footer or the chat box, and with the strict policy even while the chat runs on the article.

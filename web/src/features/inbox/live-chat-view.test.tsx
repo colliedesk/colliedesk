@@ -1,7 +1,9 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import type { Conversation, Message } from '../../api/schemas';
 import { ConversationList } from './conversation-list';
+import { OriginValues } from './fields/conversation-fields';
 import { setLiveChats } from './live-chat-store';
 import type { LiveChat } from './live-chats';
 import { presenceViewPart } from './presence-part';
@@ -92,6 +94,38 @@ test('says the visitor is here, typing, left with the email, or ended', () => {
     .toEqual({ words: 'Ana Nguyen left 3 min ago · No email: replies reach only an open chat', urgent: true });
   expect(line(chat({ state: 'ended', ended_at: '2026-11-29T10:01:00Z', contact: { ...chat().contact, email: null } })))
     .toEqual({ words: 'Chat ended at 10:01 AM · No email: replies reach only an open chat', urgent: true });
+});
+
+test('it does not say replies go by email while the trial refuses them', async () => {
+  const client = new QueryClient();
+  act(() => setLiveChats([chat({ state: 'live', visitor: { here: false, typing: false, seen_at: '2026-11-29T09:59:00Z' } })]));
+  render(<QueryClientProvider client={client}><LiveChatLine conversationId={conversationId} timezone="UTC" /></QueryClientProvider>);
+  const line = () => document.querySelector('.live-line')?.textContent;
+  expect(line()).toBe('Ana Nguyen left 3 min ago · Replies go by email to ana@example.com');
+  act(() => { client.setQueryData(['conversations', 'one', conversationId], { id: conversationId, trial_reply_refusal: { code: 'trial_outbound_restricted' } }); });
+  await waitFor(() => expect(line()).toBe('Ana Nguyen left 3 min ago'));
+  act(() => { client.setQueryData(['conversations', 'one', conversationId], { id: conversationId, trial_reply_refusal: null }); });
+  await waitFor(() => expect(line()).toBe('Ana Nguyen left 3 min ago · Replies go by email to ana@example.com'));
+});
+
+test('the parts that only look at the open conversation leave it readable: it is read again at once when a visitor leaves', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const key = ['conversations', 'one', conversationId];
+  const read = vi.fn(async () => ({ id: conversationId, trial_reply_refusal: null }));
+  function Page() { useQuery({ queryKey: key, queryFn: read }); return null; }
+  act(() => setLiveChats([chat()]));
+  const parts = (count: number) => <QueryClientProvider client={client}><Page />{count > 0 && <LiveChatLine conversationId={conversationId} timezone="UTC" />}
+    {count > 1 && <OriginValues id={conversationId} />}</QueryClientProvider>;
+  const view = render(parts(0));
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  for (const count of [1, 2]) {
+    view.rerender(parts(count));
+    // The line draws by itself between two draws of the page.
+    act(() => setLiveChats([chat({ visitor: { here: true, typing: count === 1, seen_at: null } })]));
+    await act(async () => { await client.invalidateQueries({ queryKey: key }); });
+    expect(client.getQueryState(key)?.error).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1 + count);
+  }
 });
 
 test('the line ages by itself between answers: typing fades, a visitor who stopped asking has left, the minutes count up', async () => {

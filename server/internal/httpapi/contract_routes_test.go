@@ -460,6 +460,7 @@ func successfulContractCases(f contractFixture) map[string]contractCase {
 		"DELETE /api/v1/ai/source-consents/{class}":               {path: "/api/v1/ai/source-consents/images", token: admin, status: 200},
 		"GET /api/v1/channels/{id}/email":                         {path: "/api/v1/channels/" + f.secondEmailChannelID + "/email", token: admin, status: 200},
 		"GET /api/v1/channels/{id}/email/forwarding-confirmation": {path: "/api/v1/channels/" + f.secondEmailChannelID + "/email/forwarding-confirmation", token: admin, status: 404},
+		"POST /api/v1/channels/{id}/email/forwarding-check":       {path: "/api/v1/channels/" + f.secondEmailChannelID + "/email/forwarding-check", token: admin, status: 201},
 		"POST /api/v1/channels/{id}/email/domain-verification":    {path: "/api/v1/channels/" + f.secondEmailChannelID + "/email/domain-verification", token: admin, status: 200},
 		"POST /api/v1/channels/{id}/email/secret":                 {path: "/api/v1/channels/" + f.secondEmailChannelID + "/email/secret", token: admin, status: 200},
 		"POST /api/v1/channels/{id}/email/gmail":                  {path: "/api/v1/channels/" + f.secondEmailChannelID + "/email/gmail", token: admin, status: 200},

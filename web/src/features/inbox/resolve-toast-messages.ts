@@ -7,5 +7,6 @@ export const resolveToastMessages = {
     [told ? `${told} told the customer.` : '', rating ? `${rating.contact} gets a rating request at ${rating.at}.` : ''].filter(Boolean).join(' '),
   draftKept: 'Your draft is still here, not sent.',
   lastOneInList: 'That was the last one in this list.',
+  ratingCancelled: (status: string) => `Back to ${status}. The rating request is cancelled.`,
   nextConversation: 'Next conversation',
 };

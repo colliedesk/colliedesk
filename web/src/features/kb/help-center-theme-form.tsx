@@ -182,17 +182,26 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
       : shown));
     setDraft({ ...current, ...next });
   };
-  const cssPending = live.refused?.custom_css;
-  const preview = <HelpCenterPreview html={live.preview?.html} pending={live.pending} error={cssPending ? text.previewCustomCSS : live.error} page={page} onPage={setPage} />;
+  // A field the preview refused says so beside it until a save names it; custom CSS says it in its own way.
+  // A refusal counts the links sent, so its places become the places of the form's rows.
+  const { custom_css: cssPending, ...unshown } = refusedFields(live.refused ?? {}, current, true);
+  const shown: Record<string, string> = {
+    ...Object.fromEntries(Object.entries(unshown).map(([field, reason]) => [field, text.notInPreview(reason)])),
+    ...errors,
+  };
+  // Only someone with the form has a field to look at, and only a page already shown keeps its last CSS.
+  const refusal = !canManage ? text.previewRefusedSaved : cssPending && live.preview && Object.keys(unshown).length === 0 ? text.previewCustomCSS : text.previewRefused;
+  const preview = <HelpCenterPreview html={live.preview?.html} pending={live.pending} error={live.refused ? refusal : live.error} onRetry={live.retry}
+    page={page} onPage={setPage} />;
   if (!canManage) return <div className="theme-layout"><ReadOnly theme={theme.data} />{preview}</div>;
 
   const textField = (field: TextField, label: string, help: string, type = 'text', maxLength = 2000, extra: { placeholder?: string; tip?: HelpTipProps } = {}) => {
     const id = controlId(field);
     return (
       <div className="field"><label htmlFor={id}>{label}</label>
-        <input id={id} type={type} value={current[field]} maxLength={maxLength} placeholder={extra.placeholder} aria-invalid={errors[field] ? true : undefined} aria-describedby={`${id}-hint`}
+        <input id={id} type={type} value={current[field]} maxLength={maxLength} placeholder={extra.placeholder} aria-invalid={shown[field] ? true : undefined} aria-describedby={`${id}-hint`}
           onChange={(event) => change({ [field]: event.target.value })} />
-        <Hint id={`${id}-hint`} help={help} tip={extra.tip} error={errors[field]} warning={field !== 'logo_alt' && incomplete(current, field) ? text.shapeHints[field] : undefined} /></div>
+        <Hint id={`${id}-hint`} help={help} tip={extra.tip} error={shown[field]} warning={field !== 'logo_alt' && incomplete(current, field) ? text.shapeHints[field] : undefined} /></div>
     );
   };
   // A tab label shows the help center's own word as its placeholder; an empty one goes back to that word.
@@ -202,9 +211,9 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
     const warning = tabLabelTooLong(current, field) ? text.tabLabelTooLong : undefined;
     return (
       <div className="field"><label htmlFor={id}>{label}</label>
-        <input id={id} type="text" value={current[field]} maxLength={80} placeholder={placeholder} autoComplete="off" aria-invalid={errors[field] ? true : undefined}
-          aria-describedby={errors[field] || warning ? `theme-header-note ${id}-hint` : 'theme-header-note'} onChange={(event) => change({ [field]: event.target.value })} />
-        <Hint id={`${id}-hint`} error={errors[field]} warning={warning} /></div>
+        <input id={id} type="text" value={current[field]} maxLength={80} placeholder={placeholder} autoComplete="off" aria-invalid={shown[field] ? true : undefined}
+          aria-describedby={shown[field] || warning ? `theme-header-note ${id}-hint` : 'theme-header-note'} onChange={(event) => change({ [field]: event.target.value })} />
+        <Hint id={`${id}-hint`} error={shown[field]} warning={warning} /></div>
     );
   };
   // The contact link: with none written, the pages link the default email channel's support address; the
@@ -222,11 +231,11 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
     const keys = [...new Set([...fontChoices[field], ...[theme.data?.[field], current[field]].filter((key): key is string => Boolean(key))])];
     return (
       <div className="field"><label htmlFor={controlId(field)}>{label}</label>
-        <select id={controlId(field)} value={current[field] || fallback} aria-invalid={errors[field] ? true : undefined} aria-describedby={errors[field] ? `${controlId(field)}-hint` : undefined}
+        <select id={controlId(field)} value={current[field] || fallback} aria-invalid={shown[field] ? true : undefined} aria-describedby={shown[field] ? `${controlId(field)}-hint` : undefined}
           onChange={(event) => change({ [field]: event.target.value === fallback ? '' : event.target.value })}>
           {keys.map((key) => <option key={key} value={key}>{text.fontNames[key] ?? key}</option>)}
         </select>
-        <Hint id={`${controlId(field)}-hint`} error={errors[field]} /></div>
+        <Hint id={`${controlId(field)}-hint`} error={shown[field]} /></div>
     );
   };
   const submit = (event: FormEvent) => { event.preventDefault(); if (!save.isPending) save.mutate({ input: inputOf(current), rows: { header_links: current.header_links, footer_links: current.footer_links } }); };
@@ -235,48 +244,48 @@ export function HelpCenterThemeForm({ canManage }: { canManage: boolean }) {
     <div className="theme-layout">
       <form className="stacked-form theme-form" onSubmit={submit} noValidate>
         <fieldset><legend>{text.brand}</legend>
-          <ImageField field="logo_media_id" label={text.logo} id={current.logo_media_id} empty={text.noImage} error={errors.logo_media_id} onChange={(id) => change({ logo_media_id: id })} />
+          <ImageField field="logo_media_id" label={text.logo} id={current.logo_media_id} empty={text.noImage} error={shown.logo_media_id} onChange={(id) => change({ logo_media_id: id })} />
           {textField('logo_alt', text.logoAlt, text.logoAltHelp, 'text', 200)}
-          <ImageField field="favicon_media_id" label={text.favicon} id={current.favicon_media_id} empty={text.noFavicon} error={errors.favicon_media_id} onChange={(id) => change({ favicon_media_id: id })} />
+          <ImageField field="favicon_media_id" label={text.favicon} id={current.favicon_media_id} empty={text.noFavicon} error={shown.favicon_media_id} onChange={(id) => change({ favicon_media_id: id })} />
         </fieldset>
         <fieldset><legend>{text.header}</legend>
           <p id="theme-header-note" className="muted-copy theme-note">{text.headerNote(languageName(edited?.locale))}</p>
           {tabField('home_label', text.homeLabel, theme.data.tab_defaults.home)}
           {tabField('solutions_label', text.solutionsLabel, theme.data.tab_defaults.solutions)}
-          <ThemeLinkList field="header_links" rows={current.header_links} errors={errors} onChange={(links) => change({ header_links: links })} />
+          <ThemeLinkList field="header_links" rows={current.header_links} errors={shown} onChange={(links) => change({ header_links: links })} />
         </fieldset>
         <fieldset><legend>{text.links}</legend>
           {textField('linkback_url', text.website, text.websiteHelp, 'url')}
           <div className="field">
             <label className="field-inline" htmlFor={offId}>
-              <input id={offId} type="checkbox" checked={!current.contact_off} aria-invalid={errors.contact_off ? true : undefined}
-                aria-describedby={errors.contact_off ? `${offId}-hint` : undefined} onChange={(event) => change({ contact_off: !event.target.checked })} />
+              <input id={offId} type="checkbox" checked={!current.contact_off} aria-invalid={shown.contact_off ? true : undefined}
+                aria-describedby={shown.contact_off ? `${offId}-hint` : undefined} onChange={(event) => change({ contact_off: !event.target.checked })} />
               {text.showContact}
             </label>
-            <Hint id={`${offId}-hint`} error={errors.contact_off} />
+            <Hint id={`${offId}-hint`} error={shown.contact_off} />
           </div>
           {textField('contact_url', text.contact, contactHelp, 'text', 2000, { placeholder: theme.data.contact_default ?? undefined, tip: contactTip })}
           {textField('contact_phone', text.phone, text.phoneHelp, 'tel', 40)}
         </fieldset>
         <fieldset><legend>{text.footer}</legend>
-          <ThemeLinkList field="footer_links" rows={current.footer_links} errors={errors} onChange={(links) => change({ footer_links: links })} />
-          <SocialAccounts social={current.social_links} errors={errors} onChange={(social) => change({ social_links: social })} />
+          <ThemeLinkList field="footer_links" rows={current.footer_links} errors={shown} onChange={(links) => change({ footer_links: links })} />
+          <SocialAccounts social={current.social_links} errors={shown} onChange={(social) => change({ social_links: social })} />
         </fieldset>
         <fieldset><legend>{text.topics}</legend>
           <div className="field">
             <label className="field-inline" htmlFor={countsId}>
-              <input id={countsId} type="checkbox" checked={current.show_article_counts} aria-invalid={errors.show_article_counts ? true : undefined}
+              <input id={countsId} type="checkbox" checked={current.show_article_counts} aria-invalid={shown.show_article_counts ? true : undefined}
                 aria-describedby={`${countsId}-hint`} onChange={(event) => change({ show_article_counts: event.target.checked })} />
               {text.showCounts}
             </label>
-            <Hint id={`${countsId}-hint`} help={text.countsHelp} error={errors.show_article_counts} />
+            <Hint id={`${countsId}-hint`} help={text.countsHelp} error={shown.show_article_counts} />
           </div>
         </fieldset>
         <fieldset><legend>{text.colors}</legend>
           <p className="muted-copy theme-note">{text.colorsHelp} <HelpTip label={text.colors} text={text.colorsTip} /></p>
           {colorFields.map((field) => (
             <ColorRow key={field} field={field} label={text.colorNames[field]} value={current.colors[field]} effective={effective[field]}
-              checks={checks.filter((check) => check.field === `colors.${field}`)} message={live.preview?.fields[`colors.${field}`]} error={errors[`colors.${field}`]}
+              checks={checks.filter((check) => check.field === `colors.${field}`)} message={live.preview?.fields[`colors.${field}`]} error={shown[`colors.${field}`]}
               onChange={(value) => change({ colors: { ...current.colors, [field]: value } })} />
           ))}
         </fieldset>

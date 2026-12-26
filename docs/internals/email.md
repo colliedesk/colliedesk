@@ -78,6 +78,15 @@ Decisions and traps only. Code: `server/internal/email` (parse, compose, SMTP, c
   mail stays `waiting` there. Without `MAIL_FROM_DOMAIN` or without `MAIL_FROM_INBOUND_SECRET`
   (`Options.ReceivesPlatformReplies`) the support plus address is used, as before: nothing would
   receive the answer.
+  A **forwarding check** that came back counts as well: it passed the same mailbox. `POST
+  …/email/forwarding-check` emails the support address from `noreply@MAIL_FROM_DOMAIN` with a code in subject
+  and body (`email_channels.forwarding_check_code`, one per support address, so a late check still counts; a
+  new address clears it). The email type's parser drops the message as `forwarding_check` when it carries the
+  code, comes from that sender and is not `direct`. A person who forwards it by hand is another sender, so
+  it opens a conversation marked `direct`: it says nothing about the mailbox's own forwarding. The journal entry is the
+  proof (`channel_inbound_events_forwarding_checks`); it has no message, so milestones and the trial's
+  activation do not see it. The check goes through `mailgate`, five an hour per workspace, because the
+  address is whatever an admin typed.
   Limits: journal entries from before `direct` existed are marked by migration
   `inbound-mail-outside-the-support-mailbox` only for test messages (fixed subject and opening line,
   from an agent of the workspace) and Gmail forwarding confirmations. A past answer to a platform reply

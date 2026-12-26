@@ -21,20 +21,28 @@ type sentMail struct {
 type recordingMailer struct {
 	mu   sync.Mutex
 	sent []sentMail
-	fail bool
+	fail error
 }
 
 func (m *recordingMailer) setFail(fail bool) {
+	if !fail {
+		m.failWith(nil)
+		return
+	}
+	m.failWith(errors.New("relay down"))
+}
+
+func (m *recordingMailer) failWith(err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.fail = fail
+	m.fail = err
 }
 
 func (m *recordingMailer) Send(_ context.Context, _, from string, to []string, message []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.fail {
-		return errors.New("relay down")
+	if m.fail != nil {
+		return m.fail
 	}
 	m.sent = append(m.sent, sentMail{From: from, To: to, Message: string(message)})
 	return nil

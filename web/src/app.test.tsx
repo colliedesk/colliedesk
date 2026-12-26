@@ -246,16 +246,35 @@ for (const path of ['/settings/billing', '/no-such-route']) {
   });
 }
 
-test('a signed-out visit to an unknown page on a self-hosted server keeps the signed-out screen and its pairing hint', async () => {
+test('a signed-out visit to an unknown page on a self-hosted server keeps the signed-out screen and its way to a new link', async () => {
   serve({
     '/api/v1/auth/me': () => json(401, { error: { code: 'unauthorized', message: 'Sign in.' } }),
     '/api/v1/config': () => json(200, selfHostedConfig),
   });
   const router = open('/no-such-route');
   expect(await screen.findByRole('alert')).toHaveTextContent('You are signed out. Ask your workspace admin for a new link.');
-  expect(screen.getByText(/collie pair/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Print a new link' })).toBeInTheDocument();
   expect(router.state.location.pathname).toBe('/no-such-route');
 });
+
+// A hosted server without cloud sign-in shows this screen too; billing says it is hosted, also while its operator
+// switched billing off. A self-hosted server may give each workspace a host of its own, so that says nothing.
+for (const { server, billing, selfHosted } of [
+  { server: 'a hosted server', billing: { enabled: true, switched_off: false }, selfHosted: false },
+  { server: 'a hosted server with billing switched off', billing: { enabled: false, switched_off: true }, selfHosted: false },
+  { server: 'a self-hosted server with workspace hosts', billing: { enabled: false, switched_off: false }, selfHosted: true },
+]) {
+  test(`signed out on ${server}, the way to print a link shows only to whoever runs the server`, async () => {
+    serve({
+      '/api/v1/auth/me': () => json(401, { error: { code: 'unauthorized', message: 'Sign in.' } }),
+      '/api/v1/config': () => json(200, { ...selfHostedConfig, workspace_hosts: true, billing }),
+    });
+    open('/');
+    expect(await screen.findByRole('alert')).toHaveTextContent('You are signed out. Ask your workspace admin for a new link.');
+    expect(screen.queryAllByText(/Running your own server/)).toHaveLength(selfHosted ? 1 : 0);
+    expect(screen.queryAllByRole('link', { name: 'Print a new link' })).toHaveLength(selfHosted ? 1 : 0);
+  });
+}
 
 test('the billing link with buy=founding starts the founding checkout for a signed-in trial admin', async () => {
   serve({
@@ -740,7 +759,7 @@ test('on a self-hosted server, signing out leaves no identity of the old session
   fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent('You are signed out. Ask your workspace admin for a new link.');
-  expect(screen.getByText(/collie pair/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Print a new link' })).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Signed in as' })).not.toBeInTheDocument();
 });
 

@@ -100,7 +100,7 @@ export function reopened(ctx: ResolveContext, shown: Resolved) {
 // the last one, a kept draft, the chat that told, the rating request.
 function lines({ shown, failed }: ToastState): [string, string] {
   if (failed) return [messages.statusChangeFailed, ''];
-  if (shown.undone) return [messages.ratingCancelled(messages.statuses[shown.from]), ''];
+  if (shown.undone) return [text.ratingCancelled(messages.statuses[shown.from]), ''];
   const first = shown.shape === 'advanced' ? text.resolvedSubject(shown.subject) : text.resolvedTitle;
   return [first, [shown.shape === 'last' ? text.lastOneInList : '', shown.draft ? text.draftKept : '', text.resolvedMore(shown.told, shown.rating)].filter(Boolean).join(' ')];
 }

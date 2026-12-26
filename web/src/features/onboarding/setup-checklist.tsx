@@ -11,6 +11,7 @@ import type { Permissions } from '../../lib/can';
 import { RowMenu } from '../settings/row-menu';
 import { stepTitle, stepWords } from './plan-words';
 import { planMessages } from './setup-plan-messages';
+import { useStepTime } from './step-time';
 import { useDismissStep } from './use-dismiss-step';
 import './setup-checklist.css';
 import { frameMessages } from '../shell/frame-messages';
@@ -55,6 +56,7 @@ export function SetupChecklist({ progress, me, workspaceName, timezone = 'UTC', 
   const { done, total } = quickStartCount(progress, me, skipped);
   const shown = skipped ? setUp : [...setUp, ...tryMore];
   const next = highlightedStep(progress, me, skipped);
+  const stepTime = useStepTime();
 
   // A step that turns done while this is on screen is reported once; what was done on arrival is not.
   const seenDone = useRef<Set<SetupStepKey>>(undefined);
@@ -84,7 +86,7 @@ export function SetupChecklist({ progress, me, workspaceName, timezone = 'UTC', 
             {stepWords(step, progress, timezone)}
           </span>
         </a>
-        {!stepIsSettled(step) && !idle ? <span className="setup-time">{setupMessages.time[step.key]}</span> : <span />}
+        {!stepIsSettled(step) && !idle ? <span className="setup-time">{stepTime(step.key)}</span> : <span />}
         {finished || !canChange ? <span /> : <RowMenu label={title} items={[{ key: dismissed ? 'restore' : 'dismiss', label: dismissed ? planMessages.bringBack : planMessages.dismiss,
           onSelect: () => dismiss.change(step.key, title, dismissed) }]} />}
         {dismiss.failed?.key === step.key && <p role="alert" className="error-copy checklist-alert">{dismiss.failed.text}</p>}

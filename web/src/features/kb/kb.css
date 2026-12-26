@@ -183,9 +183,10 @@ span.kb-article-open { opacity: 0.35; }
   .kb-article-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
   .kb-art-layout { display: block; }
   .kb-collections { display: none; }
-  /* The column shows only for its form, or to say that the collections failed to load, where the picker would be. */
-  .kb-collections:is([data-form], [data-failed]) { display: flex; margin-bottom: var(--space-3); }
-  .kb-collections :is(.kb-tree-scroll, .kb-collections-head) { display: none; }
+  /* The column shows only for its form, to say that there is no collection yet (its New collection stays: there is no
+     list to pick from), or that the collections failed to load, where the picker would be. */
+  .kb-collections:is([data-form], [data-empty], [data-failed]) { display: flex; margin-bottom: var(--space-3); }
+  .kb-collections:is([data-form], [data-failed]) :is(.kb-tree-scroll, .kb-collections-head) { display: none; }
   .kb-collections-failed .link-action { display: inline-block; min-height: var(--touch); padding-block: calc((var(--touch) - 1lh) / 2); margin-block: calc((1lh - var(--touch)) / 2); }
   .kb-phone-collections { display: flex; flex: 1 1 100%; gap: var(--space-2); }
   .kb-phone-collections select { flex: 1; min-width: 0; }
@@ -838,8 +839,9 @@ span.kb-article-open { opacity: 0.35; }
 .kb-list > .kb-collection-head .button-row button svg { width: 14px; height: 14px; }
 .kb-list-tools { gap: var(--space-3); border-bottom: 0; padding: 0; }
 .kb-list-tools .kb-search { flex: 0 1 280px; }
-.kb-frame .kb-search input { border-color: var(--line-control); background: var(--surface-1); }
-.kb-frame .kb-search input:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-1); }
+/* The clear button sits on the field's right edge: its tip hangs from that edge, as a centred tip
+   (always laid out, only transparent) reached past the window and the page scrolled sideways. */
+.kb-search .list-search-clear[data-tip]::after, .media-search .list-search-clear[data-tip]::after { left: auto; right: 0; translate: 0 0; }
 .kb-frame .segmented { border: 0; background: var(--surface-2); gap: 0; }
 /* 32 px to click (rule: controls >= 32 px with a mouse); the design draws 28. */
 .kb-frame .segmented label { min-height: 28px; padding: 0 var(--space-3); }
@@ -928,8 +930,6 @@ span.kb-article-open { opacity: 0.35; }
 .media-ledger .media-review { color: var(--text-1); font-size: var(--fs-small); font-weight: 500; }
 .media-toolbar { gap: var(--space-3); }
 .media-toolbar .media-search { flex: 0 1 320px; }
-.media-page .search-field input { border-color: var(--line-control); background: var(--surface-1); }
-.media-page .search-field input:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-1); }
 .media-grid { grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: var(--space-4); }
 .media-card { gap: var(--space-2); border-color: transparent; background: transparent; box-shadow: none; padding: 0; }
 .media-card:hover:not(:disabled) { border-color: transparent; background: transparent; }

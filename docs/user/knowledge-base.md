@@ -15,7 +15,8 @@ dates and images; see [Import from Freshdesk](import-freshdesk.md#knowledge-base
 
 A collection groups articles, like a Freshdesk category, folder and subfolder: collections go six
 levels deep. Every article has a home collection, so a new knowledge base starts by asking for
-one, for example "Getting started". An article can also be listed in more collections; see
+one, for example "Getting started". If your role may create articles (Admin and Agent), the **New
+collection** form is already open: **Cancel** closes it, and **New collection** opens it again. An article can also be listed in more collections; see
 [Several collections](#several-collections).
 
 - **Add**: select **New collection**, type a **Name** (and a description if you like), choose where it
@@ -664,7 +665,9 @@ Google and other search engines show, and **Meta description** (up to 320) the t
 empty, the article's title (followed by the help center's title) and the first 160 characters of its
 text are used. Line breaks and repeated spaces become one space. Both are part of the article's
 history and of the [export](export.md). On a published article they are part of its
-[unpublished changes](#unpublished-changes) until you publish them.
+[unpublished changes](#unpublished-changes) until you publish them. A
+[Freshdesk import](import-freshdesk.md#knowledge-base) fills both from the article's Freshdesk search
+settings; one longer than these limits is left empty and stays in the export (`source_meta`).
 
 A save against a newer copy is refused and shows both texts to choose from (see [Autosave](#autosave)).
 
@@ -1339,7 +1342,10 @@ article. The setting saves when you select it; Agents without `help_center:updat
 
 An admin sets the help center's brand in **Knowledge base → Settings → Brand**. Every page
 shows it on the next visit (see [what visitors see](#what-visitors-see)). Agents who are not admins
-see the saved brand and its preview, without the controls. A brand has:
+see the saved brand and its preview, without the controls. When the preview cannot be shown, it says
+why: the server did not send it (press **Retry**), it does not match this page, for example after an
+update (press **Retry**, then reload the page), or a setting is not accepted (an admin sees why at the
+field). A brand has:
 
 - **Logo** and **favicon**: images of the [media library](#media-library), outside its trash, with
   the logo's text for screen readers (empty uses the title). An image the help center uses is kept
@@ -1373,9 +1379,11 @@ see the saved brand and its preview, without the controls. A brand has:
   See [article counts](#article-counts).
 - **Colors**: primary, header, header text, background, text, links and footer, each `#rrggbb`. Any
   color set makes the help center light only.
-- **Fonts** for text and headings, from fonts already on the reader's device, so nothing is
-  downloaded: **Sans** (`system-sans`, the default text font) or **Serif** (`classic-serif`, the default
-  heading font). Five other fonts cannot be chosen in the app yet (see
+- **Fonts** for text and headings: **Sans** (`system-sans`, the default text font), a font already on
+  the reader's device, or **Serif** (`classic-serif`, the default heading font), Noto Serif, which the
+  help center itself serves (two files of about 35 KB, two more of 8 KB on a page with Cyrillic, kept by the
+  browser). A heading then has one typeface on every device, in Vietnamese and Russian too. In a language
+  Noto Serif lacks letters for, such as Japanese, Chinese, Korean or Arabic, headings use the reader's own fonts. Five other fonts cannot be chosen in the app yet (see
   [For developers and AI agents](#for-developers-and-ai-agents)). A brand saved with one of them keeps
   it, and the form shows it until you choose another.
 - **Custom CSS** (`custom_css`), for details the fields above do not cover, such as
@@ -1815,8 +1823,8 @@ With a [brand](#brand):
   whatever the visitor's setting. Links, the hover color and the keyboard focus outline in the
   header and footer switch to the header text (or footer text) color where the link or primary
   color would not read on them.
-- Fonts come from the visitor's device, so the page loads nothing more and looks a little different
-  on each system.
+- **Sans** text comes from the visitor's device, so it looks a little different on each system. **Serif**
+  headings are the help center's own font (see [Fonts](#brand)); the page loads no font from another site.
 - **Custom CSS** applies after the colors and fonts. Custom CSS alone keeps the visitor's light or
   dark setting.
 

@@ -31,6 +31,7 @@ const (
 	restoreKBTemplateOperation           = "kb_template_restore"
 	restoreKBTemplateVersionOperation    = "kb_template_version_restore"
 	sendTestMessageOperation             = "test_message"
+	sendForwardingCheckOperation         = "forwarding_check"
 	createInviteOperation                = "invite"
 	createInvitesOperation               = "invite_bulk"
 	resendInviteOperation                = "invite_resend"

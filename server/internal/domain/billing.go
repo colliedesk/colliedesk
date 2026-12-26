@@ -355,7 +355,7 @@ type TrialOutboundError struct {
 	// contact merged into this one): it is the address the reply would go to, which never wrote.
 	ReplyTo string
 	// Unverified is set when the customer did write, but the trial cannot count the mail: one of
-	// ReasonMailNotViaHostedAddress or ReasonSenderAuthenticationFailed.
+	// ReasonMailNotViaHostedAddress, ReasonSenderAuthenticationFailed or ReasonAddressNotConfirmed.
 	Unverified string
 	// FromMailbox, with ReasonMailNotViaHostedAddress, says the mail was read from the workspace's connected
 	// Gmail inbox rather than posted to its inbound URL: the account's owner can put any message there.
@@ -373,6 +373,9 @@ const (
 	// ReasonSenderAuthenticationFailed: the mail came through the platform forwarder but failed SPF,
 	// DKIM or DMARC.
 	ReasonSenderAuthenticationFailed = "sender_authentication_failed"
+	// ReasonAddressNotConfirmed: the customer typed the address (a web form, a help chat, an article's
+	// feedback line) and nothing proves it is theirs.
+	ReasonAddressNotConfirmed = "address_not_confirmed"
 )
 
 // Reason is the machine-readable reason of a first-contact refusal whose customer did write, "" when
@@ -390,33 +393,80 @@ func (e *TrialOutboundError) Reason() string {
 // Limited reports whether the daily cap, not the first-contact rule, refused the reply.
 func (e *TrialOutboundError) Limited() bool { return e.RetryAfter > 0 }
 
-func (e *TrialOutboundError) Error() string {
+// Code is the error code of the refusal: trial_outbound_limit for the daily cap, else trial_outbound_restricted.
+func (e *TrialOutboundError) Code() string {
 	if e.Limited() {
-		return fmt.Sprintf("The trial emails up to %d people in 24 hours, counting everyone copied. Try again later, or upgrade to remove this limit.", TrialRecipientsPerDay)
+		return "trial_outbound_limit"
+	}
+	return "trial_outbound_restricted"
+}
+
+// RetryAfterSeconds is RetryAfter in whole seconds, rounded up.
+func (e *TrialOutboundError) RetryAfterSeconds() int {
+	return int((e.RetryAfter + time.Second - 1) / time.Second)
+}
+
+func (e *TrialOutboundError) Error() string {
+	why, whatToDo := e.explain(e.ReplyTo)
+	return why + " " + whatToDo
+}
+
+// explain is the refusal in two parts: why, and what lets the reply go. replyTo is how it names ReplyTo.
+func (e *TrialOutboundError) explain(replyTo string) (why, whatToDo string) {
+	const now = "To reply to this customer now, verify your sending domain in Settings or choose a plan."
+	const hostedOnly = "During the trial, replies go only to mail that arrives at your forwarding address (Settings → Channels → Email)."
+	if e.Limited() {
+		return fmt.Sprintf("The trial emails up to %d people in 24 hours, counting everyone copied.", TrialRecipientsPerDay), "Try again later, or upgrade to remove this limit."
 	}
 	if len(e.RefusedCC) > 0 {
-		return "During the trial, a reply can copy only people the customer wrote from or copied. Not allowed: " + strings.Join(e.RefusedCC, ", ") +
-			". Remove them, or verify your sending domain in Settings or upgrade."
+		return "During the trial, a reply can copy only people the customer wrote from or copied. Not allowed: " + strings.Join(e.RefusedCC, ", ") + ".",
+			"Remove them, or verify your sending domain in Settings or upgrade."
 	}
 	if e.ReplyTo != "" {
 		return "During the trial, a reply goes only to an address that wrote to you first. This customer wrote from another address, merged into this contact, and the reply would go to " +
-			e.ReplyTo + ". Verify your sending domain in Settings or upgrade to reply."
+			replyTo + ".", "Verify your sending domain in Settings or upgrade to reply."
 	}
 	switch e.Unverified {
 	case ReasonMailNotViaHostedAddress:
 		if e.FromMailbox {
-			return "This customer's email was read from your connected Gmail inbox, where your account can add any message, so Colliedesk cannot confirm who sent it. " +
-				"During the trial, replies go only to mail that arrives at your forwarding address (Settings → Channels → Email). " +
-				"To reply to this customer now, verify your sending domain in Settings or choose a plan."
+			return "This customer's email was read from your connected Gmail inbox, where your account can add any message, so Colliedesk cannot confirm who sent it. " + hostedOnly, now
 		}
-		return "This customer's email came in through your inbound URL, so Colliedesk cannot confirm who sent it. " +
-			"During the trial, replies go only to mail that arrives at your forwarding address (Settings → Channels → Email). " +
-			"To reply to this customer now, verify your sending domain in Settings or choose a plan."
+		return "This customer's email came in through your inbound URL, so Colliedesk cannot confirm who sent it. " + hostedOnly, now
 	case ReasonSenderAuthenticationFailed:
 		return "This customer's email failed sender verification (SPF, DKIM or DMARC), so it may not come from that address. " +
-			"During the trial, Colliedesk does not reply to such mail. To reply anyway, verify your sending domain in Settings or choose a plan."
+			"During the trial, Colliedesk does not reply to such mail.", "To reply anyway, verify your sending domain in Settings or choose a plan."
+	case ReasonAddressNotConfirmed:
+		return "This customer typed their email address, so Colliedesk cannot confirm it is theirs. " +
+			"During the trial, Colliedesk does not email such an address.", now
 	}
-	return "During the trial, email goes only to customers who wrote to you first. Verify your sending domain in Settings or upgrade to start new conversations."
+	return "During the trial, email goes only to customers who wrote to you first.", "Verify your sending domain in Settings or upgrade to start new conversations."
+}
+
+// TrialReplyRefusal is a refusal known before the reply is written: what POST
+// /conversations/{id}/messages would answer to a reply without copies or files.
+type TrialReplyRefusal struct {
+	Code string `json:"code"`
+	// Reason is TrialOutboundError.Reason; nil when it has none.
+	Reason   *string `json:"reason"`
+	Why      string  `json:"why"`
+	WhatToDo string  `json:"what_to_do"`
+	// RetryAfterSeconds is set for the daily cap only.
+	RetryAfterSeconds *int `json:"retry_after_seconds"`
+}
+
+// Foreseen is the refusal as the conversation shows it. It names no address: reading a conversation does
+// not take contacts:read.
+func (e *TrialOutboundError) Foreseen() *TrialReplyRefusal {
+	refusal := &TrialReplyRefusal{Code: e.Code()}
+	refusal.Why, refusal.WhatToDo = e.explain("the contact's email address")
+	if reason := e.Reason(); reason != "" {
+		refusal.Reason = &reason
+	}
+	if e.Limited() {
+		seconds := e.RetryAfterSeconds()
+		refusal.RetryAfterSeconds = &seconds
+	}
+	return refusal
 }
 
 // Billing is what an admin sees about their workspace's plan.

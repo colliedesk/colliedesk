@@ -228,6 +228,7 @@ var toolDocs = map[string]string{
 	"colliedesk_email_channel_update":                "Connects the email channel or changes the support address or the sender name",
 	"colliedesk_email_domain_verify":                 "Checks the DNS record that verifies the sending domain",
 	"colliedesk_email_test_message_send":             "Sends your own address a test email that opens a conversation you can answer",
+	"colliedesk_email_forwarding_check_send":         "Emails the support address a check that comes back when the mailbox forwards",
 	"colliedesk_email_forwarding_confirmation_get":   "Reads the code and link Gmail sent to confirm forwarding to an email channel",
 	"colliedesk_billing_get":                         "Shows the plan, trial and seats on the hosted cloud",
 	"colliedesk_imports_list":                        "Lists imports",

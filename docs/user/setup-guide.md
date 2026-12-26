@@ -35,7 +35,8 @@ and in Settings → Account → Preferences leads. It shows:
 - The steps in order, each with where it stands: to do, running (a dashed ring: an import running or a move
   asked for, an invite sent, an address waiting for its first email), **Done**, **Needs attention** or
   **Dismissed**. The step to do next has **Start**; the others show the minutes they take. Each name opens the
-  step's screen of the [setup flow](#setup-flow).
+  step's screen of the [setup flow](#setup-flow). On a server without forwarding addresses the email step
+  shows no minutes, because someone has to [set up a forwarder](email-channel.md#on-your-own-server-the-inbound-url) first.
 - **Move my data for me** while your history is still to move (below).
 - **Try more**: **Turn on AI drafts**, **Set reply targets** and **Connect your AI agent**, which never hold the
   plan back.
@@ -46,7 +47,7 @@ The steps follow your answers:
 
 | Step | In the plan | Done when | Opens |
 |---|---|---|---|
-| **Receive customer email** | Always | The email channel works and a customer's email arrived through your support address. Until then the step reads "Waiting for the first email". Your own test message, Gmail's forwarding confirmation and mail that arrived under an earlier support address do not count. | `/setup/email` |
+| **Receive customer email** | Always | The email channel works, and a customer's email arrived through your support address or a [forwarding check](email-channel.md#2-forward-its-mail-to-colliedesk) came back through it. Until then the step reads "Waiting for the first email". Your own test message, Gmail's forwarding confirmation and mail that arrived under an earlier support address do not count. | `/setup/email` |
 | **Import from Freshdesk** (**Import from Help Scout**, **Move your Zendesk data**, **Move your data**; **Import your history** before you named a help desk) | Unless you answer "Only an email inbox" | An import finished and was not undone. While one runs it reads "Importing"; once you asked us to move your data, "Requested on Dec 2. We will email you." | `/setup/import` |
 | **Invite your team** (**Invite your teammate**, **Invite your 4 teammates**) | Unless you answer 1 person | As many teammates joined as you said you have besides you ("1 of 4 joined"); without an answer, one. | `/setup/invite` |
 | **Add a saved reply** | Always | The team has a shared saved reply, an imported one too. | `/setup/saved_replies` |

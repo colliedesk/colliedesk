@@ -81,20 +81,21 @@ func TestToolHintsFollowFromTheirRoutes(t *testing.T) {
 // or changes what the public help center shows. Worked examples, from what each handler does.
 func TestToolOpenWorldFollowsFromTheirRoutes(t *testing.T) {
 	want := map[string]bool{
-		"colliedesk_inbox_search":              false, // reads the workspace
-		"colliedesk_note_add":                  false, // a note stays in the team
-		"colliedesk_reply_send":                true,  // emails the customer
-		"colliedesk_conversation_create":       false,
-		"colliedesk_conversation_start":        true,
-		"colliedesk_conversation_update":       true,  // a status change may tell the customer in their chat
-		"colliedesk_ai_models_list":            true,  // read-only, but asks the AI provider
-		"colliedesk_github_repositories_list":  true,  // read-only, but asks GitHub
-		"colliedesk_kb_article_update":         true,  // may change a published article
-		"colliedesk_results_share_link_create": true,  // a public link
-		"colliedesk_email_test_message_send":   false, // the message goes from the agent to its own channel
-		"colliedesk_saved_reply_create":        false,
-		"colliedesk_saved_reply_apply":         true,  // may email a reply; a status change may tell the customer
-		"colliedesk_ai_slot_set":               false, // switches AI on; the calls come later, not from this tool
+		"colliedesk_inbox_search":                false, // reads the workspace
+		"colliedesk_note_add":                    false, // a note stays in the team
+		"colliedesk_reply_send":                  true,  // emails the customer
+		"colliedesk_conversation_create":         false,
+		"colliedesk_conversation_start":          true,
+		"colliedesk_conversation_update":         true,  // a status change may tell the customer in their chat
+		"colliedesk_ai_models_list":              true,  // read-only, but asks the AI provider
+		"colliedesk_github_repositories_list":    true,  // read-only, but asks GitHub
+		"colliedesk_kb_article_update":           true,  // may change a published article
+		"colliedesk_results_share_link_create":   true,  // a public link
+		"colliedesk_email_test_message_send":     false, // the message goes from the agent to its own channel
+		"colliedesk_email_forwarding_check_send": true,  // emails the support mailbox
+		"colliedesk_saved_reply_create":          false,
+		"colliedesk_saved_reply_apply":           true,  // may email a reply; a status change may tell the customer
+		"colliedesk_ai_slot_set":                 false, // switches AI on; the calls come later, not from this tool
 	}
 	found := 0
 	for _, spec := range mcpserver.Catalog() {
