@@ -457,6 +457,8 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
   /* Rows start after a fingertip-wide checkbox here: the list header's lane moves with them. */
   .list-pane > header { padding-inline: calc(var(--touch) - var(--space-2)) var(--space-2); }
   .inbox-shell { height: auto; grid-template-columns: 1fr; gap: 0; overflow: visible; }
+  /* The list is as tall as its rows here, so a menu of its header may be taller than it: nothing cuts the menu. */
+  .list-pane { overflow: visible; }
   .panel { border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; }
   .inbox-shell > .panel + .panel { border-left: 0; }
   /* The list and an opened conversation take turns: the list scrolls with the page, the conversation fills the

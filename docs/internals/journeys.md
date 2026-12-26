@@ -49,6 +49,8 @@ work together, keep the knowledge base. Tag `@journey`; CI job `e2e`.
 - `a tab left in the sandbox sends nothing once another tab went back` (`web/e2e/sandbox.spec.ts`)
 - `a conversation opens at its newest message from the list, from its address and when another one is picked` (`web/e2e/thread-newest-message.spec.ts`)
 - `an opened conversation takes the screen, and Back or the browser back returns to the list where it was` (`web/e2e/phone-thread.spec.ts`)
+- `with no conversations on a phone, every choice of Filter, Views and Status can be reached, and a view saved` (`web/e2e/inbox-phone-menus.spec.ts`)
+- `with one conversation on a phone, every choice of Filter, Views and Status can be reached, and a view saved` (`web/e2e/inbox-phone-menus.spec.ts`)
 - `the open conversation stays on screen with its reply box while an action moves it out of the list` (`web/e2e/open-conversation-stays.spec.ts`)
 - `send and resolve opens the next conversation in the same view; Undo, a kept draft, a full page and the last one` (`web/e2e/send-and-next.spec.ts`)
 - `on a phone, Send and resolve opens the next conversation, the toast sits above the reply box, and Back returns to the list` (`web/e2e/send-and-next.spec.ts`)
