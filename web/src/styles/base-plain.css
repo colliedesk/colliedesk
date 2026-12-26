@@ -82,7 +82,7 @@ button:hover:not(:disabled) { background: var(--surface-2); border-color: var(--
 .danger-action { color: var(--danger); }
 .danger-action:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-soft); }
 .icon-button { width: var(--control); padding: 0; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-3); }
-.icon-button:hover:not(:disabled) { color: var(--text-1); }
+.icon-button:hover:not(:disabled) { border-color: transparent; color: var(--text-1); }
 .link-button, .link-action {
   min-height: auto; border: 0; background: none; box-shadow: none; padding: 0; color: var(--accent-text); text-decoration: underline;
   text-underline-offset: 2px;

@@ -9,7 +9,6 @@
 .list-title-row .icon-button, .list-title-row .filter-menu summary { flex: none; width: auto; min-width: var(--control); height: var(--control); min-height: var(--control);
   justify-content: center; gap: var(--space-1); padding: 0; border: 0; border-radius: var(--radius); color: var(--text-2); }
 .list-title-row .icon-button svg, .list-title-row .filter-menu summary svg { width: 15px; height: 15px; color: var(--text-2); }
-.list-title-row .icon-button:hover:not(:disabled) { background: var(--surface-2); color: var(--text-1); }
 .list-title-row .filter-popover { left: auto; right: 0; }
 /* Filter and Saved views end the row at the list's right edge: their tips hang from that edge, as a centred tip
    (always laid out, only transparent) reached past it on a 28 px button and the list scrolled sideways. */
@@ -883,7 +882,7 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
 .bulk-count { color: var(--text-1); font-size: var(--fs-small); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bulk-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-1); }
 .bulk-actions .icon-button { color: var(--text-2); }
-.bulk-actions .icon-button:hover:not(:disabled), .action-menu summary:hover { background: var(--surface-2); color: var(--text-1); }
+.action-menu summary:hover { background: var(--surface-2); color: var(--text-1); }
 .bulk-actions .bulk-resolve { color: var(--text-1); }
 /* Tell customers: between the count and the icons (DOM order = reading order), pushing the icons right. */
 .bulk-tell { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; min-height: var(--control); padding: 0 var(--space-2); color: var(--text-2); font-size: var(--fs-small); white-space: nowrap; cursor: pointer; }

@@ -444,7 +444,6 @@ code { font-family: var(--font-mono); font-size: var(--fs-label); }
 .form-dialog .diff { box-shadow: var(--shadow-1); border-radius: var(--radius); }
 @media (max-width: 56rem) { .version-layout { grid-template-columns: minmax(0, 1fr); } }
 .form-dialog h3 { font-size: var(--fs-ui); font-weight: 600; }
-.form-dialog header .icon-button { font-size: 20px; line-height: 1; }
 /* A switch is a label of its setting: its word sits on the switch's middle, not on the label's baseline. */
 .setting > .switch { align-items: center; font-weight: 500; }
 .form-dialog .diff-row { align-items: center; }
