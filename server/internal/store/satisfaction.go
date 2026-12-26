@@ -476,6 +476,12 @@ func (s *Store) satisfactionLink(ctx context.Context, token string) (workspaceID
 	return workspaceID, surveyID, nil
 }
 
+// SatisfactionLinkWorkspace is the workspace whose request a rating link opens, or ErrSatisfactionLinkGone.
+func (s *Store) SatisfactionLinkWorkspace(ctx context.Context, token string) (string, error) {
+	workspaceID, _, err := s.satisfactionLink(ctx, token)
+	return workspaceID, err
+}
+
 func readSatisfactionPage(ctx context.Context, tx pgx.Tx, workspaceID, surveyID string, now time.Time) (SatisfactionPage, error) {
 	page := SatisfactionPage{WorkspaceID: workspaceID}
 	var expires time.Time

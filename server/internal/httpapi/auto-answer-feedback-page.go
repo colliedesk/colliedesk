@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"html/template"
@@ -10,11 +11,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/colliedesk/colliedesk/server/internal/autoanswer"
+	"github.com/colliedesk/colliedesk/server/internal/helpcenter"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 )
 
 // The customer's page behind the two links under a reply AI sent by itself (#281, docs/user/ai.md "AI sends
-// by itself"): /f/<token>, on the server's own address. Opening it records nothing (a mail client's link
+// by itself"): /f/<token>, on the server's own address and on the team's custom domains. Opening it records nothing (a mail client's link
 // checker opens links too); a button posts the answer, and the answer redirects back (post, redirect, get),
 // so a reload never sends it again. No script, no other origin; the team's name in the primary help
 // center's language. A link that no longer works shows one page that names no workspace.
@@ -76,12 +78,34 @@ func subjectShown(subject string) string {
 	return string([]rune(subject)[:80]) + "…"
 }
 
+// movedCustomerLink sends a link opened on a team's custom domain to the server's address when it is another
+// team's (workspaceOf its token), and reports whether it answered. A link that no longer works stays: its
+// page names no workspace.
+func (a *API) movedCustomerLink(response http.ResponseWriter, request *http.Request, workspaceOf func(ctx context.Context, token string) (string, error)) bool {
+	host, onDomain := helpcenter.CustomerLinkWorkspace(request.Context())
+	if !onDomain {
+		return false
+	}
+	workspaceID, err := workspaceOf(request.Context(), request.PathValue("token"))
+	if err != nil || workspaceID == host {
+		return false // the handler answers a gone link and a failed read itself
+	}
+	helpcenter.MoveCustomerLink(response, request, a.config.Origin)
+	return true
+}
+
 func (a *API) getAutoAnswerFeedback(response http.ResponseWriter, request *http.Request) {
+	if a.movedCustomerLink(response, request, a.store.FeedbackLinkWorkspace) {
+		return
+	}
 	feedback, err := a.store.AutoAnswerFeedbackOf(request.Context(), request.PathValue("token"), a.now())
 	a.writeFeedbackPage(response, request, feedback, err, request.URL.Query().Get("v"), request.URL.Query().Get("done") != "")
 }
 
 func (a *API) postAutoAnswerFeedback(response http.ResponseWriter, request *http.Request) {
+	if a.movedCustomerLink(response, request, a.store.FeedbackLinkWorkspace) {
+		return
+	}
 	request.Body = http.MaxBytesReader(response, request.Body, 1024)
 	verdict := request.PostFormValue("v")
 	if verdict != store.FeedbackHelped && verdict != store.FeedbackDidnt {

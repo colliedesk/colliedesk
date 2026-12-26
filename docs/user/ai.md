@@ -264,7 +264,8 @@ for a few seconds; replies on hold then stay drafts.
 - **The customer's answer.** Under the reply the email asks "Did it answer your question?" with two
   links, in the help center's main language (English without one): **Yes, it helped** and **No, I need a
   person**. A link opens a page with a button to press, so a mail scanner that follows links changes
-  nothing; it works for 7 days. **No** reopens the conversation for your team, takes it off the person it
+  nothing; it works for 7 days. The page is on the help center's custom domain while that works, else on
+  your server's address, as for a [rating request](satisfaction.md#what-the-customer-sees). **No** reopens the conversation for your team, takes it off the person it
   was assigned to, and starts the count of 10 again for the articles the reply cited; it is never a
   resolution. Every reply AI sends also says that replying to the email reaches a person, with or
   without the links. **Yes** is a

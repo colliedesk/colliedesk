@@ -15,7 +15,7 @@ import (
 )
 
 // The customer's page behind the two links of a rating request (#120, docs/user/satisfaction.md):
-// /r/<token>, on the server's own address, in the frame of /f/. Opening it records nothing (a mail client's
+// /r/<token>, on the server's own address and on the team's custom domains, in the frame of /f/. Opening it records nothing (a mail client's
 // link checker opens links too); a button posts the rating and redirects back (post, redirect, get), so a
 // reload never sends it again. After it, the customer may add a comment and change the rating until the
 // link expires. A team member signed in to the workspace records nothing. A link that no longer works shows
@@ -98,6 +98,9 @@ type ratingAsk struct {
 }
 
 func (a *API) getSatisfactionPage(response http.ResponseWriter, request *http.Request) {
+	if a.movedCustomerLink(response, request, a.store.SatisfactionLinkWorkspace) {
+		return
+	}
 	page, err := a.store.SatisfactionPageOf(request.Context(), request.PathValue("token"), a.now())
 	query := request.URL.Query()
 	a.writeSatisfactionPage(response, request, page, err, ratingAsk{v: query.Get("v"), done: query.Get("done") != "", saved: query.Get("saved") != "",
@@ -105,6 +108,9 @@ func (a *API) getSatisfactionPage(response http.ResponseWriter, request *http.Re
 }
 
 func (a *API) postSatisfactionPage(response http.ResponseWriter, request *http.Request) {
+	if a.movedCustomerLink(response, request, a.store.SatisfactionLinkWorkspace) {
+		return
+	}
 	request.Body = http.MaxBytesReader(response, request.Body, 16<<10)
 	if err := request.ParseForm(); err != nil {
 		http.Error(response, "Send v=good or v=bad, and a comment of at most 1000 characters.", http.StatusBadRequest)

@@ -615,7 +615,9 @@ Decisions and traps only. Code: `server/internal/helpcenter` (routing, pages, Ma
   when `Host` is `APP_ORIGIN`'s host, `localhost` or an IP address (the health check and Caddy's
   `ask` use loopback). Every other name is the help center's: a slug host, a claim target or an active
   custom domain serves it, and anything else, a domain just removed included, gets the help center's
-  404. A removed domain whose certificate Caddy still holds would otherwise serve the sign-in page,
+  404. Only a customer's email link (`/r/<token>`, `/f/<token>`) goes further: `next` renders its page on an
+  active custom domain, and any other name moves it to `APP_ORIGIN` (`serveCustomerLink`, `satisfaction.md`
+  "Which address the links use"). A removed domain whose certificate Caddy still holds would otherwise serve the sign-in page,
   and a login there sets a session cookie for that name. Proxies must keep `Host`
   (`docs/self-host/running-behind-proxy.md#the-host-header`).
 - **Host lookups are cached, bounded and charged.** `Wrap` looks a host up only when it is a valid

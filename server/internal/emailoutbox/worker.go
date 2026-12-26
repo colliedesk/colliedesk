@@ -24,6 +24,7 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/email"
 	"github.com/colliedesk/colliedesk/server/internal/google"
+	"github.com/colliedesk/colliedesk/server/internal/helpcenter"
 	"github.com/colliedesk/colliedesk/server/internal/microsoft"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 	"github.com/jackc/pgx/v5"
@@ -72,8 +73,8 @@ type Options struct {
 	// SwitchedOff names the mailbox providers (google, microsoft) the operator switched off: their replies
 	// wait, with the reason, and are sent once the provider is on again. The keep-alive still runs.
 	SwitchedOff map[string]bool
-	// AppOrigin is the server's public address, where the feedback links of a reply AI sent by itself lead
-	// (/f/<token>); one a customer cannot open (empty, localhost, a private address) leaves the links out,
+	// AppOrigin is the server's public address, where the links of a rating request (/r/<token>) and of a reply
+	// AI sent by itself (/f/<token>) lead unless the team's own domain serves them (linkOrigin); one a customer cannot open (empty, localhost, a private address) leaves the links out,
 	// and the lines still say AI wrote the reply and how to reach a person. PrivateNetwork (the operator's
 	// ai.allow_private_base_urls: a server on a network of its own, or a test) counts a private one.
 	AppOrigin      string
@@ -158,6 +159,21 @@ func (w *Worker) Send(ctx context.Context, out channels.Outbound, kit channels.S
 	return sender.deliver(ctx, item)
 }
 
+// linkOrigin is where the customer's links of the email lead: the custom domain of the conversation's help
+// center while a customer can open it (store.CustomerLinkHost), else the server's own address, which opens
+// every link.
+func (w *Worker) linkOrigin(ctx context.Context, item store.Delivery) string {
+	host, err := w.store.CustomerLinkHost(ctx, item.WorkspaceID, item.MessageID)
+	if err != nil {
+		w.options.Logger.Error("find the help center domain for a customer's link", "workspace", item.WorkspaceID, "error", err)
+		host = ""
+	}
+	if host == "" {
+		return strings.TrimRight(w.options.AppOrigin, "/")
+	}
+	return helpcenter.SiteURL(w.options.AppOrigin, "", "", host)
+}
+
 // withFeedback writes the feedback link of a reply AI sent by itself into the delivery (#281). Without it the
 // reply still goes, with its line saying AI wrote it.
 func (w *Worker) withFeedback(ctx context.Context, item *store.Delivery) {
@@ -171,7 +187,7 @@ func (w *Worker) withFeedback(ctx context.Context, item *store.Delivery) {
 		w.options.Logger.Error("make the feedback link of a reply AI sent", "error", err)
 		return
 	}
-	item.FeedbackURL = strings.TrimRight(w.options.AppOrigin, "/") + "/f/" + token
+	item.FeedbackURL = w.linkOrigin(ctx, *item) + "/f/" + token
 }
 
 // autoAnswerFooter is what the email of a reply AI sent says under it, in the primary help center's
@@ -200,7 +216,7 @@ func (w *Worker) withSurvey(ctx context.Context, item *store.Delivery) error {
 	if err != nil {
 		return err
 	}
-	item.SurveyURL = strings.TrimRight(w.options.AppOrigin, "/") + "/r/" + token
+	item.SurveyURL = w.linkOrigin(ctx, *item) + "/r/" + token
 	return nil
 }
 

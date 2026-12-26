@@ -109,6 +109,12 @@ func (s *Store) feedbackLink(ctx context.Context, token string) (workspaceID, dr
 	return workspaceID, draftID, nil
 }
 
+// FeedbackLinkWorkspace is the workspace whose reply a feedback link is about, or ErrFeedbackLinkGone.
+func (s *Store) FeedbackLinkWorkspace(ctx context.Context, token string) (string, error) {
+	workspaceID, _, err := s.feedbackLink(ctx, token)
+	return workspaceID, err
+}
+
 // readFeedback reads and locks the feedback of the draft; an expired one is gone.
 func readFeedback(ctx context.Context, tx pgx.Tx, workspaceID, draftID string, now time.Time) (AutoAnswerFeedback, string, error) {
 	var f AutoAnswerFeedback

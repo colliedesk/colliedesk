@@ -27,6 +27,19 @@ migration `20261130200000-satisfaction`.
 - **Whom it counts for:** the assignee at the resolve, stored on the request.
 - **New workspaces on, upgraded ones off** (migration default).
 
+## Which address the links use
+
+- **The outbox picks it when it sends** (`linkOrigin`, the same for `/r/` and `/f/`): the custom domain of
+  the conversation's help center, else the primary's for one served below it, only while the help center
+  is open there and the domain's last DNS and address checks passed (`store.CustomerLinkHost`); else
+  APP_ORIGIN. A domain just paid for or never opened by a check waits for **Check now** or the daily check.
+- **APP_ORIGIN opens every link; a custom domain opens its own workspace's** (`serveCustomerLink`,
+  `movedCustomerLink`), also while the help center is off or locked. Another workspace's link, and any link
+  on a name no help center has now, answer 307 to APP_ORIGIN and record nothing.
+- **The desk's session never reaches a custom domain**, so a team member who opens a link quoted in a
+  customer's reply is known there only by `cd_team` (set when they opened the help center from the app),
+  which moves them to APP_ORIGIN. Without it their rating counts, as in a private window.
+
 ## Traps
 
 - **The token is never stored.** It is HMAC(server secret `satisfaction_survey`, workspace:survey),

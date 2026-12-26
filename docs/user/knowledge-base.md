@@ -1687,8 +1687,9 @@ its own address, and no certificate is issued for the domain. Within a minute of
 serves the help center and the other addresses move there. A workspace whose trial ended unpaid
 serves on no address. A server you run yourself has no plans: every workspace serves on its domain.
 
-While the domain is active, the help center answers only help center pages on it: the app, the API
-and MCP stay on the Colliedesk address. Every address Colliedesk gives out uses the domain: the link
+While the domain is active, it answers the help center's pages and the pages behind the links in your
+emails to customers ([rate an answer](satisfaction.md#what-the-customer-sees), and say whether AI's reply
+helped): the app, the API and MCP stay on the Colliedesk address. Every address Colliedesk gives out uses the domain: the link
 in Settings, the address of each article in the reply box and in the API, and the page's canonical
 link. The server checks the records again every day. If they are gone, the card warns under **Last
 check** and says by when they must be back: the help center keeps serving on the domain for 7 days

@@ -8722,7 +8722,7 @@ paths:
       x-permission: public
       description: >-
         The customer's page behind the two links under a reply AI sent by itself: an HTML page on the server's own
-        address, in the primary help center's language and look. Opening it records nothing (a link checker opens
+        address and on the workspace's active custom help center domains, in the primary help center's language and look. Opening it records nothing (a link checker opens
         links too); v (helped or didnt) only puts that button first. An unknown, expired (7 days after the reply)
         or rotated link answers 404 with one page that names no workspace.
       parameters:
@@ -8730,6 +8730,7 @@ paths:
         - {name: done, in: query, schema: {type: string}}
       responses:
         '200': {description: The page, content: {text/html: {schema: {type: string}}}}
+        '307': {description: 'Opened on a custom domain that is not its workspace''s (or no help center''s now): the same link on the server''s own address; nothing was recorded'}
         '404': {description: The link no longer works, content: {text/html: {schema: {type: string}}}}
     post:
       operationId: postAutoAnswerFeedback
@@ -8750,6 +8751,7 @@ paths:
       responses:
         '303': {description: Recorded; see the page}
         '400': {description: v is neither helped nor didnt, content: {text/plain: {schema: {type: string}}}}
+        '307': {description: 'Opened on a custom domain that is not its workspace''s (or no help center''s now): the same link on the server''s own address; nothing was recorded'}
         '404': {description: The link no longer works, content: {text/html: {schema: {type: string}}}}
   /r/{token}:
     parameters:
@@ -8759,7 +8761,7 @@ paths:
       x-permission: public
       description: >-
         The customer's page behind the two links of a rating request (docs/user/satisfaction.md): an HTML page on
-        the server's own address, in the primary help center's language. Opening it records nothing (a link
+        the server's own address and on the workspace's active custom help center domains, in the primary help center's language. Opening it records nothing (a link
         checker opens links too): v (good or bad) puts that button first, or, once rated the other way, offers
         to change it. done and saved say a rating or a comment was just recorded; edit opens the comment to
         change. An unknown, expired (30 days after it was sent) or rotated link answers 404 with one page that
@@ -8771,6 +8773,7 @@ paths:
         - {name: edit, in: query, schema: {type: string}}
       responses:
         '200': {description: The page, content: {text/html: {schema: {type: string}}}}
+        '307': {description: 'Opened on a custom domain that is not its workspace''s (or no help center''s now): the same link on the server''s own address; nothing was recorded'}
         '404': {description: The link no longer works, content: {text/html: {schema: {type: string}}}}
     post:
       operationId: postSatisfactionPage
@@ -8794,6 +8797,7 @@ paths:
         '303': {description: Recorded; see the page}
         '400': {description: 'v is neither good nor bad (text), or the comment is longer than 1000 characters (the page, saying so)', content: {text/plain: {schema: {type: string}}, text/html: {schema: {type: string}}}}
         '403': {description: A team member of the workspace is signed in; nothing was recorded, content: {text/html: {schema: {type: string}}}}
+        '307': {description: 'Opened on a custom domain that is not its workspace''s (or no help center''s now): the same link on the server''s own address; nothing was recorded'}
         '404': {description: The link no longer works, content: {text/html: {schema: {type: string}}}}
   /api/v1/conversations/{id}/ai-drafts/{draftId}/restore:
     parameters:

@@ -201,7 +201,8 @@ func New(config Config) *Site {
 // with the workspace (serveWorkspaceHost). Every other host name belongs to the help center: a claim's
 // CNAME target or an active custom domain serve it, whatever the path, and
 // any other name, such as a custom domain just removed, gets the help center's 404. So the app, its
-// sign-in and its session never answer on a name the server does not own. Requests to APP_ORIGIN's
+// sign-in and its session never answer on a name the server does not own. The one exception is a customer's
+// email link (/r/<token>, /f/<token>), which next renders on a custom domain (serveCustomerLink). Requests to APP_ORIGIN's
 // host and below HELP_CENTER_DOMAIN never look a custom domain up.
 func (s *Site) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
@@ -216,6 +217,10 @@ func (s *Site) Wrap(next http.Handler) http.Handler {
 		}
 		if !s.appHost(host) {
 			if candidate, ok := s.customHostCandidate(host); ok {
+				if customerLinkPath.MatchString(request.URL.Path) {
+					s.serveCustomerLink(response, request, candidate, next)
+					return
+				}
 				s.serveHost(response, request, candidate, false)
 				return
 			}

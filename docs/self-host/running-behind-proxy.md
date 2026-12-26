@@ -11,8 +11,9 @@ answer. It serves the app, the API, MCP and attachments when `Host` is `APP_ORIG
 `localhost`, or an IP address (the shipped health check calls `http://127.0.0.1:8080/`, and Caddy asks
 its certificate question on `127.0.0.1`), and, with `HELP_CENTER_DOMAIN`, on each workspace's own host
 `<slug>.<HELP_CENTER_DOMAIN>` for that workspace only ([workspace host names](#workspace-host-names)).
-A [custom domain](#custom-help-center-domains) serves only its help center, and any other name gets
-the help center's `404`, never the app. A name the server does not own therefore never shows the
+A [custom domain](#custom-help-center-domains) serves only its help center and the pages behind the links in
+its team's emails (`/r/<token>` to rate an answer, `/f/<token>` on a reply AI sent), and any other name gets
+the help center's `404`, never the app; there, those links lead on to `APP_ORIGIN`. A name the server does not own therefore never shows the
 sign-in page, even if its DNS still points at the proxy.
 
 - **Caddy** keeps `Host` by default.
@@ -223,7 +224,8 @@ https:// {
 ```
 
 The proxy must keep the `Host` header ([the Host header](#the-host-header)): the server decides from it
-which help center to show. On a custom domain the server answers only help center pages; the app, the
+which help center to show. On a custom domain the server answers only help center pages and the
+links in the team's emails; a proxy that forwards chosen paths must forward `/r/` and `/f/` too. The app, the
 API and MCP stay on `APP_ORIGIN`. nginx cannot get certificates on demand: issue one per custom domain
 yourself and add a `server` block for it.
 

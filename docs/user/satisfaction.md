@@ -49,11 +49,18 @@ primary help center (English without one). It names the subject and carries two 
 **Bad**. The request on your timeline shows the same words without the links: nobody on your team can
 rate a conversation for the customer.
 
-The link opens a page on your server's address with your team's name. Opening it records nothing (a mail
+The link opens a page with your team's name, on the [custom domain](knowledge-base.md#custom-domain) of the
+conversation's help center while that domain works, else on your server's address (the domain's last check
+failed, the help center is off, or the workspace is on its trial). A help center without a domain of its own
+uses the primary's. Links already sent keep opening on either address until they expire, also after you turn
+the help center off. If you remove the domain, leave its DNS as it is for 30 days: the links then lead on to
+your server's address. Opening the page records nothing (a mail
 program may open links to check them); one press records the rating. Then the customer may write a
 comment (up to 1,000 characters), edit it, or change the rating. For 30 days after the email they can
 come back; after that the link says it no longer works and names no team. A browser signed in to your
-workspace records nothing: ratings come from customers, not from your team.
+workspace records nothing on your server's address: ratings come from customers, not from your team. Your
+sign-in does not reach a custom domain, so a link quoted in a customer's reply can record a rating there: do
+not press it for the customer.
 
 ## On the conversation
 

@@ -530,7 +530,8 @@ Where an admin raised drafts to `auto` (#281), a candidate AI would send is held
 
 ## Feedback and confirmed resolutions
 
-Every reply AI sent carries two links to one page, `/f/<token>` on the app's own address (#281).
+Every reply AI sent carries two links to one page, `/f/<token>` (#281), on the address `store.CustomerLinkHost`
+picks ([satisfaction.md](satisfaction.md) "Which address the links use").
 
 1. **The token** is the first 18 bytes of HMAC-SHA256(server secret `auto_answer_feedback`,
    `workspace:draft`), 24 characters of base64url, so the plain-text email stays short. The outbox derives

@@ -4936,7 +4936,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description The customer's page behind the two links under a reply AI sent by itself: an HTML page on the server's own address, in the primary help center's language and look. Opening it records nothing (a link checker opens links too); v (helped or didnt) only puts that button first. An unknown, expired (7 days after the reply) or rotated link answers 404 with one page that names no workspace. */
+        /** @description The customer's page behind the two links under a reply AI sent by itself: an HTML page on the server's own address and on the workspace's active custom help center domains, in the primary help center's language and look. Opening it records nothing (a link checker opens links too); v (helped or didnt) only puts that button first. An unknown, expired (7 days after the reply) or rotated link answers 404 with one page that names no workspace. */
         get: operations["getAutoAnswerFeedback"];
         put?: never;
         /** @description Records the customer's answer (form field v): helped confirms the resolution; didnt hands the conversation back to a person (open, unassigned) and counts the reply as wrong, which closes the gate of the articles it cited. helped can change to didnt within 7 days; didnt is final. Answers 303 to the same page with done=1. */
@@ -4956,7 +4956,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description The customer's page behind the two links of a rating request (docs/user/satisfaction.md): an HTML page on the server's own address, in the primary help center's language. Opening it records nothing (a link checker opens links too): v (good or bad) puts that button first, or, once rated the other way, offers to change it. done and saved say a rating or a comment was just recorded; edit opens the comment to change. An unknown, expired (30 days after it was sent) or rotated link answers 404 with one page that names no workspace. */
+        /** @description The customer's page behind the two links of a rating request (docs/user/satisfaction.md): an HTML page on the server's own address and on the workspace's active custom help center domains, in the primary help center's language. Opening it records nothing (a link checker opens links too): v (good or bad) puts that button first, or, once rated the other way, offers to change it. done and saved say a rating or a comment was just recorded; edit opens the comment to change. An unknown, expired (30 days after it was sent) or rotated link answers 404 with one page that names no workspace. */
         get: operations["getSatisfactionPage"];
         put?: never;
         /** @description Records the customer's rating (form field v) and, with the comment field, their comment (at most 1000 characters; empty removes it). The rating and the comment can change until the link expires; Results count the last rating. A browser signed in to the workspace as a team member records nothing (403: ratings come from customers). Answers 303 to the same page with done=1, or saved=1 after a comment. */
@@ -28778,6 +28778,13 @@ export interface operations {
                     "text/html": string;
                 };
             };
+            /** @description Opened on a custom domain that is not its workspace's (or no help center's now): the same link on the server's own address; nothing was recorded */
+            307: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description The link no longer works */
             404: {
                 headers: {
@@ -28809,6 +28816,13 @@ export interface operations {
         responses: {
             /** @description Recorded; see the page */
             303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Opened on a custom domain that is not its workspace's (or no help center's now): the same link on the server's own address; nothing was recorded */
+            307: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -28859,6 +28873,13 @@ export interface operations {
                     "text/html": string;
                 };
             };
+            /** @description Opened on a custom domain that is not its workspace's (or no help center's now): the same link on the server's own address; nothing was recorded */
+            307: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description The link no longer works */
             404: {
                 headers: {
@@ -28891,6 +28912,13 @@ export interface operations {
         responses: {
             /** @description Recorded; see the page */
             303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Opened on a custom domain that is not its workspace's (or no help center's now): the same link on the server's own address; nothing was recorded */
+            307: {
                 headers: {
                     [name: string]: unknown;
                 };
