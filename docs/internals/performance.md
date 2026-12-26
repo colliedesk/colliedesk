@@ -772,3 +772,8 @@ unanswered and catches a loader that waits without a cap). Measured on 2026-12-1
 `collie serve` (Chromium, 1,280 px, Apple M4, 3 runs): Inbox → rail Knowledge base, click to the tabs on screen
 99–119 ms without a hover first, 24–63 ms with one; the row never waited in either. First bundle 204,327 → 204,394
 bytes (the loader and its dynamic import).
+
+Articles and Media show the article count in the Articles tab, and it comes with the collections. On a full page load
+the tabs after it wait for that answer in the same way, unseen, so the count never moves them (issue #951). A place of
+a fixed width was not chosen: it fits one length of number and leaves a gap beside the others. The wait ends with the
+collections, which the page's own list needs too, and after 3 s at most (`pendingLimitMs`).

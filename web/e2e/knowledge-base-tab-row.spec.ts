@@ -68,7 +68,8 @@ async function expectNoTabMoved(page: Page, which: string[], label: string) {
     expect(left, `${label}: ${href} was seen (${JSON.stringify(result)})`).toBeDefined();
     // Measured inside the row (its scroll added back), so bringing the current tab into sight is not a move.
     expect(Math.abs(result.now[href][0] - left), `${label}: ${href} stayed where it was first seen (${JSON.stringify(result)})`).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(result.now[href][1] - width), `${label}: ${href} kept its width`).toBeLessThanOrEqual(0.5);
+    // The Articles tab may show before its count and grow into the place kept for it: the tabs after it are unseen then.
+    if (href !== '/knowledge') expect(Math.abs(result.now[href][1] - width), `${label}: ${href} kept its width`).toBeLessThanOrEqual(0.5);
   }
   return result.now;
 }
@@ -127,14 +128,14 @@ async function steadyRow(browser: Browser, waiting: boolean) {
   await slowAnswers(page);
   const reviews = page.getByRole('link', { name: waiting ? /^Reviews\b.*2 waiting for you$/ : /^Reviews/ });
 
-  // A page opened from its address: the tabs before Reviews are there and work at once; Reviews and the tabs after
-  // it show once, where they stay. (The Articles count arrives with the collections and widens its tab: not part of
-  // this check, issue #789 is about the Reviews tab.)
+  // A page opened from its address: every tab shows once, where it stays. On Articles and Media the Articles tab has
+  // its count, which comes with the collections (#951), so the tabs after it show with it.
   let answered = answers(page);
   await page.goto(`${baseURL}/knowledge`);
   await expect(nav(page).getByRole('link', { name: 'Templates', exact: true })).toBeVisible();
   await answered;
-  await expectNoTabMoved(page, tabs.slice(4), 'reload /knowledge');
+  await expectNoTabMoved(page, tabs, 'reload /knowledge');
+  await expect(nav(page).getByRole('link', { name: waiting ? /^Articles\s*2$/ : /^Articles\s*0$/ })).toBeVisible();
   await expect(reviews).toHaveCount(waiting ? 1 : 0);
   await fadesAtTheEdgeWithMore(page, '/knowledge');
 
@@ -168,6 +169,11 @@ async function steadyRow(browser: Browser, waiting: boolean) {
   });
   await page.mouse.click(cut.x, cut.y);
   await expect(page, `a click on ${cut.href}, partly hidden, opens it`).toHaveURL(new RegExp(`${cut.href}$`));
+
+  answered = answers(page);
+  await page.goto(`${baseURL}/knowledge/media`);
+  await answered;
+  await expectNoTabMoved(page, tabs, 'reload /knowledge/media');
 
   // A page with no count: the whole row stays put, and a tab before Reviews opens while the answers are on their way.
   await page.goto(`${baseURL}/knowledge/searches`);
