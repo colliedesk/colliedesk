@@ -263,7 +263,7 @@ instructions; `/mcp` never registers them. See [operator console internals](oper
   are downloaded at pinned versions that a person bumps when checking a guide.
 - **SDK dependency.** `github.com/modelcontextprotocol/go-sdk` v1.8.0 (Apache-2.0, compatible with
   AGPL-3.0-only). It pulls `golang.org/x/sys` v0.41.0, which carries an OSV advisory (Windows
-  only); `go.mod` pins v0.44.0 so the PR gate stays clean. The SDK's stateless-session behaviour
+  only); `go.mod` asks for a later one so the PR gate stays clean. The SDK's stateless-session behaviour
   has changed between minor releases (`MCPGODEBUG=allowsessionsinstateless`, removed in 1.9), so
   upgrade it as its own change and rerun `internal/mcpserver`.
 
