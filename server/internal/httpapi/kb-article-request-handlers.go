@@ -45,12 +45,12 @@ func (a *API) withdrawKBArticleRequest(response http.ResponseWriter, request *ht
 // startKBGapArticle opens a draft for the gap, titled as the gap, in the chosen collection (the first
 // one when none is chosen), with the conversations that asked for it as its sources. No AI writes it.
 func (a *API) startKBGapArticle(response http.ResponseWriter, request *http.Request) {
-	collectionID, ok := a.conversationArticleCollection(response, request)
+	who := principal(request)
+	gapID := request.PathValue("id")
+	collectionID, ok := a.conversationArticleCollection(response, request, a.gapOf(request, gapID))
 	if !ok {
 		return
 	}
-	who := principal(request)
-	gapID := request.PathValue("id")
 	a.createOnce(response, request, startKBGapArticleOperation, []string{gapID, collectionID}, func(ctx context.Context) (any, error) {
 		title, conversations, err := a.store.KBGapForArticle(ctx, who.Workspace.ID, gapID)
 		if err != nil {
@@ -66,11 +66,14 @@ func (a *API) startKBGapArticle(response http.ResponseWriter, request *http.Requ
 // answered beside it; names, email addresses and long numbers are masked.
 func (a *API) makeKBArticleFromReply(response http.ResponseWriter, request *http.Request) {
 	who := principal(request)
-	collectionID, ok := a.conversationArticleCollection(response, request)
+	conversationID, messageID := request.PathValue("id"), request.PathValue("messageId")
+	collectionID, ok := a.conversationArticleCollection(response, request, func() error {
+		_, _, _, err := a.store.KBReplyForArticle(request.Context(), who.Workspace.ID, conversationID, messageID)
+		return err
+	})
 	if !ok {
 		return
 	}
-	conversationID, messageID := request.PathValue("id"), request.PathValue("messageId")
 	a.createOnce(response, request, makeKBReplyArticleOperation, []string{conversationID, messageID, collectionID}, func(ctx context.Context) (any, error) {
 		title, body, source, err := a.store.KBReplyForArticle(ctx, who.Workspace.ID, conversationID, messageID)
 		if err != nil {
@@ -83,8 +86,9 @@ func (a *API) makeKBArticleFromReply(response http.ResponseWriter, request *http
 }
 
 // conversationArticleCollection reads the optional collection_id of a request that makes an article
-// from conversations, and answers the request itself when it is invalid.
-func (a *API) conversationArticleCollection(response http.ResponseWriter, request *http.Request) (string, bool) {
+// from conversations, and answers the request itself when it is invalid. source looks up what the article
+// is made from (gapDraftCollection).
+func (a *API) conversationArticleCollection(response http.ResponseWriter, request *http.Request, source func() error) (string, bool) {
 	var input struct {
 		CollectionID string `json:"collection_id"`
 	}
@@ -94,7 +98,7 @@ func (a *API) conversationArticleCollection(response http.ResponseWriter, reques
 			return "", false
 		}
 	}
-	return a.gapDraftCollection(response, request, input.CollectionID)
+	return a.gapDraftCollection(response, request, input.CollectionID, source)
 }
 
 func (a *API) createConversationArticle(ctx context.Context, response http.ResponseWriter, request *http.Request, input store.KBArticleInput) (any, error) {

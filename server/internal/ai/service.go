@@ -770,12 +770,12 @@ func (s *Service) SetKey(ctx context.Context, workspaceID string, actor Actor, i
 	if key == "" || len(key) > maxKeyLength {
 		return Provider{}, invalid("Paste the new API key.")
 	}
-	if !s.config.Keys.Configured() {
-		return Provider{}, ErrKeysMissing
-	}
 	row, err := s.read(ctx, workspaceID, id)
 	if err != nil {
 		return Provider{}, err
+	}
+	if !s.config.Keys.Configured() {
+		return Provider{}, ErrKeysMissing
 	}
 	spec := Spec{Kind: aiprovider.Kind(row.Kind), APIKey: key}
 	if row.BaseURL != nil {

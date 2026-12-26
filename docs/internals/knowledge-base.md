@@ -496,8 +496,10 @@ Code: `ai/kb_gap_draft.go` (`DraftFromKBGap`), `httpapi/kb-gap-draft-handlers.go
 `features/kb/article-sources.tsx`.
 
 - **Same plumbing as a reply draft.** The draft slot's model, the same allowance gate and usage row,
-  and the same refusals (`writeAIError`: 409 `ai_feature_off`, 402 `ai_allowance_reached`). The gate
-  runs before the gap is read, so with AI off an unknown gap answers 409, not 404.
+  and the same refusals (`writeAIError`: 409 `ai_feature_off`, 402 `ai_allowance_reached`). The gap
+  is read before the gate and before a missing collection is refused (`gapDraftCollection`), so an unknown
+  gap answers 404 whatever the AI setting or the collections; the two routes that make an article without
+  AI, from a gap and from a sent reply, do the same.
 - **Only masked text reaches the model.** The gap's signals are masked when filed; conversations come
   from `ai_retrieval_docs` (masked when indexed), resolved only, this workspace only, at most
   `KBGapDraftConversations` (8). Customer text sits inside `<untrusted_customer_content>` and

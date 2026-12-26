@@ -60,7 +60,8 @@ func (a *API) startKBImportDrafts(response http.ResponseWriter, request *http.Re
 			chosen = *drafts.CollectionID
 		}
 	}
-	collectionID, ok := a.gapDraftCollection(response, request, chosen)
+	// The offer was found above, so only the collection can be wrong here.
+	collectionID, ok := a.gapDraftCollection(response, request, chosen, func() error { return nil })
 	if !ok {
 		return
 	}

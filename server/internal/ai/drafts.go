@@ -392,17 +392,18 @@ func (s *Service) CreateDraft(ctx context.Context, workspaceID string, actor Act
 	if !isUUID(conversationID) {
 		return Draft{}, ErrConversationNotFound
 	}
-	binding, err := s.Resolve(ctx, workspaceID, SlotDraft)
-	if err != nil {
-		return Draft{}, err
-	}
 	now := s.now().UTC()
 	var draft Draft
-	err = s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
+	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
 		if err := conversationExists(ctx, tx, workspaceID, conversationID); err != nil {
 			return err
 		}
 		choice, err := chosenProcedure(ctx, tx, workspaceID, procedure)
+		if err != nil {
+			return err
+		}
+		// After the ids: a wrong one is not found whether the feature is on or off.
+		binding, err := s.resolveIn(ctx, tx, workspaceID, SlotDraft)
 		if err != nil {
 			return err
 		}

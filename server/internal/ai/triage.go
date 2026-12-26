@@ -164,14 +164,15 @@ func (s *Service) CreateTriage(ctx context.Context, workspaceID string, actor Ac
 	if !isUUID(conversationID) {
 		return Triage{}, ErrConversationNotFound
 	}
-	binding, err := s.Resolve(ctx, workspaceID, SlotTriage)
-	if err != nil {
-		return Triage{}, err
-	}
 	now := s.now().UTC()
 	var triage Triage
-	err = s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
+	err := s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
 		if err := conversationExists(ctx, tx, workspaceID, conversationID); err != nil {
+			return err
+		}
+		// After the id: a wrong one is not found whether the feature is on or off.
+		binding, err := s.resolveIn(ctx, tx, workspaceID, SlotTriage)
+		if err != nil {
 			return err
 		}
 		if binding.call.BilledTo == BilledToServer {
