@@ -78,8 +78,9 @@ test('the workspace being opened says so and holds the others', async () => {
 });
 
 test('a refused link says what happened and what to do next', () => {
-	render(<RedeemPage token="spent" failed />);
+	render(<RedeemPage token="" refused />);
 	expect(screen.getByRole('alert')).toHaveTextContent('This link is invalid, expired, or already used. Ask your workspace admin for a new link.');
+	expect(screen.queryByRole('button')).not.toBeInTheDocument();
 });
 
 test('a link refused by the plan says the link is fine and the workspace is full', () => {

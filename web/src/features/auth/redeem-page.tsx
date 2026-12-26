@@ -6,6 +6,7 @@ import { signInMessages } from './sign-in-messages';
 import { signupMessages } from './signup-messages';
 import { lazyPart, Part, PartUnavailable } from '../../ui/lazy-part';
 import { LogoMark, LogoWordmark } from '../../ui/logo';
+import { SlowNote } from './slow-note';
 import './auth.css';
 
 // The workspace chooser's rows are a chunk of their own, asked for as soon as cloud sign-in is on.
@@ -15,6 +16,10 @@ interface RedeemPageProps {
   token: string;
   pending?: boolean;
   failed?: boolean;
+  // refused means the server said the link does not work: the page (given no token then) says so and offers what
+  // does work, never the same link again. notOpened is why a link that may still work was not opened.
+  refused?: boolean;
+  notOpened?: string;
   // planLimited means the link is valid but the workspace's plan has no free agent seat.
   planLimited?: boolean;
   onRedeem?: () => void;
@@ -43,7 +48,7 @@ interface RedeemPageProps {
 }
 
 export function RedeemPage({
-  token, pending, failed, planLimited = false, onRedeem, cloudEnabled = false, signupEnabled = false, cloudSignIn, workspaces = [], onSelectWorkspace,
+  token, pending, failed, refused = false, notOpened = signInMessages.linkNotOpened, planLimited = false, onRedeem, cloudEnabled = false, signupEnabled = false, cloudSignIn, workspaces = [], onSelectWorkspace,
   signedInEmail, onUseAnotherEmail, openingWorkspace, buying, signedOut = false, trial = false, hostedCloud = false, signingUp = false,
 }: RedeemPageProps) {
   const choosing = !token && cloudEnabled && workspaces.length > 0;
@@ -55,6 +60,9 @@ export function RedeemPage({
   // says where they are instead of nothing (it would otherwise fall to the page's body).
   const namingTitle = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (naming) namingTitle.current?.focus(); }, [naming]);
+  // The button that had the focus is gone with the link: the focus goes to the words that say why.
+  const refusedNote = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (refused) refusedNote.current?.focus(); }, [refused]);
   return (
     <main className="redeem-page signin-split">
       <div className="signin-brand">
@@ -69,6 +77,8 @@ export function RedeemPage({
       </div>
       <section className="redeem-panel">
         <div className="brand-lockup"><LogoMark size={36} /><span>{messages.brand}</span></div>
+        {/* Said until the sign-in under it moves on or fails for a reason of its own. */}
+        {refused && !failed && !choosing && !naming && <p ref={refusedNote} role="alert" tabIndex={-1} className="error-copy link-refused">{signInMessages.invalidLink}</p>}
         {signedOut && <p role="alert" className="muted-copy">{signInMessages.signedOutCloud}</p>}
         {choosing ? <>
           {/* The person is already identified: the page names the email and offers another, and asks for nothing. */}
@@ -87,7 +97,7 @@ export function RedeemPage({
           <p>{buyer ? signInMessages.buyingExplanation : newTeam ? signInMessages.cloudTrialExplanation : !token && cloudEnabled ? signInMessages.cloudSignInExplanation : signInMessages.redeemExplanation}</p>
           {(buyer || newTeam) && <p className="muted-copy">{signInMessages.workspaceExplained}</p>}
         </>}
-        {!token && !cloudEnabled && <p className="muted-copy">{signInMessages.requestLink}</p>}
+        {!token && !cloudEnabled && !refused && <p className="muted-copy">{signInMessages.requestLink}</p>}
         {!token && cloudEnabled && <div className="cloud-sign-in">
           {choosing ? <>
             <Part part={chooserPart} failed={<PartUnavailable />} render={({ WorkspaceChooser }) =>
@@ -99,8 +109,9 @@ export function RedeemPage({
           {!naming && <>
             {newTeam && workspaces.length === 0 && <p className="muted-copy">{signInMessages.cloudTrialWorkspace}</p>}
             {(newTeam || buyer) && workspaces.length === 0 && <p className="muted-copy">{signInMessages.cloudTrialSignInInstead}</p>}
-            {!buyer && !newTeam && signupEnabled && workspaces.length === 0 && <p className="muted-copy">{signInMessages.cloudNewHere}</p>}
-            {!buyer && !newTeam && <p className="muted-copy">{signInMessages.oneTimeLinkInstead}</p>}
+            {/* A person whose link was refused belongs to a team already: no trial of their own, no other link to open. */}
+            {!refused && !buyer && !newTeam && signupEnabled && workspaces.length === 0 && <p className="muted-copy">{signInMessages.cloudNewHere}</p>}
+            {!refused && !buyer && !newTeam && <p className="muted-copy">{signInMessages.oneTimeLinkInstead}</p>}
           </>}
           {/* Where a visitor can start a workspace, the page says what they agree to. */}
           {signupEnabled && <p className="muted-copy signin-consent">{signInMessages.consentBefore}
@@ -108,11 +119,12 @@ export function RedeemPage({
             <a href={signInMessages.privacyURL} target="_blank" rel="noreferrer">{signInMessages.consentPrivacy}</a>.</p>}
         </div>}
         {failed && workspaces.length === 0 && <p role="alert" className="error-copy">
-          {token ? (planLimited ? signInMessages.linkPlanLimited : signInMessages.invalidLink) : signInMessages.cloudSignInFailed}
+          {token ? (planLimited ? signInMessages.linkPlanLimited : notOpened) : signInMessages.cloudSignInFailed}
         </p>}
         {token && <button className="primary-action" type="button" onClick={onRedeem} disabled={pending}>
           {pending ? signInMessages.redeeming : messages.continue}
         </button>}
+        {token && <SlowNote waiting={pending === true} />}
       </section>
     </main>
   );
