@@ -298,7 +298,7 @@ function Library({ search, go, onChanged, onUpload, tray }: { search: MediaSearc
           <a className="media-review" href={viewPath.unused}>{mediaMessages.reviewNotUsed}</a>
         </p>}
         {!empty && <div className="media-toolbar" role="search">
-          <label className="search-field media-search">
+          <label className="list-search media-search">
             <SearchIcon />
             <span className="sr-only">{mediaMessages.search}</span>
             <input type="search" value={text} placeholder={mediaMessages.searchPlaceholder} maxLength={200} aria-describedby="media-search-hint" onChange={(event) => type(event.target.value)} />

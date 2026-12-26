@@ -219,7 +219,7 @@ export function KnowledgeRoute({ search }: { search: KnowledgeSearch }) {
               </select>
               {creates && <button type="button" className="icon-button" aria-label={kbMessages.newCollection} aria-expanded={form === 'new'} onClick={newCollection}><Icon name="plus" /></button>}
             </span>}
-            <label className="search-field kb-search">
+            <label className="list-search kb-search">
               <SearchIcon />
               <span className="sr-only">{kbMessages.searchArticles}</span>
               <input type="search" value={text} placeholder={kbMessages.searchPlaceholder} maxLength={200} aria-describedby="kb-search-hint"
