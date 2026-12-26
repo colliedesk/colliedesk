@@ -151,8 +151,8 @@ func unnamedPortalsNote(plan []kbPortal) string {
 	return "Freshdesk gave no name for portal " + strings.Join(ids, ", ") + ", so its help center is named Portal <id>. Rename it in Knowledge base → Settings → Help centers."
 }
 
-// plannedPortalHelpCenters is the mapping of a first run, which the preview reports: the first portal on
-// the primary, every other one on a help center of its own. A dry run reads earlier runs' (dryPortalPlan).
+// plannedPortalHelpCenters is the mapping of a first run: the first portal on the primary, every other
+// one on a help center of its own. A dry run and an in-app preview read earlier runs' (dryPortalPlan).
 func plannedPortalHelpCenters(plan []kbPortal) []KBPortalHelpCenter {
 	out := make([]KBPortalHelpCenter, 0, len(plan))
 	for index, portal := range plan {

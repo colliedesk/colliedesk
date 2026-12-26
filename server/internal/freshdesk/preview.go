@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/colliedesk/colliedesk/server/internal/database"
 )
 
 // Access says whether the API key can read one part of the account.
@@ -74,6 +76,16 @@ type PreviewResult struct {
 // nothing; WorkspaceSlug, Storage and Mode are ignored. A wrong key answers ErrKeyRejected, a key
 // without admin rights ErrNeedsAdminKey.
 func Preview(ctx context.Context, options Options) (*PreviewResult, error) {
+	return preview(ctx, nil, options)
+}
+
+// PreviewIn is Preview for the workspace WorkspaceSlug names: its help centers are the ones an import of
+// it would use, so a portal an earlier import mapped keeps its help center. It writes nothing.
+func PreviewIn(ctx context.Context, db *database.DB, options Options) (*PreviewResult, error) {
+	return preview(ctx, db, options)
+}
+
+func preview(ctx context.Context, db *database.DB, options Options) (*PreviewResult, error) {
 	base, err := accountBase(options)
 	if err != nil {
 		return nil, err
@@ -87,10 +99,17 @@ func Preview(ctx context.Context, options Options) (*PreviewResult, error) {
 	counter := newProgress(nil, 0, func(ProgressEvent) {})
 	r := &run{opts: options, client: newClient(base, options.APIKey, options), progress: counter}
 	r.client.progress = counter
+	if db != nil {
+		if r.workspaceID, err = db.WorkspaceIDBySlug(ctx, options.WorkspaceSlug); err != nil {
+			return nil, err
+		}
+		r.db, r.ledger = db, ledger{db: db, workspaceID: r.workspaceID}
+	}
 	result := &PreviewResult{Domain: base.Host, Agents: []PreviewAgent{}}
 	if result.Source, err = r.accountSource(ctx); err != nil {
 		return nil, adminError(err)
 	}
+	r.ledger.source = result.Source
 	result.AccountID, _ = strconv.ParseInt(result.Source[len("freshdesk:account:"):], 10, 64)
 	if err := listAll(ctx, r.client, r.endpoint("/api/v2/agents", pageQuery()), func(agent fdAgent) error {
 		result.Agents = append(result.Agents, PreviewAgent{ID: agent.ID, Name: agent.Contact.Name, Email: agent.Contact.Email, Active: agent.Contact.Active})
@@ -152,8 +171,8 @@ func (r *run) access(ctx context.Context, target string, out any, notFoundReadab
 }
 
 // previewKnowledgeBase reads the categories and the portals' names: the help center each portal would
-// become, the one with the most categories on the primary. A preview has no workspace, so it cannot see
-// that an earlier import put another portal there; the import keeps that one.
+// become, as a dry run lists it for the workspace (dryPortalPlan). Without a workspace, or with one that has
+// no help center yet, it is a first run's: the portal with the most categories on the primary.
 func (r *run) previewKnowledgeBase(ctx context.Context) (Access, []KBPortalHelpCenter, error) {
 	kb := &knowledgeBase{}
 	err := listAll(ctx, r.client, r.solutionsPath("categories"), func(category fdSolutionCategory) error {
@@ -168,6 +187,16 @@ func (r *run) previewKnowledgeBase(ctx context.Context) (Access, []KBPortalHelpC
 	}
 	if err := r.readPortalNames(ctx, kb); err != nil {
 		return "", nil, err
+	}
+	if r.db != nil {
+		r.kb = kb
+		plan, err := r.dryPortalPlan(ctx)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(plan.helpCenters) > 0 {
+			return AccessReadable, plan.helpCenters, nil
+		}
 	}
 	return AccessReadable, plannedPortalHelpCenters(kb.portalPlan()), nil
 }

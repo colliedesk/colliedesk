@@ -7669,7 +7669,7 @@ export interface components {
                 name: string;
                 members: number;
             }[];
-            /** @description The help center each Freshdesk portal would become, the portal with the most categories on the primary help center first; empty when the categories name no portal. Missing on a preview made before portals became help centers. The preview cannot see an earlier import: the import keeps the help centers an earlier run made. */
+            /** @description The help center each Freshdesk portal would get from an import into this workspace, the one on the primary first: a portal an earlier import mapped keeps its help center (`existing`), else the portal with the most categories goes on the primary. Empty when the categories name no portal. Missing on a preview made before portals became help centers. */
             help_centers?: components["schemas"]["ImportPortalHelpCenter"][];
             /** @description X-Ratelimit-Total; 0 when Freshdesk sent none */
             rate_limit_per_minute: number;
