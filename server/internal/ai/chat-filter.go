@@ -118,7 +118,6 @@ type chatFilter struct {
 	articles string
 	digits   []string
 	scanned  bool
-	groups   map[string]bool // figuresFrom
 }
 
 func newChatFilter(articles string) *chatFilter {
@@ -195,15 +194,12 @@ func (f *chatFilter) check(sentence string) (string, bool, []string) {
 			return hiddenSentence(sentence), true, nil
 		}
 	}
-	phones := chatPhone.FindAllString(sentence, -1)
-	for _, number := range unicodeNumbers(sentence) {
-		for _, phone := range chatPhone.FindAllString(number.folded, -1) {
-			if !f.figuresFrom(phone) {
-				phones = append(phones, phone)
-			}
+	for _, phone := range unicodePhones(sentence) {
+		if !knownPhone(phone.folded, f.knownDigits()) {
+			return hiddenSentence(sentence), true, nil
 		}
 	}
-	for _, phone := range phones {
+	for _, phone := range chatPhone.FindAllString(sentence, -1) {
 		digits := onlyDigits(phone)
 		if len(digits) < 6 {
 			continue
