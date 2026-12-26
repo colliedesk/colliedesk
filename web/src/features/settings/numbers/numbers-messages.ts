@@ -3,7 +3,7 @@
 export const numbersMessages = {
   heading: 'Conversation numbers',
   description: 'The code customers see on each conversation.',
-  why: 'Every conversation is numbered in a series. Email and web forms use the default one (#12); a channel can use a series of its own, set on its page. Numbers count on and never restart, not even with the year.',
+  why: 'Every conversation is numbered in a series. Email and web forms use the default one; a channel can use a series of its own, set on its page. Numbers count on and never restart, not even with the year.',
   listLabel: 'Number series',
   defaultName: 'Default',
   next: (code: string) => `Next: ${code}`,

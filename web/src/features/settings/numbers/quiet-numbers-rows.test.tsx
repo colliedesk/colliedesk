@@ -40,7 +40,7 @@ test('the heading keeps one line, and its tip says how series are used and that 
   line('The code customers see on each conversation.');
   expect(screen.queryByText(/Every conversation is numbered in a series\./, { selector: 'p.muted-copy' })).toBeNull();
   expect(screen.getByRole('button', { name: 'About Conversation numbers' })).toHaveAccessibleDescription(
-    'Every conversation is numbered in a series. Email and web forms use the default one (#12); a channel can use a series of its own, set on its page. Numbers count on and never restart, not even with the year.');
+    'Every conversation is numbered in a series. Email and web forms use the default one; a channel can use a series of its own, set on its page. Numbers count on and never restart, not even with the year.');
 });
 
 test('changing a series says in one line that a new format applies from now on, and the tip says what happens to codes given', async () => {
