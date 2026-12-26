@@ -744,13 +744,19 @@ func exportMessages(ctx context.Context, tx pgx.Tx, workspaceID, conversationID 
 	return rowsError("export messages", rows)
 }
 
+// kbExportedCollectionVisibility reads collection c's own visibility and its effective one. Unlike the view,
+// which leaves the trash out, it counts the parents of a collection in the trash too: a copy built from the
+// file must not show it to more people than putting it back would.
+const kbExportedCollectionVisibility = `c.visibility,kb_visibility_name(kb_visibility_rank(c.visibility)
+	| COALESCE(kb_parents_visibility_rank(c.workspace_id,c.parent_id),0))`
+
 // exportKB writes the whole knowledge base: collections and articles in the trash too, every version,
 // translation and image, and the help center settings. Articles carry the original HTML an import kept.
 func exportKB(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Sink) error {
 	if err := exportKBTemplates(ctx, tx, workspaceID, sink); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT c.id::text,c.parent_id::text,c.name,c.slug,c.description,c.position,c.default_template_id::text,c.require_approval,c.article_order,c.source_meta,c.created_at,c.updated_at,c.deleted_at,c.deleted_by_agent_id::text,
+	rows, err := tx.Query(ctx, `SELECT c.id::text,c.parent_id::text,c.name,c.slug,c.description,c.position,c.default_template_id::text,c.require_approval,c.article_order,`+kbExportedCollectionVisibility+`,c.source_meta,c.created_at,c.updated_at,c.deleted_at,c.deleted_by_agent_id::text,
 			COALESCE((SELECT jsonb_agg(jsonb_build_object('locale',t.locale,'name',t.name,'description',t.description,'source_meta',t.source_meta,
 				'created_at',to_char(t.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'updated_at',to_char(t.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
 				ORDER BY t.locale) FROM kb_collection_translations t WHERE t.workspace_id=c.workspace_id AND t.collection_id=c.id), '[]'::jsonb)
@@ -761,7 +767,7 @@ func exportKB(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 	for rows.Next() {
 		var record export.KBCollection
 		var meta []byte
-		if err := rows.Scan(&record.ID, &record.ParentID, &record.Name, &record.Slug, &record.Description, &record.Position, &record.DefaultTemplateID, &record.RequireApproval, &record.ArticleOrder, &meta,
+		if err := rows.Scan(&record.ID, &record.ParentID, &record.Name, &record.Slug, &record.Description, &record.Position, &record.DefaultTemplateID, &record.RequireApproval, &record.ArticleOrder, &record.Visibility, &record.EffectiveVisibility, &meta,
 			&record.CreatedAt, &record.UpdatedAt, &record.DeletedAt, &record.DeletedByAgentID, &record.Translations); err != nil {
 			rows.Close()
 			return fmt.Errorf("export knowledge base collections: %w", err)
@@ -779,7 +785,7 @@ func exportKB(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 
 	rows, err = tx.Query(ctx, `SELECT a.id::text,a.collection_id::text,
 			ARRAY[a.collection_id::text] || ARRAY(SELECT x.collection_id::text FROM kb_article_collections x
-				WHERE x.workspace_id=a.workspace_id AND x.article_id=a.id AND x.collection_id<>a.collection_id ORDER BY x.collection_id),a.position,a.number,a.title,a.slug,a.body_md,a.seo_title,a.seo_description,a.show_contents,a.status,a.published_at,a.author_agent_id::text,a.source_meta,a.source_html,
+				WHERE x.workspace_id=a.workspace_id AND x.article_id=a.id AND x.collection_id<>a.collection_id ORDER BY x.collection_id),a.position,a.number,a.title,a.slug,a.body_md,a.seo_title,a.seo_description,a.show_contents,a.status,`+kbArticleVisibilityColumns+`,a.published_at,a.author_agent_id::text,a.source_meta,a.source_html,
 			COALESCE((SELECT array_agg(l.media_id::text ORDER BY l.media_id) FROM kb_article_media l JOIN kb_media m ON m.workspace_id=l.workspace_id AND m.id=l.media_id
 				WHERE l.workspace_id=a.workspace_id AND l.article_id=a.id AND m.kind='image'), '{}'),
 			COALESCE((SELECT array_agg(t.tag ORDER BY t.tag) FROM kb_article_tags t WHERE t.workspace_id=a.workspace_id AND t.article_id=a.id), '{}'),
@@ -791,7 +797,7 @@ func exportKB(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 	for rows.Next() {
 		var record export.KBArticle
 		var meta []byte
-		if err := rows.Scan(&record.ID, &record.CollectionID, &record.CollectionIDs, &record.Position, &record.Number, &record.Title, &record.Slug, &record.BodyMD, &record.SEOTitle, &record.SEODescription, &record.ShowContents, &record.Status, &record.PublishedAt,
+		if err := rows.Scan(&record.ID, &record.CollectionID, &record.CollectionIDs, &record.Position, &record.Number, &record.Title, &record.Slug, &record.BodyMD, &record.SEOTitle, &record.SEODescription, &record.ShowContents, &record.Status, &record.Visibility, &record.EffectiveVisibility, &record.PublishedAt,
 			&record.AuthorAgentID, &meta, &record.SourceHTML, &record.ImageIDs, &record.Tags, &record.CreatedAt, &record.UpdatedAt, &record.DeletedAt, &record.DeletedByAgentID,
 			&record.AIExcludedAt, &record.AIExcludedByAgentID); err != nil {
 			rows.Close()

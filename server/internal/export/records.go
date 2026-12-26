@@ -590,12 +590,16 @@ type KBCollection struct {
 	// in the collection needs a teammate's approval.
 	RequireApproval string `json:"require_approval"`
 	// ArticleOrder is manual (by position), title, newest or updated: how it lists its articles.
-	ArticleOrder     string          `json:"article_order"`
-	SourceMeta       json.RawMessage `json:"source_meta"`
-	CreatedAt        time.Time       `json:"created_at"`
-	UpdatedAt        time.Time       `json:"updated_at"`
-	DeletedAt        *time.Time      `json:"deleted_at"`
-	DeletedByAgentID *string         `json:"deleted_by_agent_id"`
+	ArticleOrder string `json:"article_order"`
+	// Visibility is who may read it: everyone, signed_in, help_chat or agents. EffectiveVisibility is
+	// what its parents make of it, the most restrictive of them all (signed_in with help_chat is agents).
+	Visibility          string          `json:"visibility"`
+	EffectiveVisibility string          `json:"effective_visibility"`
+	SourceMeta          json.RawMessage `json:"source_meta"`
+	CreatedAt           time.Time       `json:"created_at"`
+	UpdatedAt           time.Time       `json:"updated_at"`
+	DeletedAt           *time.Time      `json:"deleted_at"`
+	DeletedByAgentID    *string         `json:"deleted_by_agent_id"`
 	// Translations are its name and description in the help center's other languages; source_meta is
 	// set while a name is as an import wrote it.
 	Translations []KBCollectionTranslation `json:"translations"`
@@ -627,13 +631,17 @@ type KBArticle struct {
 	SEOTitle       string   `json:"seo_title"`
 	SEODescription string   `json:"seo_description"`
 	// ShowContents tells whether the article's page lists its headings.
-	ShowContents  bool            `json:"show_contents"`
-	Status        string          `json:"status"`
-	PublishedAt   *time.Time      `json:"published_at"`
-	AuthorAgentID *string         `json:"author_agent_id"`
-	SourceMeta    json.RawMessage `json:"source_meta"`
-	SourceHTML    *string         `json:"source_html"`
-	ImageIDs      []string        `json:"image_ids"`
+	ShowContents bool   `json:"show_contents"`
+	Status       string `json:"status"`
+	// Visibility is who may read it, as on KBCollection; EffectiveVisibility also counts every collection
+	// it is in and their parents.
+	Visibility          string          `json:"visibility"`
+	EffectiveVisibility string          `json:"effective_visibility"`
+	PublishedAt         *time.Time      `json:"published_at"`
+	AuthorAgentID       *string         `json:"author_agent_id"`
+	SourceMeta          json.RawMessage `json:"source_meta"`
+	SourceHTML          *string         `json:"source_html"`
+	ImageIDs            []string        `json:"image_ids"`
 	// Tags are the published tags, sorted; a published article's draft keeps its own list.
 	Tags             []string   `json:"tags"`
 	CreatedAt        time.Time  `json:"created_at"`
