@@ -1,6 +1,6 @@
 # Not listed
 
-Pull requests merged from 2026-11-09 to 2026-12-06 that have no changelog entry, and why.
+Pull requests merged from 2026-11-09 to 2026-12-20 that have no changelog entry, and why.
 
 | PR | Title | Why not listed |
 |---|---|---|
@@ -92,3 +92,23 @@ Pull requests merged from 2026-11-09 to 2026-12-06 that have no changelog entry,
 | [#864](https://github.com/colliedesk/colliedesk/pull/864) | Changelog: no merged pull request falls out, security fixes wait for a release | the changelog itself |
 | [#866](https://github.com/colliedesk/colliedesk/pull/866) | Empty help center search: contact link reads "Contact us", not the workspace name | fix to a help center search link |
 | [#869](https://github.com/colliedesk/colliedesk/pull/869) | Tablet width: Help no longer covers the search field, and the bulk bar never scrolls sideways | fix to the layout at tablet width |
+| [#874](https://github.com/colliedesk/colliedesk/pull/874) | Changelog: through 2026-12-06 | the changelog itself |
+| [#878](https://github.com/colliedesk/colliedesk/pull/878) | test: drop three tests that other tests already cover | test |
+| [#881](https://github.com/colliedesk/colliedesk/pull/881) | Local tests use an in-memory PostgreSQL without fsync | internal: test setup |
+| [#886](https://github.com/colliedesk/colliedesk/pull/886) | Email test reads a long attachment name the way mail clients do (Go 1.27.5) | test |
+| [#889](https://github.com/colliedesk/colliedesk/pull/889) | Upgrade test: help center fixtures, a second workspace's help centers and a published article's address | test |
+| [#890](https://github.com/colliedesk/colliedesk/pull/890) | Help center: log searches as the help center reader, not the app's full database role | internal: database roles, nothing to act on |
+| [#894](https://github.com/colliedesk/colliedesk/pull/894) | Knowledge base: the tab row holds still while Reviews loads, and fades at the edge with more tabs | fix to the tab layout |
+| [#895](https://github.com/colliedesk/colliedesk/pull/895) | CI: fix two recurring failures (report period test after 17:00 UTC, too many PostgreSQL clients in e2e) | CI |
+| [#896](https://github.com/colliedesk/colliedesk/pull/896) | Knowledge base: the out-of-date flag box goes at once when the flag is cleared | fix to the article editor |
+| [#898](https://github.com/colliedesk/colliedesk/pull/898) | Knowledge gaps: drafting from an unknown gap answers 404, whatever the AI settings | fix to an error answer |
+| [#900](https://github.com/colliedesk/colliedesk/pull/900) | Knowledge gaps: test the one-minute signal path and the MCP publish refusal | test |
+| [#901](https://github.com/colliedesk/colliedesk/pull/901) | Request article: no stray gaps request after Request, and abandoned requests log as 499 | fix to a stray request and server logs |
+| [#902](https://github.com/colliedesk/colliedesk/pull/902) | README: list what Colliedesk does today, with a link per feature | docs only |
+| [#903](https://github.com/colliedesk/colliedesk/pull/903) | Changelog: the first-alpha entry points to general availability | the changelog itself |
+| [#911](https://github.com/colliedesk/colliedesk/pull/911) | Send MCP tool calls in PostHog's MCP Analytics shape | internal: telemetry |
+| [#912](https://github.com/colliedesk/colliedesk/pull/912) | Pin the Polar API version on every request | internal: billing provider version |
+| [#915](https://github.com/colliedesk/colliedesk/pull/915) | CI refuses business metrics in files, pull request text and commit messages | CI |
+| [#916](https://github.com/colliedesk/colliedesk/pull/916) | Help center many-links layout test gets room for its 16 page loads | test |
+| [#918](https://github.com/colliedesk/colliedesk/pull/918) | CI refuses customer names in files, pull request text and commit messages | CI |
+| [#924](https://github.com/colliedesk/colliedesk/pull/924) | REVIEW.md: what a reviewer of a pull request looks for | docs only |
