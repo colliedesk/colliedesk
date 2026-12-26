@@ -33,7 +33,7 @@ func (a *API) previewInvite(response http.ResponseWriter, request *http.Request)
 		return
 	}
 	if err != nil {
-		writeStoreError(response, err)
+		writeInternalError(response, err)
 		return
 	}
 	response.Header().Set("Cache-Control", "no-store")
@@ -59,7 +59,7 @@ func (a *API) markInviteOpened(response http.ResponseWriter, request *http.Reque
 		return
 	}
 	if err != nil {
-		writeStoreError(response, err)
+		writeInternalError(response, err)
 		return
 	}
 	response.WriteHeader(http.StatusNoContent)

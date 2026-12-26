@@ -24,7 +24,12 @@ main.redeem-page .redeem-panel .error-copy[role="alert"]::before {
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'/%3E%3Cpath d='M12 9v4M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'/%3E%3Cpath d='M12 9v4M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat;
 }
+/* A refused link's box comes first, above the title of what works instead, and takes the focus as a message. */
+main.redeem-page .redeem-panel .error-copy.link-refused { margin: 0 0 var(--space-5); }
+main.redeem-page .redeem-panel .error-copy[role="alert"]:focus { outline: none; }
 main.redeem-page .redeem-panel > .primary-action { margin-top: var(--space-5); font-weight: 500; }
+main.redeem-page .redeem-panel > .slow-note { color: var(--text-3); font-size: var(--fs-small); }
+main.redeem-page .redeem-panel > .slow-note:empty { margin: 0; }
 
 /* The invite page (Paper "05 Access" A2-a, A2-b, A2-c): the card alone on the page. The facts are label/value rows
    in the small size, labels in an 88px column; the footnote is the small meta text under the button. */

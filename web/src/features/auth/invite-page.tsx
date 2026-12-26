@@ -4,6 +4,7 @@ import { messages } from '../../messages';
 import { signInMessages } from './sign-in-messages';
 import { LogoMark } from '../../ui/logo';
 import { inviteMessages as copy } from './invite-messages';
+import { SlowNote } from './slow-note';
 import './auth.css';
 
 interface InvitePageProps {
@@ -13,8 +14,10 @@ interface InvitePageProps {
   pending?: boolean;
   // planLimited: redeem answered that the workspace has no free seat; the link stays usable.
   planLimited?: boolean;
-  // failed: redeem refused the link for another reason.
+  // failed: redeem refused the link for another reason, so it is dead and Join goes.
   failed?: boolean;
+  // notOpened: why Join did not go through although the link may still work; Join stays.
+  notOpened?: string;
   onJoin?: () => void;
   // The person is not signed in yet, so dates read in the browser's own timezone.
   timeZone?: string;
@@ -23,7 +26,7 @@ interface InvitePageProps {
 
 // The invite page (Paper "05 Access"): A2-a joins a workspace, A2-b says it has no free seat, A2-c says why
 // the link no longer works. A pairing link, a hand-off and an unknown token keep RedeemPage.
-export function InvitePage({ preview, cloud, pending = false, planLimited = false, failed = false, onJoin, timeZone = browserTimeZone(), now = new Date() }: InvitePageProps) {
+export function InvitePage({ preview, cloud, pending = false, planLimited = false, failed = false, notOpened, onJoin, timeZone = browserTimeZone(), now = new Date() }: InvitePageProps) {
   const workspace = preview.workspace_name;
   // null where the inviter was deactivated: nobody is named then.
   const named = preview.invited_by;
@@ -34,7 +37,11 @@ export function InvitePage({ preview, cloud, pending = false, planLimited = fals
     <main className="redeem-page invite-page">
       <section className="redeem-panel">
         <div className="brand-lockup"><LogoMark size={20} /><span>{messages.brand}</span></div>
-        {preview.state === 'pending' ? <>
+        {preview.state === 'pending' && failed && !planLimited ? <>
+          <h1>{copy.noLongerWorks}</h1>
+          <p role="alert" className="error-copy">{signInMessages.invalidLink}</p>
+          <a className="secondary-action" href="/">{copy.alreadyJoined}</a>
+        </> : preview.state === 'pending' ? <>
           <h1>{copy.joinTitle(workspace)}</h1>
           {named && <p>{copy.invitedBy(named)}</p>}
           {planLimited ? <p role="status" className="warn-copy">{copy.noSeat(workspace, inviter, until)}</p> : <ul className="invite-facts" aria-label={copy.factsLabel}>
@@ -42,10 +49,11 @@ export function InvitePage({ preview, cloud, pending = false, planLimited = fals
             <li><span>{copy.role(preview.roles.length)}</span><span>{preview.roles.join(', ')}</span></li>
             <li><span>{copy.expires}</span><span>{until}</span></li>
           </ul>}
-          {failed && !planLimited && <p role="alert" className="error-copy">{signInMessages.invalidLink}</p>}
+          {notOpened && !planLimited && <p role="alert" className="error-copy">{notOpened}</p>}
           <button className="primary-action" type="button" onClick={onJoin} disabled={pending}>
             {pending ? copy.joining : planLimited ? copy.tryAgain : copy.join(workspace)}
           </button>
+          <SlowNote waiting={pending} />
           {!planLimited && <p className="invite-footnote">{cloud ? copy.footnoteCloud(preview.email, short) : copy.footnoteLinks(short)}</p>}
         </> : <>
           <h1>{copy.noLongerWorks}</h1>
@@ -68,7 +76,7 @@ export function LinkPageLoading({ label }: { label?: string }) {
   return (
     <main className="redeem-page invite-page" aria-busy="true">
       <section className="redeem-panel"><div className="brand-lockup"><LogoMark size={20} /><span>{messages.brand}</span></div>
-        {label && <p role="status" className="sr-only">{label}</p>}</section>
+        {label && <p role="status" className="sr-only">{label}</p>}<SlowNote waiting /></section>
     </main>
   );
 }

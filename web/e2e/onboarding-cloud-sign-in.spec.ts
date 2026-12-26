@@ -49,6 +49,13 @@ test('cloud sign-in: a verified identity of an existing agent gets a Colliedesk 
     await expect(visitor.getByRole('heading', { level: 1, name: 'Sign in to Colliedesk' })).toBeVisible();
     await expect(visitor.getByText(/collie pair/)).toHaveCount(0);
   }
+  // A dead one-time link gives way to the same form; its token leaves the address the identity provider returns to.
+  await visitor.goto(`${baseURL}/sign-in?token=invalid-test-token`);
+  await visitor.getByRole('button', { name: 'Continue to Colliedesk' }).click();
+  await expect(visitor.getByRole('alert')).toContainText('This link is invalid, expired, or already used.');
+  await expect(visitor.getByRole('textbox', { name: 'Email address' })).toBeVisible();
+  await expect(visitor.getByRole('button', { name: 'Continue to Colliedesk' })).toHaveCount(0);
+  await expect(visitor).toHaveURL(`${baseURL}/sign-in`);
   await visitor.close();
 
   const accepted = await exchange(provider.token({ email: email.toUpperCase() }));

@@ -25,6 +25,15 @@ type Redeemed struct {
 	OtherWorkspaces bool `json:"-"`
 }
 
+// ErrLinkRefused marks every error of Redeem that is about the link or its person: it does not sign in, now
+// or on another try. An error without it (the database failed) says nothing about the link.
+var ErrLinkRefused = errors.New("the link does not sign in")
+
+// refuseLink marks reason, which stays readable with errors.Is and errors.As, as a refusal of the link.
+func refuseLink(reason error) error {
+	return fmt.Errorf("redeem link: %w: %w", ErrLinkRefused, reason)
+}
+
 // ErrLinkOfAnotherWorkspace refuses a one-time link on the host of a workspace it does not belong to.
 var ErrLinkOfAnotherWorkspace = errors.New("the link belongs to another workspace")
 
@@ -121,7 +130,8 @@ func (s *Service) linkOf(ctx context.Context, token string) (string, string, err
 }
 
 // Redeem spends a one-time link for a new session; cookie tells whether the session will be a browser's
-// cookie (true) or a bearer token the client keeps.
+// cookie (true) or a bearer token the client keeps. A link that does not sign in is ErrLinkRefused, one the
+// plan holds back its own error (domain.PlanLimitError, domain.LockedError); any other error is a failure.
 func (s *Service) Redeem(ctx context.Context, token, requestedRole, label string, cookie bool) (Redeemed, error) {
 	return s.redeem(ctx, token, requestedRole, label, cookie, "")
 }
@@ -136,6 +146,9 @@ func (s *Service) RedeemFromBrowser(ctx context.Context, token, requestedRole, l
 func (s *Service) redeem(ctx context.Context, token, requestedRole, label string, cookie bool, current string) (Redeemed, error) {
 	// The redemption itself, with its checks and the row lock, runs scoped to the link's workspace.
 	linkWorkspace, _, err := s.linkOf(ctx, token)
+	if errors.Is(err, ErrUnknownLink) {
+		return Redeemed{}, refuseLink(err)
+	}
 	if err != nil {
 		return Redeemed{}, fmt.Errorf("redeem link: %w", err)
 	}
@@ -143,6 +156,10 @@ func (s *Service) redeem(ctx context.Context, token, requestedRole, label string
 	var openedFrom *string
 	if current != "" {
 		from, err := s.openedFrom(ctx, linkWorkspace, token, current)
+		// The link was deleted since it was found.
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Redeemed{}, refuseLink(err)
+		}
 		if err != nil {
 			return Redeemed{}, fmt.Errorf("redeem link: %w", err)
 		}
@@ -164,30 +181,38 @@ func (s *Service) redeem(ctx context.Context, token, requestedRole, label string
 			AND NOT EXISTS (SELECT 1 FROM invite_link_tokens t WHERE t.token_hash=$1 AND t.expires_at<=$2)
 		FOR UPDATE OF p`, tokenHash(token), now).
 		Scan(&linkID, &workspaceID, &agentID, &email, &kind, &ceiling, &slug)
+	// Used, revoked or expired.
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Redeemed{}, refuseLink(err)
+	}
 	if err != nil {
 		return Redeemed{}, fmt.Errorf("redeem link: %w", err)
 	}
 	// On a workspace's own host only that workspace's links sign in; the link stays unused.
 	hostSlug, onWorkspaceHost := workspacehost.Slug(ctx)
 	if onWorkspaceHost && hostSlug != slug {
-		return Redeemed{}, fmt.Errorf("redeem link: %w", ErrLinkOfAnotherWorkspace)
+		return Redeemed{}, refuseLink(ErrLinkOfAnotherWorkspace)
 	}
 	if kind == "handoff" && (!onWorkspaceHost || !cookie) {
-		return Redeemed{}, fmt.Errorf("redeem link: %w", ErrHandoffOffItsHost)
+		return Redeemed{}, refuseLink(ErrHandoffOffItsHost)
 	}
 	// A pairing or hand-off link with the agent ceiling, or a sign-in that asks for the agent role (older
 	// clients), limits the session to the Agent role; an invite's ceiling only records its roles.
 	limited := kind != "invite" && ceiling == "agent"
 	if requestedRole != "" {
 		if requestedRole != "agent" && requestedRole != "admin" {
-			return Redeemed{}, fmt.Errorf("invalid requested role")
+			return Redeemed{}, refuseLink(errors.New("invalid requested role"))
 		}
 		if limited && requestedRole == "admin" {
-			return Redeemed{}, fmt.Errorf("requested role exceeds invite ceiling")
+			return Redeemed{}, refuseLink(errors.New("requested role exceeds invite ceiling"))
 		}
 		limited = limited || requestedRole == "agent"
 	}
-	if err := requireActiveAgent(ctx, tx, workspaceID, agentID, email); err != nil {
+	err = requireActiveAgent(ctx, tx, workspaceID, agentID, email)
+	if errors.Is(err, domain.ErrAgentDeactivated) {
+		return Redeemed{}, refuseLink(err)
+	}
+	if err != nil {
 		return Redeemed{}, err
 	}
 	if kind == "invite" {
@@ -218,17 +243,21 @@ func (s *Service) redeem(ctx context.Context, token, requestedRole, label string
 				return Redeemed{}, err
 			}
 			if !may {
-				return Redeemed{}, fmt.Errorf("redeem link: %w", ErrInviteLapsed)
+				return Redeemed{}, refuseLink(ErrInviteLapsed)
 			}
 		} else {
 			if agentRef(agentID) != created {
-				return Redeemed{}, fmt.Errorf("redeem link: %w", domain.ErrAlreadyMember)
+				return Redeemed{}, refuseLink(domain.ErrAlreadyMember)
 			}
 			inviter, err := store.MemberCallerTx(ctx, tx, workspaceID, invitedBy)
 			if err != nil {
 				return Redeemed{}, err
 			}
-			if err := store.RequireMayReinviteTx(ctx, tx, workspaceID, inviter, created); err != nil {
+			err = store.RequireMayReinviteTx(ctx, tx, workspaceID, inviter, created)
+			if errors.As(err, new(*domain.ExceedsYoursError)) {
+				return Redeemed{}, refuseLink(err)
+			}
+			if err != nil {
 				return Redeemed{}, fmt.Errorf("redeem link: %w", err)
 			}
 		}
@@ -240,13 +269,17 @@ func (s *Service) redeem(ctx context.Context, token, requestedRole, label string
 		if roleIDs, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
 			return Redeemed{}, fmt.Errorf("invite roles: %w", err)
 		}
-		if err := store.GiveRolesOnJoin(ctx, tx, workspaceID, created, roleIDs, inserted, invitedBy); err != nil {
+		err = store.GiveRolesOnJoin(ctx, tx, workspaceID, created, roleIDs, inserted, invitedBy)
+		if errors.Is(err, store.ErrInviteRolesGone) {
+			return Redeemed{}, refuseLink(err)
+		}
+		if err != nil {
 			return Redeemed{}, err
 		}
 		agentID = &created
 	}
 	if agentID == nil {
-		return Redeemed{}, fmt.Errorf("pairing link has no agent")
+		return Redeemed{}, refuseLink(errors.New("pairing link has no agent"))
 	}
 	// Older clients may ask for admin: only a person who holds the Admin role gets it.
 	if requestedRole == "admin" {
@@ -255,7 +288,7 @@ func (s *Service) redeem(ctx context.Context, token, requestedRole, label string
 			return Redeemed{}, fmt.Errorf("requested role: %w", err)
 		}
 		if !admin {
-			return Redeemed{}, fmt.Errorf("requested role admin: the person does not hold the Admin role")
+			return Redeemed{}, refuseLink(errors.New("requested role admin: the person does not hold the Admin role"))
 		}
 	}
 	// Joining an invite shows the person opened it, even when the page never said so.
