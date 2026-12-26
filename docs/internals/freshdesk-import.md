@@ -284,7 +284,29 @@ any of them. An undo job holds no key.
 | `knowledge_base_limit` | The knowledge base passes a limit (`KnowledgeBaseLimitError`) | `failed` |
 | `key_unavailable` | The key cannot be opened | `waiting_key` |
 | `no_progress` | Found running after a crash five times without progress in between | `failed` |
+| `end_failed` | The write that closes a run over Freshdesk was refused: the end of an import with its other writes (relinks, the `import_finished` milestone), the start of a sync, the check of a switch, the move from the recent to the full pass, the wait before failed items, or an undo's end (its people). Counted in `end_failures`, apart from the crash count: a rerun ticks progress for every ticket it skips, which clears `attempts_without_progress`. An undo has committed what it removed (and its ledger) before its end, so a rerun counted here only ends the job, with the report saved by the refused end | `retry_wait` 1, then 2 minutes; on the third in a row `failed` without those writes, keeping the run's report, or for a switch `sync_paused` (`switch_paused`) with its key and the report with its `status`. A recorded move to the full pass or wait for failed items sets the count back to 0 |
 | `import_error` | Anything else: never retried, the message is kept | `failed` |
+
+An end that writes only the job (a preview that failed, a stop, a failure with its own code) is never `end_failed`:
+waiting would let a preview take the one-active slot, or, with an import active, leave it `previewing` to
+run again for ever. When that write is refused, the end is written again with only the columns that end
+a job (no imported-conversation count), keeping its state and code; the third `end_failed` falls back to
+the same write. A write refused with its report is made once more without it (`withReport`). A job found with `cancel_requested_at` (its cancelled end did not commit) ends `cancelled`
+without asking Freshdesk again.
+
+`status` and `report` of a switch are one: the pause saves both, and when it is written
+again without the report leaves both, so the page never heads a report with missing items "Import complete".
+
+An undo removes everything and its ledger in one transaction before its job ends, and the fault that refuses
+the end may refuse every other write of the job too. So nothing depends on a mark: an undo that finds no import
+(`ErrNoImport`) has nothing left to remove, and ends `finished` with the usual end writes. Its report is the
+newest one an earlier undo of the same import (`undo_of`) saved, or none. This covers a rerun, an undo given
+up or cancelled in `retry_wait`, and an import that brought nothing in. What was imported in between is undone as
+usual, with a report of its own. The command line's `import undo` still answers `ErrNoImport`.
+
+Not bounded: the write that moves a preview to `previewed`, with the agents it read. A `previewing` claim
+does not count toward `no_progress`, so while that write is refused the job stays `previewing` and reads
+Freshdesk again each lease (#605).
 
 ### Lease
 
@@ -354,6 +376,9 @@ base limit: `sync_paused` with the key, one mail; resume runs a pass. Anything e
 the lock held by another import): `syncing` again at the backoff of `retry_wait` (1 minute for the lock),
 `sync_error_*` set; after 24 hours of failures one mail (`sync_error_notified_at`), and it keeps trying.
 A pass that ends clears the error columns and the crash counter.
+A pass whose end the database refuses is one more such error (`end_failed`): the watermark did not move,
+so the next pass lists the same tickets from there, never the whole account. A mail about a refused end leaves
+the database's error out; `error_message` and `sync_error_message` keep it.
 
 **Switch.** `POST /switch` sets `switched_at`, phase `switch` and `queued`: the reply guard lets replies
 through from that moment. The worker runs one last `ModeFull` with its reconcile. OK: `finished`, key
@@ -363,6 +388,7 @@ erased. FAILED or UNVERIFIED: `sync_paused`, phase
 before its reconcile (no API calls, storage cap, knowledge base limit) is `sync_paused`, phase `switch`
 too, but `error_code` is that cause (`sync.state switch_paused`): there is no report to accept, so
 `accept_incomplete` needs `error_code switch_incomplete` and only `POST /switch` again goes on.
+A switch whose end is refused three times in a row stops there as well, with `error_code end_failed`.
 
 **A person's action on a running pass takes the claim.** Stop (cancel), pause, switch and undo null
 `claim_token` in their own update: the running pass gets a lost lease at its next heartbeat (every 30
