@@ -376,6 +376,57 @@ test('a server without forwarding addresses opens Other / own server, where the 
   expect(await within(forward).findByRole('textbox', { name: /Inbound secret/ })).toHaveValue('abc.def');
 });
 
+test('Create inbound secret says it is working, then focuses the secret with its Copy button', async () => {
+  waitingChannel();
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { hosted_address: null }));
+  let answer: (value: { inbound_secret: string; inbound_url: string }) => void = () => {};
+  channelsApi.emailSecret.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  show(`${MAIN}/setup`);
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  fireEvent.click(within(forward).getByRole('button', { name: 'Create inbound secret' }));
+  expect(await within(forward).findByRole('button', { name: 'Creating inbound secret…' })).toBeDisabled();
+  await act(async () => { answer({ inbound_secret: 'abc.def', inbound_url: 'https://app.example.com/api/v1/channels/email/inbound' }); });
+  const secret = await within(forward).findByRole('textbox', { name: /Inbound secret/ });
+  await waitFor(() => expect(secret).toHaveFocus());
+  expect(within(forward).getByRole('button', { name: 'Copy inbound secret' })).toBeInTheDocument();
+});
+
+test('coming back to Other / own server with the arrow keys leaves the focus on the tab, not on the secret made before', async () => {
+  waitingChannel();
+  channelsApi.email.mockResolvedValue(settings('support@acme.com', { hosted_address: null }));
+  channelsApi.emailSecret.mockResolvedValue({ inbound_secret: 'abc.def', inbound_url: 'https://app.example.com/api/v1/channels/email/inbound' });
+  show(`${MAIN}/setup`);
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  fireEvent.click(within(forward).getByRole('button', { name: 'Create inbound secret' }));
+  await waitFor(() => expect(within(forward).getByRole('textbox', { name: /Inbound secret/ })).toHaveFocus());
+  const own = within(forward).getByRole('tab', { name: 'Other / own server' });
+  own.focus();
+  fireEvent.keyDown(own, { key: 'ArrowLeft' });
+  const before = within(forward).getByRole('tab', { selected: true });
+  expect(before).not.toBe(own);
+  fireEvent.keyDown(before, { key: 'ArrowRight' });
+  expect(await within(forward).findByRole('textbox', { name: /Inbound secret/ })).toHaveValue('abc.def');
+  expect(within(forward).getByRole('tab', { name: 'Other / own server' })).toHaveFocus();
+});
+
+test('Create inbound secret keeps saying Creating while the page reads the saved channel again', async () => {
+  waitingChannel();
+  const without = settings('support@acme.com', { hosted_address: null });
+  const unset = { ...without, channel: { ...without.channel!, secret_set: false, secret_rotated_at: null } };
+  channelsApi.email.mockResolvedValue(unset);
+  channelsApi.emailSecret.mockImplementation(() => {
+    // The settings answer first, now with a secret; the channel list is still on its way.
+    channelsApi.email.mockResolvedValue({ ...unset, channel: { ...unset.channel, secret_set: true, secret_rotated_at: '2026-10-29T00:33:00Z' } });
+    channelsApi.list.mockReturnValue(new Promise(() => {}));
+    return Promise.resolve({ inbound_secret: 'abc.def', inbound_url: 'https://app.example.com/api/v1/channels/email/inbound' });
+  });
+  show(`${MAIN}/setup`);
+  const forward = await screen.findByRole('group', { name: /Forward its mail to Colliedesk/ });
+  fireEvent.click(within(forward).getByRole('button', { name: 'Create inbound secret' }));
+  expect(await within(forward).findByText(/Inbound secret set/)).toBeInTheDocument();
+  expect(within(forward).getByRole('button', { name: 'Creating inbound secret…' })).toBeDisabled();
+});
+
 test('step 4 sends the test message, remembers its conversation, and is done once the reply to it is delivered', async () => {
   waitingChannel({ status: working, last_inbound_at: '2026-10-29T00:33:00Z' });
   channelsApi.email.mockResolvedValue(settings('support@acme.com', { sending_from: 'support@acme.com' }));
