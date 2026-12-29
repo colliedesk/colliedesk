@@ -21,6 +21,8 @@
 .ai-triage-tag { display: inline-flex; align-items: center; min-height: 22px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-1);
   padding: 0 var(--space-2); font-size: var(--fs-label); }
 .ai-triage-row button { --control: 28px; padding: 0 var(--space-2); }
+/* Accept is the yes to one part: orange words and outline beside the one filled button, so it does not read as a value. */
+.ai-triage button.ai-triage-accept { border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .ai-triage-done { display: inline-flex; align-items: center; gap: 4px; color: var(--ok); font-size: var(--fs-label); font-weight: 500; }
 .ai-triage-done > svg { width: 14px; height: 14px; }
 .ai-triage-reason { color: var(--text-2); font-size: var(--fs-label); line-height: 1.5; overflow-wrap: anywhere; }

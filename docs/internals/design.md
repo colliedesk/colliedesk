@@ -264,7 +264,8 @@ in the HC Labs workspace (it writes the favicon, `.ico`, apple-touch icon and bo
 - A reference is an id: mono, `--text-3` in the list (`--text-2` in the header), never a fill (`.conv-ref`).
 - A response target is a clock mark and words: `--warn` due soon, `--danger` overdue, never a fill (`.sla-mark`).
 - Three button shapes only: primary (`--accent`, the orange), secondary (white with a light outline and a small
-  shadow), danger (red text).
+  shadow), danger (red text). On the AI card, **Accept** is a secondary button with an orange outline and
+  orange words (`.ai-triage-accept`): in plain grey nobody saw it was a button (owner 29/12/2026).
 - Focus is an amber outline, 2 px wide with a 2 px gap (`:focus-visible`). The gap is required:
   amber on `--accent` is low contrast in both themes, so the ring never touches a primary button. In the scrolling
   list the ring is inset (`outline-offset: -2px`) so the next row does not clip it.
