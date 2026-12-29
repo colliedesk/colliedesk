@@ -4,7 +4,7 @@
   "display_name": "Colliedesk",
   "version": "0.0.0",
   "description": "Work your Colliedesk inbox from Claude: find, read and triage conversations, leave notes and draft replies.",
-  "long_description": "Connects Claude Desktop to your Colliedesk, on Colliedesk Cloud or your own server, with an agent token. The token's tier decides what Claude may do; anything above it waits for a person to approve in Colliedesk.",
+  "long_description": "Connects Claude Desktop to your Colliedesk, on Colliedesk Cloud or your own server, with an agent token. The token's permissions decide what Claude may do, at once and never more than the person who made the token. Leave out sending, and Claude leaves reply drafts for a person to send.",
   "author": {
     "name": "HC Labs",
     "url": "https://colliedesk.com"
