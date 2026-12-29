@@ -5274,8 +5274,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * @description People only (an agent token gets 403 `person_only`). Runs the stored call once, as the approving person: their role, the workspace lock and every check of the route apply. The answer is 200 with the request (`approved` when the call succeeded, `failed` with `result_status` otherwise, for example 403 when the approver may not do it) and `result`, the call's own answer. When the answer holds a credential, a link or a payment page (new token, inbound secret, export, billing), `result` is shown here once and the request keeps only `result_status` and `result_note`. Approving an export (`GET /api/v1/export` or `POST /api/v1/export/link`) answers the export's one-time download link. `body` replaces the text of a reply draft; it is refused for any other request. A request that is decided or expired, or whose token was revoked, answers 409 and runs nothing; two approvals at once run the call once. A person whose role may not run the call gets 403 and the request keeps waiting (`approvable_by`). `cc` keeps only some of a reply draft's copies; it cannot add one. The approval finishes even if the approver's connection closes. `seen_reply_number` is the newest reply the approving person had on screen: when someone replied since, a reply draft answers 409 `reply_conflict` like `POST .../messages` and keeps waiting, so it can be read again and approved with the new number.
-         *     With `X-Colliedesk-Realm: operator` the route decides an operator request instead, for an operator's browser session only (no workspace credential, no operator token: 401 / 403 `person_only`): it needs `reauth_code`, and `secrets` carries the secrets the request names; they are used for this one call and never stored, and `confirm` carries the phrases a configuration change asks to type (400 `confirm_mismatch` names them in `error.guards`, and the request keeps waiting). An operator request's id answers 404 without the header; a workspace call answers 410 `agent_requests_removed`.
+         * @description Approves an operator request: a change an operator token asked for in the operator console. It needs `X-Colliedesk-Realm: operator` and an operator's browser session (an operator token gets 403 `person_only`; without an operator session, 401). `reauth_code` is the approver's authenticator code. The stored call runs once, as the approving operator, and finishes even if their connection closes. The answer is 200 with the request (`approved` when the call succeeded, `failed` with `result_status` otherwise) and `result`, the call's own answer. When the answer holds a credential, `result` is shown here once and the request keeps only `result_status`. A request that is decided or expired answers 409 `request_decided` and runs nothing; two approvals at once run the call once.
+         *     `secrets` carries the secrets the request names; they are used for this one call and never stored. `confirm` carries the phrases a configuration change asks to type (400 `confirm_mismatch` names them in `error.guards`, and the request keeps waiting).
+         *     A workspace has no requests to approve: an agent token acts at once with the permissions it holds and is refused without them. Without the realm header, a signed-in person gets 410 `agent_requests_removed` and a workspace agent token gets 403 `person_only`.
          */
         post: operations["approveAgentRequest"];
         delete?: never;
@@ -5295,7 +5296,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description People only. Refuses the request (a discarded reply draft); nothing runs, and it can never run later. With `X-Colliedesk-Realm: operator` it refuses an operator request (an operator's session, with `reauth_code`). */
+        /** @description Refuses an operator request; nothing runs, and it can never run later. It needs `X-Colliedesk-Realm: operator`, an operator's browser session and `reauth_code`. Without the realm header, a signed-in person gets 410 `agent_requests_removed` and a workspace agent token gets 403 `person_only`. */
         post: operations["rejectAgentRequest"];
         delete?: never;
         options?: never;
@@ -7367,7 +7368,7 @@ export interface paths {
         };
         /** @description The brand of the public help center: logo, favicon, website and contact links, colors and fonts, the header's tab labels, with the contrast `checks` of the colors it shows. A null color or font is the default; a null label shows `tab_defaults`. */
         get: operations["getHelpCenterTheme"];
-        /** @description Replace the brand of the public help center. A field left out or null goes back to its default, so send the whole theme (read it first). `home_label` and `solutions_label` are the exception that keeps: left out, each keeps what is saved (null or an empty string removes it), so a client that does not know them cannot remove them. `custom_css` is the other exception: it is required, and null or an empty string clears it; a body without it is refused (422 `validation_failed`, with `fields.custom_css`) and changes nothing, so a client that does not know the field, or an agent request filed before it existed, cannot remove the custom CSS. `contact_off` is kept as saved when left out (null turns the contact link back on). It needs `help_center:update` and `kb_articles:publish`; without either nothing changes (403 `permission_missing`). Every color pair must meet WCAG AA (4.5:1 for text, 3:1 for the primary color against the background): 422 `contrast_too_low` names each failing color in `fields` with a color that passes, and nothing is saved. A logo or favicon must be an image of the workspace's media library outside the trash (422 `media_not_found` otherwise); it is marked kept, so the library never deletes it while the help center names it. `custom_css` is checked as its schema says (422 `custom_css_refused`). A save changes `content_version`, so every page is new. */
+        /** @description Replace the brand of the public help center. A field left out or null goes back to its default, so send the whole theme (read it first). `home_label` and `solutions_label` are the exception that keeps: left out, each keeps what is saved (null or an empty string removes it), so a client that does not know them cannot remove them. `custom_css` is the other exception: it is required, and null or an empty string clears it; a body without it is refused (422 `validation_failed`, with `fields.custom_css`) and changes nothing, so a client that does not know the field cannot remove the custom CSS. `contact_off` is kept as saved when left out (null turns the contact link back on). It needs `help_center:update` and `kb_articles:publish`; without either nothing changes (403 `permission_missing`). Every color pair must meet WCAG AA (4.5:1 for text, 3:1 for the primary color against the background): 422 `contrast_too_low` names each failing color in `fields` with a color that passes, and nothing is saved. A logo or favicon must be an image of the workspace's media library outside the trash (422 `media_not_found` otherwise); it is marked kept, so the library never deletes it while the help center names it. `custom_css` is checked as its schema says (422 `custom_css_refused`). A save changes `content_version`, so every page is new. */
         put: operations["putHelpCenterTheme"];
         post?: never;
         delete?: never;
@@ -29837,12 +29838,6 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": {
-                    /** @description The edited text of a reply draft (Markdown) */
-                    body?: string;
-                    /** @description The copies to keep on a reply draft; only addresses the draft already copied (400 otherwise). */
-                    cc?: string[];
-                    /** @description Reply drafts only: the newest reply number on the approver's screen. */
-                    seen_reply_number?: number;
                     /** @description Operator realm: the approver's authenticator code */
                     reauth_code?: string;
                     /** @description Operator realm: the secrets the request names, used once */
@@ -29878,7 +29873,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            /** @description A workspace session or token (no operator realm header). Agent requests were removed (`agent_requests_removed`). */
+            /** @description A signed-in person's workspace call (no operator realm header). Agent requests were removed (`agent_requests_removed`). */
             410: {
                 headers: {
                     [name: string]: unknown;
@@ -29904,7 +29899,7 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": {
-                    /** @description Shown to the agent that asked */
+                    /** @description Accepted but not stored or shown */
                     reason?: string;
                     /** @description Operator realm: the approver's authenticator code */
                     reauth_code?: string;
@@ -29927,7 +29922,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            /** @description A workspace session or token (no operator realm header). Agent requests were removed (`agent_requests_removed`). */
+            /** @description A signed-in person's workspace call (no operator realm header). Agent requests were removed (`agent_requests_removed`). */
             410: {
                 headers: {
                     [name: string]: unknown;
