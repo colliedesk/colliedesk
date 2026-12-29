@@ -37,7 +37,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const show = (onApplied = vi.fn(), canManage = false, onWaiting?: (waiting: boolean) => void, placement: 'details' | 'timeline' = 'details') => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <AITriageCard conversationId={conversation} tags={tags} agents={agents} onApplied={onApplied} currentAgentId={me} timezone="UTC" canManage={canManage} onWaiting={onWaiting}
+    <AITriageCard conversationId={conversation} assigneeId={null} tags={tags} agents={agents} onApplied={onApplied} currentAgentId={me} timezone="UTC" canManage={canManage} onWaiting={onWaiting}
       placement={placement} />
   </QueryClientProvider>);
 
@@ -100,6 +100,30 @@ test('a teammate suggested over a rule’s choice names the rule, until someone 
   fireEvent.click(screen.getByRole('button', { name: 'Assign to Sam Rivera' }));
   await within(screen.getByRole('group', { name: 'Assignee' })).findByText('Assigned');
   expect(screen.queryByText(/Invoices to Kim/)).not.toBeInTheDocument();
+});
+
+test('once a person changed the assignee, the card reads again who chose it and drops the rule', async () => {
+  let rule: string | null = 'Invoices to Kim';
+  serve(() => ({ suggestion: suggestion({ assigned_by_rule: rule }), auto_applied: null }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const card = (assigneeId: string) => <QueryClientProvider client={client}>
+    <AITriageCard conversationId={conversation} assigneeId={assigneeId} tags={tags} agents={agents} onApplied={vi.fn()} currentAgentId={me} timezone="UTC" /></QueryClientProvider>;
+  const { rerender } = render(card(article));
+  expect(await screen.findByText('The rule “Invoices to Kim” chose who has it now.')).toBeInTheDocument();
+  // The server names no rule once a person assigned.
+  rule = null;
+  rerender(card(me));
+  await waitFor(() => expect(screen.queryByText(/Invoices to Kim/)).not.toBeInTheDocument());
+});
+
+test('one thing asked for shows too when someone took the ticket first or no field needs a change', async () => {
+  serve(() => ({ suggestion: suggestion({ ...empty, stale: { priority: null, assignee_agent_id: sam } }), auto_applied: null }));
+  const { unmount } = show();
+  expect(within(await screen.findByRole('list', { name: 'The customer asks for' })).getByText('Fix the office printer')).toBeInTheDocument();
+  unmount();
+  serve(() => ({ suggestion: suggestion(empty), auto_applied: null }));
+  show();
+  expect(within(await screen.findByRole('list', { name: 'The customer asks for' })).getByText('Fix the office printer')).toBeInTheDocument();
 });
 
 test('a teammate left over from what AI applied by itself is assigned with one button', async () => {

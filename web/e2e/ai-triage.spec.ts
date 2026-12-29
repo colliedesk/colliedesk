@@ -8,8 +8,8 @@ import { createWorkspaceWithSlug } from './support/workspace';
 const baseURL = servers.main;
 const headers = { Origin: baseURL };
 
-// triageModel stands in for an OpenAI-compatible provider: it names two things the customer asks for and suggests the tag "hardware", a tag the
-// team does not have, urgent, and Sam.
+// triageModel stands in for an OpenAI-compatible provider: it names two things the customer
+// asks for and suggests the tag "hardware", a tag the team does not have, urgent, and Sam.
 async function triageModel() {
   const prompts: string[] = [];
   const server = createServer((request, response) => {

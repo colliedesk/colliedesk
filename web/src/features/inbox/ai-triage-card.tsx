@@ -98,6 +98,8 @@ const failures: Record<string, string> = {
 
 interface AITriageCardProps {
   conversationId: string;
+  // Who has the conversation now: when it changes, the suggestion is read again.
+  assigneeId: string | null;
   tags: Tag[];
   agents: TeamMember[];
   // The signed-in agent, so an accepted suggestion says "you"; and the timezone its time is shown in.
@@ -147,7 +149,7 @@ const conversationsReadAfterAI = new Set<string>();
 // AITriageCard shows the conversation's newest AI triage suggestion: what the customer asks for, who should
 // take it with Assign, tags and priority with Accept, then Accept all or Dismiss, its reason and its sources.
 // A new ticket gets one by itself; a person can ask again. Nothing changes on the conversation until someone accepts.
-export function AITriageCard({ conversationId, tags, agents, currentAgentId, timezone = 'UTC', canManage = false, onApplied, onWaiting, placement = 'details' }: AITriageCardProps) {
+export function AITriageCard({ conversationId, assigneeId, tags, agents, currentAgentId, timezone = 'UTC', canManage = false, onApplied, onWaiting, placement = 'details' }: AITriageCardProps) {
   const client = useQueryClient();
   const key = ['ai-triage', conversationId];
   // While it is written the card reads it again every 3 s; a failed read stops that (Try again is the query's own).
@@ -169,6 +171,14 @@ export function AITriageCard({ conversationId, tags, agents, currentAgentId, tim
       onApplied();
     }
   }, [appliedId, onApplied]);
+  // The suggestion says when a rule chose who has the conversation. That ends when a person assigns it, here
+  // or in another browser, so a new assignee has the suggestion read again.
+  const readFor = useRef(assigneeId);
+  useEffect(() => {
+    if (readFor.current === assigneeId) return;
+    readFor.current = assigneeId;
+    void client.invalidateQueries({ queryKey: ['ai-triage', conversationId] });
+  }, [assigneeId, client, conversationId]);
   // The answer replaces the suggestion it is, which may be the newest one, the one AI applied, or both.
   const set = (next: AITriage) => client.setQueryData<{ suggestion: AITriage | null; auto_applied: AITriage | null }>(key, (current) => ({
     suggestion: !current?.suggestion || current.suggestion.id === next.id ? next : current.suggestion,
@@ -285,7 +295,7 @@ export function AITriageCard({ conversationId, tags, agents, currentAgentId, tim
       }
     }
     // They stay after someone took the ticket, for the person answering it; dismissed means they were wrong.
-    if (suggestion.outcome !== 'dismissed' && (anything || suggestion.needs.length > 1)) body = <><Needs needs={suggestion.needs} />{body}</>;
+    if (suggestion.outcome !== 'dismissed') body = <><Needs needs={suggestion.needs} />{body}</>;
   }
   // The time of what the heading says: when AI applied it (again), when it was undone, or when it came.
   const headingAt = !suggestion ? null : suggestion.status === 'ready' && undoneByAI(suggestion) ? suggestion.undone_at
