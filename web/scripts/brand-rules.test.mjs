@@ -278,3 +278,16 @@ test('Cancel, Discard and Dismiss are words, never a key', () => {
   expect(out.length).toBeGreaterThan(80);
   expect(out.filter(({ button }) => !/className="[^"]*(ghost|link-button|link-action|icon-button|danger-action)/.test(button)).map(({ f, button }) => `${f}:${button}`)).toEqual([]);
 });
+
+// The guideline names the colours people copy. They are the ones the app draws, in both themes.
+test('the main values in design.md are the values of the tokens', () => {
+  const guide = readFileSync(new URL('../../docs/internals/design.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  const [, light, dark] = guide.match(/Main values, light: (.*?) Dark: (.*?)\. /);
+  const [day, night] = read('styles/tokens.css').split(':root[data-theme="dark"]').map((css) => Object.fromEntries([...css.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6})/g)].map(([, name, hex]) => [name, hex])));
+  const names = { 'app background': '--surface-0', page: '--surface-0', panel: '--surface-1', text: '--text-1', 'primary action': '--accent', link: '--accent-text', 'focus (amber)': '--focus', focus: '--focus' };
+  for (const [theme, words, tokens] of [['light', light, day], ['dark', dark, night]]) {
+    const said = [...words.matchAll(/([a-z ()]+?) `(#[0-9a-f]{6})`/g)].map(([, name, hex]) => [name.trim(), hex]);
+    expect(said.length, theme).toBeGreaterThanOrEqual(5);
+    for (const [name, hex] of said) expect(`${name} ${hex}`, theme).toBe(`${name} ${tokens[names[name]]}`);
+  }
+});
