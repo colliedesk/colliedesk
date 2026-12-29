@@ -126,6 +126,12 @@ test('one thing asked for shows too when someone took the ticket first or no fie
   expect(within(await screen.findByRole('list', { name: 'The customer asks for' })).getByText('Fix the office printer')).toBeInTheDocument();
 });
 
+test('on a phone, one thing asked for shows too when someone took the ticket first', async () => {
+  serve(() => ({ suggestion: suggestion({ ...empty, stale: { priority: null, assignee_agent_id: sam } }), auto_applied: null }));
+  show(vi.fn(), false, undefined, 'timeline');
+  expect(within(await screen.findByRole('list', { name: 'The customer asks for' })).getByText('Fix the office printer')).toBeInTheDocument();
+});
+
 test('a teammate left over from what AI applied by itself is assigned with one button', async () => {
   const left = appliedByAI({ assignee_agent_id: sam, skipped: {} });
   serve(() => ({ suggestion: left, auto_applied: left }));

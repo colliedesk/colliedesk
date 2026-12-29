@@ -319,7 +319,7 @@ export function AITriageCard({ conversationId, assigneeId, tags, agents, current
   // On the timeline: the whole suggestion only while there is one to act on, and a line for what AI
   // applied by itself (which a newer suggestion asked for by hand does not hide).
   const auto = latest.data?.auto_applied ?? null;
-  const named = suggestion !== null && (suggestion.needs.length > 1 || suggestion.tag_ids.length > 0 || suggestion.priority !== null || suggestion.assignee_agent_id !== null);
+  const named = suggestion !== null && (suggestion.needs.length > 0 || suggestion.tag_ids.length > 0 || suggestion.priority !== null || suggestion.assignee_agent_id !== null);
   const showCard = suggestion !== null && (writing(suggestion) || (suggestion.status === 'ready' && (named || undoneByAI(suggestion))
     && !['dismissed', 'superseded', 'expired'].includes(suggestion.outcome ?? '')));
   return <>
