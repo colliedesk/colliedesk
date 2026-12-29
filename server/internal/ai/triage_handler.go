@@ -207,7 +207,11 @@ func answeredHere(ctx context.Context, tx pgx.Tx, workspaceID, conversationID st
 		var name string
 		var count int
 		err := row.Scan(&name, &count)
-		return fmt.Sprintf("%s: %d messages in the last %d days", oneLine(name), count, triageAnsweredDays), err
+		messages := "messages"
+		if count == 1 {
+			messages = "message"
+		}
+		return fmt.Sprintf("%s: %d %s in the last %d days", oneLine(name), count, messages, triageAnsweredDays), err
 	})
 }
 

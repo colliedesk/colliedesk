@@ -186,7 +186,7 @@ func TestTheSuggestionReadsWhoAnsweredInTheChatTheTicketCameFrom(t *testing.T) {
 	d.run(t)
 	prompt := d.triageRequests()[0].Messages[0].Text
 	section, _, _ := strings.Cut(prompt, "</answered_here>")
-	if !strings.Contains(section, "<answered_here>\nSam") || !strings.Contains(section, ": 2 messages in the last 30 days\nAna: 1 messages") {
+	if !strings.Contains(section, "<answered_here>\nSam") || !strings.Contains(section, ": 2 messages in the last 30 days\nAna: 1 message in") {
 		t.Fatalf("prompt = %s", prompt)
 	}
 	for _, never := range []string{"Long gone", "Someone else", "Kim: ", "Sam <R>"} {

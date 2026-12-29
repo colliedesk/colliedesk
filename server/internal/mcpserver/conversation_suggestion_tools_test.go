@@ -176,3 +176,30 @@ func TestTheNextStepNamesOnlyToolsAClientSeesByDefault(t *testing.T) {
 	change(`UPDATE ai_triage_suggestions SET assignee_agent_id=NULL WHERE conversation_id=$1`, conversation)
 	check("nobody has it")
 }
+
+// Once a person gave the ticket to someone, the next step does not ask again who takes it: it goes on to
+// the answer, then waits.
+func TestTheNextStepDoesNotReopenAnAssignmentAPersonMade(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Decided Desk", "admin@decided.example.com")
+	conversation, _, _, _ := e.suggestedTicket(w)
+	var lee string
+	if err := e.pool.QueryRow(context.Background(), `INSERT INTO agents(workspace_id,email,display_name,role) VALUES($1,'lee@needs.example.com','Lee Park','agent') RETURNING id::text`, w.id).Scan(&lee); err != nil {
+		t.Fatal(err)
+	}
+	session := e.connect(w.send, "")
+	e.ok(session, "colliedesk_conversation_update", map[string]any{"conversation_id": conversation, "assignee": lee})
+	read := func() map[string]any {
+		got, _ := e.ok(session, "colliedesk_conversation_get", map[string]any{"conversation_id": conversation})["suggestion"].(map[string]any)
+		return got
+	}
+	got := read()
+	step, _ := got["next_step"].(string)
+	if got["assignee"] != nil || got["reason"] != nil || strings.Contains(step, "Sam") || !strings.Contains(step, "Lee Park has this conversation") || !strings.Contains(step, "colliedesk_reply_send") {
+		t.Fatalf("after a person assigned Lee = %v", got)
+	}
+	e.ok(session, "colliedesk_reply_send", map[string]any{"conversation_id": conversation, "body": "Done.", "seen_reply_number": 0})
+	if step, _ = read()["next_step"].(string); !strings.Contains(step, "wait for the customer") {
+		t.Fatalf("after the reply = %s", step)
+	}
+}

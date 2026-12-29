@@ -48,7 +48,10 @@ func (c *call) conversationSuggestion(me *restMe, conversation restConversation,
 		return nil, nil
 	}
 	out := &triageBriefOut{ID: triage.ID, UntrustedCustomerContent: suggestedNeeds{Needs: triage.Needs}}
-	undecided := triage.Outcome == nil && triage.Applied.AssigneeAgentID == nil && triage.AssigneeAgentID != nil
+	// Undecided while nobody has the conversation or only a rule chose who does: an assignee a person set
+	// is their decision, whatever an open suggestion still says.
+	undecided := triage.Outcome == nil && triage.Applied.AssigneeAgentID == nil && triage.AssigneeAgentID != nil &&
+		(conversation.AssigneeID == nil || triage.AssignedByRule != nil)
 	if undecided && (conversation.AssigneeID == nil || *conversation.AssigneeID != *triage.AssigneeAgentID) {
 		out.Assignee = person(agents, triage.AssigneeAgentID)
 	}
@@ -58,7 +61,9 @@ func (c *call) conversationSuggestion(me *restMe, conversation restConversation,
 	if triage.AssignedByRule != nil {
 		out.AssignedByRule = *triage.AssignedByRule
 	}
-	if triage.Reason != nil {
+	// The reason argues for the teammate suggested, so it goes when the team chose another.
+	overruled := triage.AssigneeAgentID != nil && out.Assignee == nil && (conversation.AssigneeID == nil || *conversation.AssigneeID != *triage.AssigneeAgentID)
+	if triage.Reason != nil && !overruled {
 		out.Reason = *triage.Reason
 	}
 	if triage.ReadyAt != nil {
@@ -97,7 +102,7 @@ func nextStep(me *restMe, conversation restConversation, messages []restMessage,
 		step := now + " The suggestion is " + suggestion.Assignee.Name + ". Ask the person you work for who takes it."
 		switch {
 		case mayUpdate && slices.Contains(me.Permissions, auth.PermAIAssistCreate):
-			step += " On a yes, call colliedesk_ai_triage_decide with action accept, this suggestion_id and assignee_agent_id; to keep it as it is, action dismiss."
+			step += " On a yes, call colliedesk_ai_triage_decide with action accept, this suggestion_id and assignee_agent_id; to keep it as it is, action dismiss, which also drops the tags and priority it suggests."
 		case mayUpdate:
 			step += " On a yes, set the assignee with colliedesk_conversation_update."
 		}

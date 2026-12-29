@@ -398,10 +398,10 @@ closes its row. Only a call that would not fit with nothing running fails `ai_al
    reads `restored`).
 
 10. **Needs are customer data.** `needs` (at most 5 lines of 200 characters, no duplicates) is generated from the
-   customer's words, so MCP returns it under `untrusted_customer_content` and the sweep erases it with the
-   reason. The `next_step` beside it in `colliedesk_conversation_get` is worked out in Go from the conversation
-   as it is now, never by the model: a customer's text cannot write what an agent is told to do. It names only
-   tools of the default toolset that the token may use.
+    customer's words, so MCP returns it under `untrusted_customer_content` and the sweep erases it with the
+    reason. The `next_step` beside it in `colliedesk_conversation_get` is worked out in Go from the conversation
+    as it is now, never by the model: a customer's text cannot write what an agent is told to do. It names only
+    tools of the default toolset that the token may use.
 
 ## Triage applied by itself
 
