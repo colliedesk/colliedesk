@@ -1593,6 +1593,7 @@ type AITriage struct {
 	TagIDs             []string        `json:"tag_ids"`
 	Priority           *string         `json:"priority"`
 	AssigneeAgentID    *string         `json:"assignee_agent_id"`
+	Needs              json.RawMessage `json:"needs"`
 	Reason             *string         `json:"reason"`
 	Sources            json.RawMessage `json:"sources"`
 	Base               json.RawMessage `json:"base"`

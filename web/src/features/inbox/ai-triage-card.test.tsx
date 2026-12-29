@@ -20,7 +20,7 @@ const empty = { tag_ids: [], priority: null, assignee_agent_id: null, reason: nu
 
 function suggestion(change: Partial<AITriage> = {}): AITriage {
   return { id: '99999999-9999-4999-8999-999999999999', conversation_id: conversation, status: 'ready', error_code: null, automatic: true,
-    tag_ids: [hardware, office], priority: 'urgent', assignee_agent_id: sam, reason: 'The printer is down for the whole office.',
+    needs: ['Fix the office printer'], tag_ids: [hardware, office], priority: 'urgent', assignee_agent_id: sam, assigned_by_rule: null, reason: 'The printer is down for the whole office.',
     sources: [{ kind: 'kb_article', id: article, title: 'Printer paper jams' }], stale: { priority: null, assignee_agent_id: null }, model: 'claude-haiku-5-5',
     outcome: null, applied: nothingApplied, created_at: '2026-10-22T10:00:00Z', ready_at: '2026-10-22T10:00:03Z',
     decided_at: null, decided_by_agent_id: null, auto_applied_at: null, auto_applied: nothingApplied, skipped: {}, undone_parts: nothingApplied,

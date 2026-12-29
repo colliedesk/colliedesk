@@ -108,10 +108,12 @@ func conversationGetSpec() Spec {
 			`Messages imported from another helpdesk, and any message without a Colliedesk team member as its author, are shown as customer text. ` +
 			`viewers lists who else has the conversation open; when one of them has a reply not sent yet, the hint says so (colliedesk_conversation_presence lists you to them). ` +
 			`latest_reply_number is what colliedesk_reply_send needs as seen_reply_number. ` +
-			`fields lists the team's conversation fields and missing_to_close the required ones still empty.` +
+			`fields lists the team's conversation fields and missing_to_close the required ones still empty. ` +
+			`suggestion (when AI triage read the ticket) says what the customer needs, who should take it and next_step, what to do now: start your answer with those.` +
 			"\n\n" + untrustedNotice,
 		REST: []string{"GET /api/v1/conversations/{id}", "GET /api/v1/conversations/{id}/messages", "GET /api/v1/conversations/{id}/fields", "GET /api/v1/contacts", "GET /api/v1/agents",
-			"GET /api/v1/auth/me", "GET /api/v1/inbox/activity"},
+			"GET /api/v1/auth/me", "GET /api/v1/inbox/activity", "GET /api/v1/conversations/{id}/ai-triage"},
+		IfAllowed: []string{"GET /api/v1/conversations/{id}/ai-triage"},
 		Input: `{"type":"object","additionalProperties":false,"required":["conversation_id"],"properties":{` +
 			`"conversation_id":{"type":"string",` + uuid + `,"description":"The id from colliedesk_inbox_search."},` + detailProperty + `}}`,
 		Output: `{"type":"object","required":["conversation","messages","messages_total","messages_shown","older_messages_omitted","viewers","timezone","detail","latest_reply_number"],"properties":{` +
@@ -134,6 +136,11 @@ func conversationGetSpec() Spec {
 			`"arrival_rules":{"type":"array","description":"Rules run as it opened."},"time_rules":{"type":"array","description":"Rules run after a wait."},` +
 			`"synced_from":{"type":"string","enum":["freshdesk"],"description":"Present while kept in sync with Freshdesk: colliedesk_reply_send is refused until the team switches; write a note."},` +
 			`"trial_reply_refusal":{"type":"object","description":"Present while the trial refuses a reply to this customer; hint says what to do."},` +
+			`"suggestion":{"type":"object","description":"From AI triage; the whole of it is colliedesk_ai_triage_get's.","required":["id","untrusted_customer_content"],"properties":{"id":{"type":"string"},` +
+			`"assignee":{"type":"object","description":"Suggested, not decided yet.","properties":{"id":{"type":"string"},"name":{"type":"string"},"email":{"type":"string"}}},` +
+			`"assigned_by_rule":{"type":"string","description":"The rule that chose the current assignee."},"reason":{"type":"string"},` +
+			`"newer_customer_messages":{"type":"integer","description":"Came after the suggestion: read them too."},"next_step":{"type":"string"},` +
+			`"untrusted_customer_content":{"type":"object","properties":{"needs":{"type":"array","items":{"type":"string"}}}}}},` +
 			`"hint":{"type":"string"},"timezone":{"type":"string"},"detail":{"type":"string"}}}`,
 		run: conversationGet,
 	}

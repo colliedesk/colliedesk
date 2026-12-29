@@ -30,16 +30,20 @@ const triageBase = `(SELECT jsonb_build_object('priority',c.priority,'assignee_a
 // triageExpiry is how long a ready suggestion waits for a decision.
 const triageExpiry = 7 * 24 * time.Hour
 
-// Triage is one AI triage suggestion: tags, a priority and an assignee for a conversation.
+// Triage is one AI triage suggestion: what the customer needs, and tags, a priority and an assignee for a conversation.
 type Triage struct {
-	ID               string        `json:"id"`
-	ConversationID   string        `json:"conversation_id"`
-	Status           string        `json:"status"`
-	ErrorCode        *string       `json:"error_code"`
-	Automatic        bool          `json:"automatic"`
-	TagIDs           []string      `json:"tag_ids"`
-	Priority         *string       `json:"priority"`
-	AssigneeAgentID  *string       `json:"assignee_agent_id"`
+	ID             string  `json:"id"`
+	ConversationID string  `json:"conversation_id"`
+	Status         string  `json:"status"`
+	ErrorCode      *string `json:"error_code"`
+	Automatic      bool    `json:"automatic"`
+	// Needs are what the customer asks the team for, one line each; empty when nothing, or once erased.
+	Needs           []string `json:"needs"`
+	TagIDs          []string `json:"tag_ids"`
+	Priority        *string  `json:"priority"`
+	AssigneeAgentID *string  `json:"assignee_agent_id"`
+	// AssignedByRule names the rule that gave the conversation its assignee, while nobody has changed it.
+	AssignedByRule   *string       `json:"assigned_by_rule"`
 	Reason           *string       `json:"reason"`
 	Sources          []DraftSource `json:"sources"`
 	Stale            TriageStale   `json:"stale"`
@@ -98,19 +102,23 @@ const triageColumns = `s.id::text,s.conversation_id::text,
 	ARRAY(SELECT x.id::text FROM unnest(s.tag_ids) WITH ORDINALITY x(id,n) WHERE EXISTS (SELECT 1 FROM tags g WHERE g.workspace_id=s.workspace_id AND g.id=x.id) ORDER BY x.n),
 	s.priority,
 	(SELECT a.id::text FROM agents a WHERE a.workspace_id=s.workspace_id AND a.id=s.assignee_agent_id AND a.deactivated_at IS NULL),s.reason,s.sources,s.stale,s.model,s.outcome,s.applied,s.created_at,s.ready_at,s.decided_at,s.decided_by_agent_id::text,
-	s.auto_applied_at,s.auto_applied,s.skipped,s.undone_parts,s.kept,s.undone_at,s.undone_by_agent_id::text
+	s.auto_applied_at,s.auto_applied,s.skipped,s.undone_parts,s.kept,s.undone_at,s.undone_by_agent_id::text,
+	s.needs,(SELECT ` + assignedByRule + ` FROM conversations cv WHERE cv.workspace_id=s.workspace_id AND cv.id=s.conversation_id)
 	FROM ai_triage_suggestions s LEFT JOIN ai_tasks t ON t.workspace_id=s.workspace_id AND t.id=s.task_id`
 
 func scanTriage(row pgx.Row) (Triage, error) {
 	var t Triage
 	err := row.Scan(&t.ID, &t.ConversationID, &t.Status, &t.ErrorCode, &t.Automatic, &t.TagIDs, &t.Priority, &t.AssigneeAgentID, &t.Reason, &t.Sources, &t.Stale, &t.Model,
 		&t.Outcome, &t.Applied, &t.CreatedAt, &t.ReadyAt, &t.DecidedAt, &t.DecidedByAgentID,
-		&t.AutoAppliedAt, &t.AutoApplied, &t.Skipped, &t.UndoneParts, &t.Kept, &t.UndoneAt, &t.UndoneByAgentID)
+		&t.AutoAppliedAt, &t.AutoApplied, &t.Skipped, &t.UndoneParts, &t.Kept, &t.UndoneAt, &t.UndoneByAgentID, &t.Needs, &t.AssignedByRule)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Triage{}, ErrTriageNotFound
 	}
 	if err != nil {
 		return Triage{}, err
+	}
+	if t.Needs == nil {
+		t.Needs = []string{}
 	}
 	if t.TagIDs == nil {
 		t.TagIDs = []string{}

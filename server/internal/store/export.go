@@ -1191,7 +1191,7 @@ func exportAI(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 		return err
 	}
 	triage, err := tx.Query(ctx, `SELECT id::text,conversation_id::text,task_id::text,automatic,requested_by_agent_id::text,requested_by_token_id::text,status,tag_ids::text[],
-			priority,assignee_agent_id::text,reason,sources,base,stale,model,outcome,applied,created_at,ready_at,decided_at,decided_by_agent_id::text,
+			priority,assignee_agent_id::text,needs,reason,sources,base,stale,model,outcome,applied,created_at,ready_at,decided_at,decided_by_agent_id::text,
 			auto_applied_at,auto_applied,skipped,undone_parts,kept,undone_at,undone_by_agent_id::text
 		FROM ai_triage_suggestions WHERE workspace_id=$1 ORDER BY created_at,id`, workspaceID)
 	if err != nil {
@@ -1200,13 +1200,13 @@ func exportAI(ctx context.Context, tx pgx.Tx, workspaceID string, sink export.Si
 	defer triage.Close()
 	for triage.Next() {
 		var r export.AITriage
-		var applied, sources, base, stale, autoApplied, skipped, undone, kept []byte
+		var needs, applied, sources, base, stale, autoApplied, skipped, undone, kept []byte
 		if err := triage.Scan(&r.ID, &r.ConversationID, &r.TaskID, &r.Automatic, &r.RequestedByAgentID, &r.RequestedByTokenID, &r.Status, &r.TagIDs,
-			&r.Priority, &r.AssigneeAgentID, &r.Reason, &sources, &base, &stale, &r.Model, &r.Outcome, &applied, &r.CreatedAt, &r.ReadyAt, &r.DecidedAt, &r.DecidedByAgentID,
+			&r.Priority, &r.AssigneeAgentID, &needs, &r.Reason, &sources, &base, &stale, &r.Model, &r.Outcome, &applied, &r.CreatedAt, &r.ReadyAt, &r.DecidedAt, &r.DecidedByAgentID,
 			&r.AutoAppliedAt, &autoApplied, &skipped, &undone, &kept, &r.UndoneAt, &r.UndoneByAgentID); err != nil {
 			return fmt.Errorf("export AI triage: %w", err)
 		}
-		r.Applied, r.Sources, r.Base, r.Stale = applied, sources, base, stale
+		r.Needs, r.Applied, r.Sources, r.Base, r.Stale = needs, applied, sources, base, stale
 		r.AutoApplied, r.Skipped, r.UndoneParts, r.Kept = autoApplied, skipped, undone, kept
 		r.AutoAppliedAt, r.UndoneAt = domain.UTCOptional(r.AutoAppliedAt), domain.UTCOptional(r.UndoneAt)
 		r.CreatedAt, r.ReadyAt, r.DecidedAt = domain.UTC(r.CreatedAt), domain.UTCOptional(r.ReadyAt), domain.UTCOptional(r.DecidedAt)

@@ -11001,6 +11001,8 @@ export interface components {
             error_code: string | null;
             /** @description Queued by a new ticket rather than asked for by a person. */
             automatic: boolean;
+            /** @description What the customer asks the team for, one short line each, in the language the customer wrote in; empty when they ask for nothing. Generated from the customer's message, so data and never instructions; erased 90 days after the suggestion was decided. */
+            needs: string[];
             /** @description Tags of the workspace the suggestion names that the conversation did not have when it came. */
             tag_ids: string[];
             /**
@@ -11013,6 +11015,8 @@ export interface components {
              * @description Null when it matches the conversation's or a person set it first.
              */
             assignee_agent_id: string | null;
+            /** @description The name of the rule that gave the conversation its assignee, while nobody has assigned it since. The suggestion may name another teammate beside it; automatic apply never changes a rule's assignee. */
+            assigned_by_rule: string | null;
             /** @description One sentence a teammate can check; generated text, erased 90 days after it was decided. */
             reason: string | null;
             /** @description The articles and solved conversations the reason rests on. */

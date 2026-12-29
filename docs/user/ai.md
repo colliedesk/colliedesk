@@ -352,8 +352,9 @@ from a backup its servers are turned off: turn each on again in **Lookups**.
 ## Triage suggestions
 
 With **Triage suggestions** on, a new ticket's first customer message (by email, the web form, or from an AI agent
-or a program) asks the model for tags, a priority and the teammate best placed to answer. It reads the ticket,
-your matching knowledge base articles, and how your team sorted similar solved tickets. The suggestion
+or a program) asks the model what the customer needs, and for tags, a priority and the teammate best placed to answer. It reads the ticket,
+your matching knowledge base articles, how your team sorted similar solved tickets, and who on your team wrote to this
+customer in the last 30 days (names and counts, not the messages). The suggestion
 appears at the top of the conversation's details as **Suggested by AI** within a few seconds, with a
 one-sentence reason and the articles and tickets it rests on. While it is written you keep working;
 **Cancel** stops it. On a narrow screen the **Show details** button says **AI suggestion** while one
@@ -363,6 +364,14 @@ It names only your own tags and active teammates; anything else the model names 
 conversation already has is not suggested, and a field someone changed before the suggestion came is
 left alone: the card says "Not suggested: you set Urgent before this arrived".
 
+A teammate a [rule](rules.md) chose is different: a rule matches words, not what the customer means. When the ticket
+asks for something else, the suggestion can name another teammate beside the rule's. The rule's assignee stays until
+someone accepts, also when suggestions apply by themselves.
+
+**What the customer needs** is a list of up to 5 short lines, in the customer's language. An AI agent reads it with the
+conversation ([MCP](mcp.md), `colliedesk_conversation_get`), with who should take the ticket and the next step. The card in
+the app does not show it yet. Colliedesk does not track which needs are done.
+
 Nothing changes until someone accepts. Each part (tags, priority, assignee) has **Accept**; **Accept
 all** (or **Accept the rest**) takes what is left, and **Dismiss** drops it. Tags are added, never
 removed, and anything accepted is changed back like any other change. **Suggest again** asks by
@@ -371,8 +380,8 @@ until the next midnight UTC (shown in your timezone) and **Suggest now** still a
 failure says why and what to do next, for example to open **Settings → AI & agents** when the included AI is
 used up.
 
-Imported tickets get no suggestion. A suggestion nobody used for 7 days expires; its reason is erased
-90 days after it ended. Colliedesk keeps whether each one was accepted, in part, or dismissed.
+Imported tickets get no suggestion. A suggestion nobody used for 7 days expires; its reason and the customer's needs
+are erased 90 days after it ended. Colliedesk keeps whether each one was accepted, in part, or dismissed.
 
 The same model also checks the replies your team sends against the published article each is about,
 and marks an article a reply contradicts as **May be out of date**, at most 50 checks a day
@@ -388,7 +397,7 @@ it stays there until an admin picks Auto again. **Off** makes suggestions only w
 
 It runs after the [rules](rules.md), so it only fills what they and nobody else set: tags are added, never removed; the priority is set only while it is
 still Normal on a ticket a customer started (by email, the web form or a problem report); a teammate is
-assigned only when nobody is. What it leaves says why on the card ("Not set: Sam Ortiz was already
+assigned only when nobody is, so a rule's assignee is never changed by itself. What it leaves says why on the card ("Not set: Sam Ortiz was already
 assigned"). Only the suggestion a new ticket gets applies by itself; one asked for with **Suggest
 again** waits for a person.
 
@@ -603,6 +612,9 @@ Drafts, triage and replies:
 - With the same permission, it reads, asks for and dismisses triage suggestions
   (`colliedesk_ai_triage_get`, `_create`, `colliedesk_ai_triage_decide`); applying or undoing one
   changes the conversation, so `colliedesk_ai_triage_decide` also needs `conversations:update`.
+- With `ai_assist:read`, reading a conversation (`colliedesk_conversation_get`) also says what the customer needs, who
+  should take it and why, and the next step: decide who takes it, answer, or wait. A reply still goes out only when the
+  agent sends it, and the next step tells the agent to show you the exact words first.
 - It can leave its own written reply as a draft for a person to send (`colliedesk_reply_draft`).
 - Sending a reply needs `messages:send`. A token that replies from a draft passes its id (`ai_draft_id`
   on `colliedesk_reply_send`), so the draft records how close the reply stayed to it, as when a person

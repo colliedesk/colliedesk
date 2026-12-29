@@ -10,8 +10,8 @@ const priority = z.enum(['low', 'normal', 'high', 'urgent']);
 const triageSet = z.object({ tag_ids: z.array(z.string().uuid()), priority: z.string().nullable(), assignee_agent_id: z.string().uuid().nullable() });
 export const aiTriageSchema = z.object({
   id: z.string().uuid(), conversation_id: z.string().uuid(), status: z.enum(['queued', 'running', 'ready', 'failed', 'cancelled']),
-  error_code: z.string().nullable(), automatic: z.boolean(), tag_ids: z.array(z.string().uuid()), priority: priority.nullable(),
-  assignee_agent_id: z.string().uuid().nullable(), reason: z.string().nullable(), sources: z.array(aiSourceSchema),
+  error_code: z.string().nullable(), automatic: z.boolean(), needs: z.array(z.string()), tag_ids: z.array(z.string().uuid()), priority: priority.nullable(),
+  assignee_agent_id: z.string().uuid().nullable(), assigned_by_rule: z.string().nullable(), reason: z.string().nullable(), sources: z.array(aiSourceSchema),
   stale: z.object({ priority: priority.nullable(), assignee_agent_id: z.string().uuid().nullable() }), model: z.string().nullable(),
   outcome: z.enum(['accepted', 'partly_accepted', 'dismissed', 'superseded', 'expired', 'auto_applied', 'undone']).nullable(),
   applied: triageSet,

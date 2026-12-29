@@ -76,6 +76,8 @@ type conversationGetOut struct {
 	// Fields are the conversation fields that apply, and MissingToClose the required ones still empty.
 	Fields         []conversationFieldOut `json:"fields,omitempty"`
 	MissingToClose []string               `json:"missing_to_close,omitempty"`
+	// Suggestion is what the newest AI triage suggestion says of it; left out when there is nothing to say.
+	Suggestion *triageBriefOut `json:"suggestion,omitempty"`
 }
 
 // trialRefusalOut is the API's trial_reply_refusal; its words are in the hint.
@@ -171,6 +173,9 @@ func conversationGet(c *call, arguments map[string]any) (any, error) {
 	out.ArrivalRules = conversation.ArrivalRules
 	out.TimeRules = conversation.TimeRules
 	out.SyncedFrom = conversation.SyncedFrom
+	if out.Suggestion, err = c.conversationSuggestion(me, conversation, thread.Items, agents); err != nil {
+		return nil, err
+	}
 	var hints []string
 	if out.SyncedFrom != nil {
 		hints = append(hints, `This conversation is kept in sync with Freshdesk: the team still answers it there, so colliedesk_reply_send is refused until an admin switches (colliedesk_import_switch). Write a note with colliedesk_note_add instead.`)
