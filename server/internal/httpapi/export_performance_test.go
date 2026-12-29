@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -13,11 +15,30 @@ import (
 	"time"
 )
 
+// exportMemoryProcess marks the child process that measures the export on its own.
+const exportMemoryProcess = "COLLIEDESK_TEST_EXPORT_MEMORY_PROCESS"
+
 // A 2,000-conversation workspace with 23,000 messages, one 3,000-message HTML thread and 4,000 attachments exports to tens of
 // megabytes; the server must start answering at once and never hold the archive in memory.
 func TestExportOfALargeWorkspaceStartsFastAndStaysInConstantMemory(t *testing.T) {
 	if testing.Short() {
 		t.Skip("seeds a large workspace")
+	}
+	// The collector lets garbage grow with the whole heap, so what earlier tests left in this process adds to
+	// the growth measured here: the same export read 6 MiB alone and 13 to 23 MiB beside 50 MiB held by others.
+	// A process of its own starts from the same small heap wherever the test runs in the suite.
+	if os.Getenv(exportMemoryProcess) == "" {
+		child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1", "-test.v")
+		child.Env = append(os.Environ(), exportMemoryProcess+"=1")
+		output, err := child.CombinedOutput()
+		t.Logf("%s", output)
+		if err != nil {
+			t.Fatalf("the export measured in its own process: %v", err)
+		}
+		if !strings.Contains(string(output), "--- PASS: "+t.Name()) {
+			t.Fatal("the process of its own did not run the measurement")
+		}
+		return
 	}
 	api, service, pool, storage := testAPIWithStorage(t)
 	admin := createSession(t, api, service, "Export Large", "admin@export-large.example.com")
