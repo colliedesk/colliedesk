@@ -15,7 +15,7 @@
 }
 .md-block { --control: 28px; flex: none; width: 8.5rem; font-size: var(--fs-small); }
 .md-sep { flex: none; width: 1px; height: 18px; margin: 0 var(--space-1); background: var(--line); }
-.md-tool { --control: 28px; flex: none; width: 28px; padding: 0; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2); }
+.md-tool { --control: 28px; flex: none; width: 28px; padding: 0; border-color: transparent; background: transparent; --key: initial; box-shadow: none; color: var(--text-2); }
 .md-tool:hover:not(:disabled) { border-color: transparent; color: var(--text-1); }
 .md-tool[aria-pressed="true"] { background: var(--surface-3); color: var(--text-1); }
 .md-grow { flex: 1; }

@@ -59,7 +59,7 @@
 .workspace-name[data-tip]::after { left: 0; translate: 0 0; width: max-content; max-width: calc(var(--sidebar-user-width, 248px) - 56px); white-space: normal; }
 .quick-start { position: relative; flex: none; display: flex; }
 :is(.quick-start-button, .sidebar-new) { position: relative; flex: none; width: var(--control); height: var(--control); padding: 0; border-color: transparent;
-  background: transparent; box-shadow: none; color: var(--text-1); }
+  background: transparent; --key: initial; color: var(--text-1); }
 :is(.quick-start-button, .sidebar-new):hover:not(:disabled) { border-color: transparent; background: var(--surface-2); }
 .quick-start-button[aria-pressed="true"], .quick-start-button[aria-pressed="true"]:hover:not(:disabled) { background: var(--surface-3); }
 .quick-start-button svg { width: 16px; height: 16px; }
@@ -101,7 +101,7 @@
 /* Desktop: the sidebar's width is the person's (sidebar-layout.ts): dragged at its edge, or folded into the icon rail. */
 .rail-head { flex: none; display: flex; align-items: center; gap: var(--space-1); min-width: 0; height: 48px; margin-bottom: var(--space-2); padding: 0 var(--space-1); }
 .rail-head .workspace-name { margin-left: var(--space-1); }
-.sidebar-toggle { flex: none; width: var(--control); padding: 0; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-3); }
+.sidebar-toggle { flex: none; width: var(--control); padding: 0; border-color: transparent; background: transparent; --key: initial; box-shadow: none; color: var(--text-3); }
 .sidebar-toggle:hover:not(:disabled) { border-color: transparent; background: var(--surface-2); color: var(--text-1); }
 .sidebar-toggle svg { width: 16px; height: 16px; transform: scaleX(-1); }   /* the panel on the left */
 .sidebar-toggle[data-tip]::after { left: auto; right: 0; translate: 0 0; }   /* under the button, inside the sidebar: it never scrolls sideways */
@@ -153,7 +153,7 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
 @media (max-width: 44rem) { .rail-head { display: contents; } }
 /* The person at the foot of the sidebar (name, and the address under it) opens the account menu. */
 .account-menu { position: relative; }
-.rail-avatar { width: 100%; height: var(--control); justify-content: flex-start; gap: var(--space-2); padding: 0 var(--space-2); border-color: transparent; background: transparent; box-shadow: none; }
+.rail-avatar { width: 100%; height: var(--control); justify-content: flex-start; gap: var(--space-2); padding: 0 var(--space-2); border-color: transparent; background: transparent; --key: initial; box-shadow: none; }
 .rail-avatar:hover:not(:disabled) { border-color: transparent; background: var(--surface-2); }
 .rail-avatar .avatar { width: 20px; height: 20px; font-size: 9px; }
 .current-user { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
@@ -172,7 +172,7 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
 .account-popover .error-copy { padding-block: 0; }
 .account-item {
   display: flex; align-items: center; justify-content: flex-start; gap: var(--space-2); width: 100%; height: var(--control); border: 0; border-radius: var(--radius);
-  background: transparent; box-shadow: none; padding: 0 var(--space-2); color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; line-height: 20px; text-align: left;
+  background: transparent; --key: initial; box-shadow: none; padding: 0 var(--space-2); color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; line-height: 20px; text-align: left;
 }
 .account-item svg { flex: none; color: var(--text-3); }
 .account-item:hover:not(:disabled), .account-item:focus-visible { background: var(--surface-2); color: var(--text-1); }
@@ -481,6 +481,6 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
 /* Serif is for page titles; an h2 in a settings header (AI empty state) is sans. */
 .settings-page header > h2 { font-family: var(--font-sans); letter-spacing: 0; }
 /* "Show all" under the groups of the sidebar reads as the links above it (sidebar-groups.tsx, a lazy part; a CSS file of its own would be listed in the first bundle). */
-.sidebar-section button.rail-link { width: 100%; justify-content: flex-start; border-color: transparent; background: none; box-shadow: none; text-align: left; }
+.sidebar-section button.rail-link { width: 100%; justify-content: flex-start; border-color: transparent; background: none; --key: initial; text-align: left; }
 .sidebar-section button.rail-link:hover:not(:disabled) { border-color: transparent; background: var(--surface-2); }
 .sidebar-section button.rail-link > .view-mark { visibility: hidden; }

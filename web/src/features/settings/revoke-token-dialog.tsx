@@ -10,7 +10,7 @@ export function RevokeTokenDialog({ session, onClose, onRevoke }: { session: Ses
   return (
     <Dialog alert title={text.revokeTitle(session.label)} closeLabel={text.cancel}
       className="revoke-token-dialog" onClose={onClose} onSubmit={() => { onClose(); onRevoke(session.id); }}
-      footer={<><button type="button" autoFocus onClick={onClose}>{text.cancel}</button><button type="submit" className="token-danger-solid">{text.revoke}</button></>}>
+      footer={<><button type="button" className="ghost" autoFocus onClick={onClose}>{text.cancel}</button><button type="submit" className="token-danger-solid">{text.revoke}</button></>}>
       {/* The consequence right before an action that cannot be undone stays in sight. */}
       <p data-quiet="consequence">{text.revokeBody(session.agent_name, session.label)}</p>
     </Dialog>

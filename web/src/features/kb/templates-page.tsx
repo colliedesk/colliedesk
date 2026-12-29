@@ -112,7 +112,7 @@ function TemplateRow({ template, timezone, canChange, confirming, historyOpen, o
       ? <div role="group" aria-label={t.deleteTemplateName(template.name)} className="kb-template-actions">
           <span>{t.confirmDelete(template.name)}</span>
           <button type="button" className="danger-action" onClick={onDelete}>{settingsMessages.confirmDelete}</button>
-          <button type="button" onClick={onCancel}>{messages.cancel}</button>
+          <button type="button" className="ghost" onClick={onCancel}>{messages.cancel}</button>
         </div>
       : <div className="kb-template-actions">
           <button type="button" aria-label={t.historyOf(template.name)} aria-expanded={historyOpen} onClick={() => onOpen('history')}>{settingsMessages.history}</button>

@@ -1,7 +1,7 @@
 /* WorkspaceRow (Paper "WorkspaceRow — states"): 52 tall, tile 32, role slot 80 and chevron 16 fixed so rows line up. */
 .workspace-row {
   display: flex; align-items: center; gap: var(--space-3); width: 100%; height: 52px; min-height: var(--touch); flex-shrink: 0;
-  border: 0; border-radius: var(--radius); background: transparent; box-shadow: none; padding: 0 var(--space-2);
+  border: 0; border-radius: var(--radius); background: transparent; --key: initial; box-shadow: none; padding: 0 var(--space-2);
   color: var(--text-1); font: inherit; text-align: left; text-decoration: none; cursor: pointer;
 }
 .workspace-row[data-current] { cursor: default; }

@@ -83,7 +83,7 @@ function ViewRow<F, V extends AnyView<F>>({ view, current, filters, onApply, onU
                 <input aria-label={text.renameTo(view.name)} value={name} maxLength={80} required onChange={(event) => setName(event.currentTarget.value)} autoFocus /></label>
               <div className="view-actions-buttons">
                 <button type="submit" disabled={!name.trim()}>{text.saveName}</button>
-                <button type="button" onClick={() => { setRenaming(false); setName(view.name); }}>{text.cancel}</button>
+                <button type="button" className="ghost" onClick={() => { setRenaming(false); setName(view.name); }}>{text.cancel}</button>
               </div>
             </form>
           ) : (

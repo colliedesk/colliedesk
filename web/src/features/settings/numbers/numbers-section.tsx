@@ -104,7 +104,7 @@ function SeriesDialog({ current, taken, year, onClose, onSaved }: { current?: Nu
       if (nothing) { onClose(); return; }
       save.mutate();
     }}
-    footer={<><button type="button" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={save.isPending}>{save.isPending ? m.saving : m.save}</button></>}>
+    footer={<><button type="button" className="ghost" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={save.isPending}>{save.isPending ? m.saving : m.save}</button></>}>
     {!current && <TipField id={`${id}-name`} label={m.name} error={error('name')} help={m.nameHint} tip={m.nameWhy}>{(props) => <input {...props} className="num-mono" autoFocus autoComplete="off" maxLength={20}
       value={name} onChange={(event) => { save.reset(); setName(event.target.value); }} />}</TipField>}
     <TipField id={`${id}-format`} label={m.format} error={error('format')} help={m.formatHint} tip={m.formatWhy}>{(props) => <input {...props} className="num-mono" autoFocus={Boolean(current)} autoComplete="off" maxLength={40}

@@ -113,7 +113,7 @@ export function GroupDialog({ group: listed, names, team, onClose, onCreate, onC
 
   return <Dialog title={group ? m.editTitle(group.name) : m.newGroup} closeLabel={m.close} onClose={close} onSubmit={() => void submit()}
     footer={asking ? <><span role="alert">{m.discardAsk}</span><button type="button" onClick={onClose}>{m.discard}</button><button type="button" autoFocus onClick={() => setAsking(false)}>{m.keep}</button></>
-      : <><button type="button" onClick={close}>{m.cancel}</button><button type="submit" className="primary-action" disabled={conflict} aria-disabled={busy || undefined}>{busy ? m.saving : group ? m.save : m.createGroup}</button></>}>
+      : <><button type="button" className="ghost" onClick={close}>{m.cancel}</button><button type="submit" className="primary-action" disabled={conflict} aria-disabled={busy || undefined}>{busy ? m.saving : group ? m.save : m.createGroup}</button></>}>
     {conflict && <div className="notice" role="alert"><span>{m.changed}</span> <button type="button" autoFocus onClick={() => void reload()}>{m.reload}</button></div>}
     <Field id={`${id}-name`} label={m.name} error={problem.name}>{(props) => <input {...props} ref={nameBox} autoFocus maxLength={80} autoComplete="off" placeholder={m.namePlaceholder}
       value={name} onChange={(event) => { setName(event.target.value); setProblem((now) => ({ ...now, name: undefined })); }} />}</Field>

@@ -62,7 +62,7 @@
 .setup-flow-buttons button, .setup-flow a.button { min-height: max(40px, var(--control)); padding: 0 var(--space-5); font-size: var(--fs-ui); }
 .setup-flow a.button {
   display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line-control); border-radius: var(--radius);
-  background: var(--surface-1); box-shadow: var(--shadow-1); color: var(--text-1); font-weight: 500; text-decoration: none;
+  background: var(--surface-1); color: var(--text-1); font-weight: 500; text-decoration: none;
 }
 .setup-flow a.button:hover { border-color: var(--line-strong); background: var(--surface-2); }
 .setup-flow a.button.primary-action { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }

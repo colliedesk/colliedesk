@@ -260,7 +260,7 @@ function SwitchButton({ job, onSwitch, switchMail, timezone }: SyncProps) {
   return <>
     <button type="button" className="primary-action" onClick={() => setAsking(true)}>{m.iHaveSwitched}</button>
     {asking && <Dialog alert title={m.dialogTitle} closeLabel={m.cancel} className="switch-dialog" onClose={close} onSubmit={submit}
-      footer={<><button type="button" autoFocus onClick={close}>{m.cancel}</button><button type="submit" className="primary-action" disabled={sending}>{m.iHaveSwitched}</button></>}>
+      footer={<><button type="button" className="ghost" autoFocus onClick={close}>{m.cancel}</button><button type="submit" className="primary-action" disabled={sending}>{m.iHaveSwitched}</button></>}>
       <p>{m.dialogOrder}</p>
       <ol className="sync-confirm-steps">
         <li><strong>{m.dialogForward}</strong>

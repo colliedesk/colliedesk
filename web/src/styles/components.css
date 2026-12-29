@@ -30,14 +30,14 @@
 /* Where the search looks reads in full where there is room; on a narrow list it is cut before the words typed. */
 .list-search-scope { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; color: var(--text-3); font-size: var(--fs-label); text-overflow: ellipsis; white-space: nowrap; }
 .list-search-clear { flex: none; width: 20px; height: 20px; min-height: 20px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-sm);
-  background: transparent; box-shadow: none; color: var(--text-3); }
+  background: transparent; --key: initial; box-shadow: none; color: var(--text-3); }
 .list-search-clear:hover:not(:disabled) { background: var(--surface-2); color: var(--text-1); }
 .list-search-clear svg { width: 12px; height: 12px; }
 /* The status on the left, the order on the right. While rows are ticked, select all and the actions take this row. */
 .list-controls { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
 .status-picker { position: relative; flex: 0 1 auto; min-width: 0; }
 .status-pick { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: var(--control); min-height: var(--control); padding: 0 var(--space-2); border: 0;
-  border-radius: var(--radius); background: transparent; box-shadow: none; color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; white-space: nowrap; }
+  border-radius: var(--radius); background: transparent; --key: initial; box-shadow: none; color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; white-space: nowrap; }
 .status-pick:hover:not(:disabled) { border: 0; background: var(--surface-2); }
 .status-pick[data-open] { background: var(--surface-3); }
 .status-pick > span:not(.status-dot, .status-count) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -53,7 +53,7 @@
 .status-menu { position: absolute; z-index: 16; top: calc(100% + var(--space-1)); left: 0; width: 232px; max-width: calc(100vw - var(--space-8)); display: grid;
   padding: var(--space-1); border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-2); }
 .status-option { display: flex; align-items: center; gap: var(--space-2); width: 100%; height: var(--control); min-height: var(--control); padding: 0 var(--space-2); border: 0;
-  border-radius: var(--radius); background: transparent; box-shadow: none; color: var(--text-1); font-size: var(--fs-ui); font-weight: 400; text-align: left; }
+  border-radius: var(--radius); background: transparent; --key: initial; box-shadow: none; color: var(--text-1); font-size: var(--fs-ui); font-weight: 400; text-align: left; }
 .status-option:hover:not(:disabled), .status-option[aria-checked="true"] { border: 0; background: var(--surface-2); }
 .status-option:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .status-option .status-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -179,7 +179,7 @@
 .chip-field { flex: none; color: var(--text-3); font-weight: 400; }
 .chip-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip-remove { flex: none; width: 16px; height: 16px; min-height: 16px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-full);
-  background: transparent; box-shadow: none; color: var(--text-3); }
+  background: transparent; --key: initial; box-shadow: none; color: var(--text-3); }
 .chip-remove:hover:not(:disabled) { background: var(--surface-3); color: var(--text-1); }
 .chip-remove svg { width: 10px; height: 10px; }
 .filter-chips .link-button { padding-inline: var(--space-1); font-size: var(--fs-label); }
@@ -192,7 +192,7 @@
 .view-group { display: grid; gap: var(--space-1); }
 .view-group ul, .view-trash ul { display: grid; gap: 2px; list-style: none; margin: 0; padding: 0; }
 .view-row { position: relative; display: flex; align-items: center; gap: var(--space-1); }
-.view-open { flex: 1; min-width: 0; justify-content: flex-start; border-color: transparent; background: transparent; box-shadow: none; overflow: hidden; text-overflow: ellipsis; }
+.view-open { flex: 1; min-width: 0; justify-content: flex-start; border-color: transparent; background: transparent; --key: initial; box-shadow: none; overflow: hidden; text-overflow: ellipsis; }
 .view-open[aria-current="true"] { background: var(--accent-soft); font-weight: 600; }
 .view-actions { position: static; }
 .view-actions summary { width: var(--control); min-height: var(--control); display: grid; place-items: center; list-style: none; cursor: pointer; border-radius: var(--radius); color: var(--text-3); }
@@ -202,7 +202,7 @@
 .view-actions[open] { position: absolute; inset: 0 0 auto auto; z-index: 1; width: 100%; }
 .view-actions[open] summary { margin-left: auto; background: var(--surface-1); }
 .view-actions-buttons { display: flex; gap: var(--space-2); margin-top: var(--space-2); }
-.menu-item { justify-content: flex-start; border-color: transparent; background: transparent; box-shadow: none; }
+.menu-item { justify-content: flex-start; border-color: transparent; background: transparent; --key: initial; box-shadow: none; }
 .view-save { display: grid; gap: var(--space-2); border-top: 1px solid var(--line); padding-top: var(--space-3); }
 .view-save fieldset { display: grid; gap: 0; }
 .view-save button { justify-self: start; }
@@ -236,7 +236,7 @@
 }
 .conversation-row {
   width: 100%; min-height: auto; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: var(--space-1);
-  border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; padding: var(--space-3) var(--space-4) var(--space-3) var(--space-8);
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; --key: initial; box-shadow: none; padding: var(--space-3) var(--space-4) var(--space-3) var(--space-8);
   text-align: left; font-size: var(--fs-ui); font-weight: 400; line-height: 20px; white-space: normal;
 }
 .conversation-row:hover:not(:disabled) { background: var(--surface-2); border-color: var(--line); }
@@ -308,7 +308,7 @@
 .status-split > .status-button { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .status-split > .action-menu { position: static; display: flex; }
 .status-split > .action-menu > summary { height: auto; align-self: stretch; min-height: var(--control); margin-left: -1px; padding: 0 6px; border: 1px solid var(--line-control);
-  border-top-left-radius: 0; border-bottom-left-radius: 0; background: var(--surface-1); box-shadow: var(--shadow-1); color: var(--text-2); }
+  border-top-left-radius: 0; border-bottom-left-radius: 0; background: var(--surface-1); color: var(--text-2); }
 .status-split > .action-menu > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .status-split .action-popover { right: 0; left: auto; min-width: 17rem; max-width: calc(100vw - 2 * var(--space-4)); }
 .status-split .action-popover button { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; white-space: normal; text-align: left; height: auto; padding-block: 6px; }
@@ -392,7 +392,7 @@ a.saved-reply-button { display: inline-flex; align-items: center; justify-conten
 @media (pointer: coarse), (max-width: 30rem) { .media-thumb { height: 150px; } .media-caption a { min-height: var(--touch); } }
 /* An automated response: one quiet line with a chevron; the message opens under it. */
 .message-event { display: grid; gap: var(--space-2); }
-.message-event-row { display: flex; align-items: center; gap: var(--space-2); width: 100%; border: 0; border-radius: var(--radius); background: transparent; box-shadow: none; color: var(--text-3); font-size: var(--fs-label); text-align: left; padding: var(--space-1) var(--space-2); }
+.message-event-row { display: flex; align-items: center; gap: var(--space-2); width: 100%; border: 0; border-radius: var(--radius); background: transparent; --key: initial; box-shadow: none; color: var(--text-3); font-size: var(--fs-label); text-align: left; padding: var(--space-1) var(--space-2); }
 .message-event-row time { margin-left: auto; white-space: nowrap; }
 .message-event-chevron { display: inline-block; width: 1em; font-size: 1.3em; line-height: 1; transition: transform var(--dur) var(--ease); }
 .message-event-row[aria-expanded="true"] .message-event-chevron { transform: rotate(90deg); }
@@ -410,7 +410,7 @@ a.saved-reply-button { display: inline-flex; align-items: center; justify-conten
 .composer-card:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .composer-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-2) 0; }
 .composer-tabs { display: flex; gap: var(--space-1); }
-.composer-tabs button { --control: 28px; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-3); padding: 0 var(--space-2); }
+.composer-tabs button { --control: 28px; border-color: transparent; background: transparent; --key: initial; color: var(--text-3); padding: 0 var(--space-2); }
 .composer-tabs button svg { width: 14px; height: 14px; }
 .composer-tabs button[aria-pressed="true"] { background: var(--surface-2); color: var(--text-1); }
 .composer-card[data-kind="note"] .composer-tabs button[aria-pressed="true"] { background: var(--surface-1); color: var(--warn); box-shadow: inset 0 0 0 1px var(--note-line); }
@@ -425,7 +425,7 @@ a.saved-reply-button { display: inline-flex; align-items: center; justify-conten
 .composer-card[data-writing="true"] textarea, .composer textarea:not(:placeholder-shown) { min-height: 7rem; }
 .composer textarea:focus-visible { outline: none; }
 .composer-attachments { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); }
-.attach-button { --control: 28px; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-3); padding: 0 var(--space-2); }
+.attach-button { --control: 28px; border-color: transparent; background: transparent; --key: initial; color: var(--text-3); padding: 0 var(--space-2); }
 .attach-button:hover:not(:disabled) { color: var(--text-1); }
 .attach-button svg { width: 16px; height: 16px; }
 .composer-cc { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: 0 var(--space-2) var(--space-1); }
@@ -433,18 +433,18 @@ a.saved-reply-button { display: inline-flex; align-items: center; justify-conten
 .cc-chips { display: contents; margin: 0; padding: 0; list-style: none; }
 .cc-chips li { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); padding: 0 var(--space-1) 0 var(--space-3); font-size: var(--fs-label); min-height: 28px; }
 .cc-chips li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.cc-chips li button { --control: 28px; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-3); padding: 0 var(--space-1); }
+.cc-chips li button { --control: 28px; border-color: transparent; background: transparent; --key: initial; color: var(--text-3); padding: 0 var(--space-1); }
 .cc-chips li button svg { width: 12px; height: 12px; }
 .composer-cc input { flex: 1 1 12rem; min-width: 10rem; border: 0; background: transparent; box-shadow: none; padding: 0 var(--space-2); min-height: 28px; }
 .composer-cc input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.cc-button { --control: 28px; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-3); padding: 0 var(--space-2); }
+.cc-button { --control: 28px; border-color: transparent; background: transparent; --key: initial; color: var(--text-3); padding: 0 var(--space-2); }
 .cc-button:hover:not(:disabled) { color: var(--text-1); }
 .composer-files { display: contents; margin: 0; padding: 0; list-style: none; }
 .composer-files li { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-1); padding: 0 var(--space-1) 0 var(--space-3); font-size: var(--fs-label); min-height: 28px; }
 .composer-files li > svg { width: 14px; height: 14px; color: var(--text-3); flex: none; }
 .composer-files li .attachment-size { flex: none; white-space: nowrap; }
 .composer-files li > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.composer-files li button { --control: 28px; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-3); padding: 0 var(--space-1); }
+.composer-files li button { --control: 28px; border-color: transparent; background: transparent; --key: initial; color: var(--text-3); padding: 0 var(--space-1); }
 .composer-files li button svg { width: 12px; height: 12px; }
 .composer-attachments-problem, .composer-attachments-warning { flex-basis: 100%; margin: 0; border: 1px solid var(--note-line); border-radius: var(--radius); background: var(--note-bg); color: var(--note-text); padding: var(--space-2) var(--space-3); font-size: var(--fs-label); }
 .composer-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--space-2); min-width: 0; padding: 0 var(--space-2) var(--space-2); }
@@ -501,7 +501,7 @@ a.saved-reply-button { display: inline-flex; align-items: center; justify-conten
 .composer-warning strong { font-weight: 600; }
 /* While the AI draft panel is open, the reply box stays short so the panel's buttons and Send fit. */
 .composer-card:has(.ai-draft) textarea { min-height: 3.5rem; }
-.saved-reply-button { --control: 28px; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-3); padding: 0 var(--space-2); }
+.saved-reply-button { --control: 28px; border-color: transparent; background: transparent; --key: initial; color: var(--text-3); padding: 0 var(--space-2); }
 .saved-reply-button:hover:not(:disabled) { color: var(--text-1); }
 .saved-reply-button svg { width: 14px; height: 14px; }
 .saved-reply-button kbd { margin-left: var(--space-1); }
@@ -573,7 +573,7 @@ a.saved-reply-button { display: inline-flex; align-items: center; justify-conten
    may still restyle it. The setup guide's steps are rows, not buttons. Zero-weight classes: any class rule wins. */
 a:where(.button, .primary-action, .secondary-action, .danger-action):where(:not(.checklist-step > a)) {
   min-height: var(--control); display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
-  border: 1px solid var(--line-control); border-radius: var(--radius); background: transparent;
+  border: 1px solid var(--line-control); border-radius: var(--radius); background: var(--surface-1);
   padding: 0 var(--space-3); font-family: var(--font-sans); font-size: var(--fs-small); font-weight: 600; color: var(--text-1);
   white-space: nowrap; text-decoration: none;
 }
@@ -654,7 +654,7 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
 .tag-create { margin-top: var(--space-2); }
 .tag-create :is(input, button) { --control: 28px; min-height: 28px; font-size: var(--fs-small); }
 .details-link { display: flex; align-items: center; gap: var(--space-2); width: calc(100% + 2 * var(--space-2)); min-height: 28px; margin: 2px calc(-1 * var(--space-2)) 0;
-  border-color: transparent; background: transparent; box-shadow: none; padding: 0 var(--space-2); color: var(--text-1); font-size: var(--fs-small); font-weight: 400; text-align: left; }
+  border-color: transparent; background: transparent; --key: initial; box-shadow: none; padding: 0 var(--space-2); color: var(--text-1); font-size: var(--fs-small); font-weight: 400; text-align: left; }
 .details-link:hover:not(:disabled) { border-color: transparent; background: var(--surface-2); }
 .details-link > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .details-link > svg { flex: none; width: 16px; height: 16px; color: var(--text-3); }
@@ -672,7 +672,7 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
 @media (max-width: 44rem) {
   .timeline-header, .timeline-scroll { padding-inline: var(--space-4); }
   /* Back sits alone on the first line of the header; the title takes the next. */
-  .thread-back { display: inline-flex; gap: var(--space-1); margin: calc(-1 * var(--space-2)) auto 0 calc(-1 * var(--space-2)); border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2); padding: 0 var(--space-2); }
+  .thread-back { display: inline-flex; gap: var(--space-1); margin: calc(-1 * var(--space-2)) auto 0 calc(-1 * var(--space-2)); border-color: transparent; background: transparent; --key: initial; box-shadow: none; color: var(--text-2); padding: 0 var(--space-2); }
   .thread-back svg { width: 16px; height: 16px; }
   .timeline-header > .thread-back + div { flex-basis: 100%; }
   .composer { padding-inline: var(--space-3); }
@@ -788,7 +788,7 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
 .plan-banner p .icon { flex: none; }
 .plan-banner .icon-quiet { color: var(--text-inverse); }
 .plan-banner .icon-warn { color: color-mix(in srgb, var(--warn) 60%, var(--text-inverse)); }   /* 6.5:1 light, 5.0:1 dark */
-.plan-banner .plan-banner-action { --control: 24px; gap: var(--space-1); padding: 0 var(--space-1); border: 0; background: none; box-shadow: none;
+.plan-banner .plan-banner-action { --control: 24px; gap: var(--space-1); padding: 0 var(--space-1); border: 0; background: none; --key: initial;
   color: var(--text-inverse); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .plan-banner .plan-banner-action:hover:not(:disabled) { background: none; text-decoration-thickness: 2px; }
 .plan-banner .plan-banner-action svg { width: 14px; height: 14px; }
@@ -801,7 +801,7 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
 
 .trial-survey { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; color: var(--text-inverse); }
 .trial-survey-dot { opacity: 0.6; }
-.plan-banner .trial-survey-open { --control: 24px; padding: 0 var(--space-1); border: 0; background: none; box-shadow: none;
+.plan-banner .trial-survey-open { --control: 24px; padding: 0 var(--space-1); border: 0; background: none; --key: initial; box-shadow: none;
   color: var(--text-inverse); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .plan-banner .trial-survey-open:hover:not(:disabled) { background: none; text-decoration-thickness: 2px; }
 .plan-banner .trial-survey-hide { --control: 24px; color: var(--text-inverse); }
@@ -919,7 +919,7 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
 .bulk-actions > [data-tip]:last-child::after, .status-split .action-menu > summary[data-tip]::after { left: auto; right: 0; translate: 0 0; }
 /* Nor does a hidden tip in the bulk bar or the header's actions: it shows (at once) on hover or focus only. */
 .bulk-bar [data-tip]:not(:hover, :focus-visible)::after, .timeline-actions [data-tip]:not(:hover, :focus-visible)::after { display: none; }
-.action-popover button { justify-content: flex-start; gap: var(--space-2); min-height: 28px; border-color: transparent; border-radius: var(--radius); background: transparent; box-shadow: none; padding: 0 var(--space-2); font-weight: 400; }
+.action-popover button { justify-content: flex-start; gap: var(--space-2); min-height: 28px; border-color: transparent; border-radius: var(--radius); background: transparent; --key: initial; padding: 0 var(--space-2); font-weight: 400; }
 .action-popover button:hover { background: var(--surface-2); }
 .action-popover .muted-copy { margin: 0; padding: var(--space-2); }
 .tag-mark { width: 16px; display: inline-grid; place-items: center; color: var(--text-1); }
@@ -936,7 +936,7 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
 .spam-toast { position: absolute; left: var(--space-4); right: var(--space-4); bottom: var(--space-4); z-index: 5; display: flex; align-items: center; gap: var(--space-3);
   padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg); background: var(--surface-inverse); color: var(--text-inverse); font-size: var(--fs-small); box-shadow: var(--shadow-2); }
 .spam-toast span { flex: 1; }
-.spam-toast button { min-height: var(--touch); color: var(--text-inverse); background: transparent; border: 0; box-shadow: none; }
+.spam-toast button { min-height: var(--touch); color: var(--text-inverse); background: transparent; border: 0; --key: initial; }
 .spam-toast .link-action { font-weight: 600; text-decoration: underline; }
 /* The resolve toast (#269). Beside the list (> 44 rem) it lies at the foot of the list, with the Spam toast: never over
    the thread, its newest message or the reply box of the conversation that just opened. On a phone it sits in the flow
@@ -958,7 +958,7 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
 .toast-subject { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .toast-more { display: block; }
 .toast-actions { display: flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
-.resolve-toast button { min-height: var(--control); color: var(--text-inverse); background: transparent; border: 0; box-shadow: none; padding: 0 var(--space-2); }
+.resolve-toast button { min-height: var(--control); color: var(--text-inverse); background: transparent; border: 0; --key: initial; padding: 0 var(--space-2); }
 .resolve-toast button:hover:not(:disabled) { background: color-mix(in srgb, var(--text-inverse) 12%, transparent); }
 .resolve-toast .link-action { display: inline-flex; align-items: center; gap: var(--space-1); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .resolve-toast .icon-button { width: var(--control); padding: 0; color: var(--text-inverse); }
@@ -1089,7 +1089,7 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
 .reply-conflict-text { font-size: var(--fs-small); white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-height: 700px) { .reply-conflict ul { max-height: 5rem; } }
 .reply-conflict-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
-.reply-conflict .send-anyway { border-color: transparent; background: transparent; box-shadow: none; color: var(--danger); }
+.reply-conflict .send-anyway { border-color: transparent; background: transparent; --key: initial; box-shadow: none; color: var(--danger); }
 .reply-conflict .send-anyway:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-soft); }
 @media (pointer: coarse), (max-width: 30rem) { .reply-conflict-actions button { min-height: var(--touch); } }
 .badge-draft-open { background: var(--surface-3); color: var(--text-2); padding: 0 var(--space-1); font-size: var(--fs-label); line-height: 18px; }
@@ -1220,7 +1220,7 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
 .new-conversation .composer-cc .composer-attachments-problem, .new-conversation .composer-cc .composer-attachments-warning { margin-inline: var(--space-1); }
 .new-conversation .cc-label { color: var(--text-2); font-size: var(--fs-small); font-weight: 500; }
 .new-conversation .composer-attachments { padding: 0; }
-.attach-button-labelled { --control: 28px; border-color: var(--line-control); background: var(--surface-1); box-shadow: var(--shadow-1); color: var(--text-1); padding: 0 var(--space-3); }
+.attach-button-labelled { --control: 28px; border-color: var(--line-control); background: var(--surface-1); --key: ; color: var(--text-1); padding: 0 var(--space-3); }
 .attach-button-labelled svg { width: 14px; height: 14px; color: var(--text-3); }
 .new-conversation-form textarea { border-color: var(--line-strong); }
 .contact-picker-box input { width: 100%; }
@@ -1421,7 +1421,7 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
   /* Two lines at most; the details drawer and the list show the whole subject. */
   .timeline-header h2 { grid-column: 2 / 5; grid-row: 1; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 15px; line-height: 1.3; }
   .timeline-header .details-toggle { grid-column: 5; grid-row: 1; position: relative; width: var(--touch); height: var(--touch); padding: 0; justify-content: center;
-    border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2); }
+    border-color: transparent; background: transparent; --key: initial; box-shadow: none; color: var(--text-2); }
   .details-toggle svg { display: block; width: 20px; height: 20px; }
   .details-toggle .details-badge { position: absolute; top: 9px; right: 9px; margin: 0; box-shadow: 0 0 0 2px var(--surface-1); }
   /* The labels keep one line and slide sideways (no scrollbar, faded edges); Resolve stays at the right. */
@@ -1436,11 +1436,11 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
   .timeline-header:has(.spam-button) h2 { grid-column: 2 / 4; }
   .timeline-header:has(.article-request-button) h2 { grid-column: 2 / 3; }
   .timeline-actions > .article-request-button { grid-column: 3; grid-row: 1; width: var(--touch); height: var(--touch); padding: 0; justify-content: center;
-    border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2); }
+    border-color: transparent; background: transparent; --key: initial; color: var(--text-2); }
   .article-request-button svg { display: block; width: 20px; height: 20px; }
   .article-request-button-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .timeline-actions > .spam-button { grid-column: 4; grid-row: 1; width: var(--touch); height: var(--touch); padding: 0; justify-content: center;
-    border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2); }
+    border-color: transparent; background: transparent; --key: initial; color: var(--text-2); }
   .spam-button svg { width: 20px; height: 20px; }
   .spam-button-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .timeline-header > div:first-of-type > :not(h2, .timeline-meta), .status-button-error { grid-column: 1 / -1; margin-left: var(--space-3); }
@@ -1485,7 +1485,7 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
   .composer-card[data-compact="true"] .ai-tool .ai-draft-badge { margin: 0; padding: 0 var(--space-2); }
   .composer-card[data-compact="true"] .ai-tool:has(.ai-draft-badge) .compact-word { display: none; }
   .composer-card[data-compact="true"] .ai-tool svg { width: 18px; height: 18px; }
-  .compact-note { display: inline-flex; align-items: center; justify-content: center; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2); }
+  .compact-note { display: inline-flex; align-items: center; justify-content: center; border-color: transparent; background: transparent; --key: initial; box-shadow: none; color: var(--text-2); }
   .compact-note svg { width: 18px; height: 18px; }
   .composer-card[data-compact="true"] .send-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .composer-card[data-compact="true"] .send-label-short { display: inline; }

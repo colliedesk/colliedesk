@@ -54,7 +54,7 @@ export function useInboundSecret(channelID: string, secretSet: boolean, refresh:
       {rotate.isError && <p role="alert" className="error-copy">{rotate.error instanceof InvalidRequestError ? rotate.error.message : messages.settingsActionFailed}</p>}
       {asking && <Dialog alert title={emailMessages.rotateTitle} closeLabel={messages.cancel} onClose={() => setAsking(false)}
         onSubmit={() => { setAsking(false); rotate.mutate('rotate'); }}
-        footer={<><button type="button" autoFocus onClick={() => setAsking(false)}>{messages.cancel}</button>
+        footer={<><button type="button" className="ghost" autoFocus onClick={() => setAsking(false)}>{messages.cancel}</button>
           <button type="submit" className="danger-action">{emailMessages.rotateConfirm}</button></>}>
         <p>{emailMessages.rotateBody}</p>
       </Dialog>}

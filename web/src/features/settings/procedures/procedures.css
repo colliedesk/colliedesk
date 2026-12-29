@@ -16,12 +16,12 @@
 .pr-list { margin: 0; padding: 0; list-style: none; }
 .pr-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--space-4); align-items: start; border-top: 1px solid var(--line); padding: var(--space-3) var(--space-4); }
 .pr-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); min-width: 0; }
-.pr-name > button { min-height: 20px; border: 0; background: none; box-shadow: none; padding: 0; font-size: var(--fs-ui); font-weight: 600; line-height: 20px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.pr-name > button { min-height: 20px; border: 0; background: none; --key: initial; padding: 0; font-size: var(--fs-ui); font-weight: 600; line-height: 20px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .pr-name > button:hover:not(:disabled) { border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; }
 .pr-when { grid-column: 1; display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; color: var(--text-2); font-size: var(--fs-small); line-height: 18px; overflow-wrap: anywhere; }
 .pr-acts { grid-column: 2; grid-row: 1 / span 3; display: flex; align-items: center; gap: var(--space-2); }
 .pr-numbers { grid-column: 1; display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--text-3); font-size: var(--fs-small); line-height: 20px; font-variant-numeric: tabular-nums; }
-.pr-numbers button { min-height: 20px; border: 0; background: none; box-shadow: none; padding: 0; color: var(--text-2); font-weight: 400; text-decoration: underline; text-decoration-color: var(--line-control); text-underline-offset: 3px; }
+.pr-numbers button { min-height: 20px; border: 0; background: none; --key: initial; padding: 0; color: var(--text-2); font-weight: 400; text-decoration: underline; text-decoration-color: var(--line-control); text-underline-offset: 3px; }
 .pr-numbers button:hover:not(:disabled) { background: none; color: var(--text-1); text-decoration-color: currentColor; }
 .pr-note { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-1); color: var(--text-2); font-size: var(--fs-small); }
 /* The row's live region stands empty in the page until there is a result to say. */
@@ -32,7 +32,7 @@
 .pr-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); border-top: 1px solid var(--line); padding: var(--space-2) var(--space-4); color: var(--text-3); font-size: var(--fs-small); }
 
 /* The editor takes the place of the list, so the steps have room. */
-.pr-back { justify-self: start; border-color: transparent; background: none; box-shadow: none; padding-inline: var(--space-2); margin-left: calc(-1 * var(--space-2)); color: var(--text-2); }
+.pr-back { justify-self: start; border-color: transparent; background: none; --key: initial; box-shadow: none; padding-inline: var(--space-2); margin-left: calc(-1 * var(--space-2)); color: var(--text-2); }
 .pr-form { display: grid; gap: var(--space-5); padding: var(--space-5) var(--space-4); }
 .pr-form > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
 .pr-form h2 { margin: 0; font-size: var(--fs-body); font-weight: 600; line-height: 24px; overflow-wrap: anywhere; }

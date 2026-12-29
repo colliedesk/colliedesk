@@ -231,7 +231,7 @@ export function AddServerDialog({ list, provider, timezone, anyScheme, onClose }
     </Dialog>;
   }
   return <Dialog title={m.addHeading} titleTip={<HelpTip label={m.heading} text={m.tip} link={lookupDocs} />} help={m.step1} onClose={onClose} onSubmit={() => void submit()}
-    footer={<><button type="button" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={busy || (noKeys && auth !== 'none')}>{busy ? m.checking : m.checkContinue}</button></>}>
+    footer={<><button type="button" className="ghost" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={busy || (noKeys && auth !== 'none')}>{busy ? m.checking : m.checkContinue}</button></>}>
     {noKeys && <div className="notice notice-danger" role="alert"><span><NoKeysText /></span></div>}
     {error?.field === 'form' && <BoxError>{error.text}</BoxError>}
     <Field label={m.address} id={`${id}-url`} error={fieldError('url')} help={m.addressHelp}>
@@ -277,7 +277,7 @@ export function ToolsDialog({ server: opened, list, provider, timezone, onClose 
     }
   };
   return <Dialog title={m.toolsOf(server.label)} help={m.toolsHelp} onClose={onClose} onSubmit={() => void save()}
-    footer={<><button type="button" data-lk-first onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={busy}>{busy ? m.saving : m.save}</button></>}>
+    footer={<><button type="button" className="ghost" data-lk-first onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={busy}>{busy ? m.saving : m.save}</button></>}>
     {error && <BoxError>{error}</BoxError>}
     <ToolPicker tools={server.tools} choices={tools.choices} onChoose={tools.choose} missing={tools.missing} disabled={busy} counted="ticked"
       toolLimit={list.tool_limit} elsewhere={elsewhereOf(list, server)} provider={provider} manyServers={list.servers.length >= 2} timezone={timezone} conflicted={tools.conflicted} searchRef={search} />
@@ -316,7 +316,7 @@ export function KeyDialog({ server, onClose }: { server: AILookupServer; onClose
   const failed = code !== undefined ? `${m.boxProblem[code] ?? m.boxProblem.other}${server.credential_hint ? m.stillInUse(server.credential_hint) : ''}` : undefined;
   return <Dialog title={m.keyHeading(server.label)} help={m.keyRotateHelp} onClose={onClose}
     onSubmit={() => { if (!key.trim()) { setEmpty(true); return; } void send(() => aiLookupApi.setCredential(server.id, key.trim())); }}
-    footer={<><button type="button" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={busy}>{busy ? m.checking : m.replace}</button></>}>
+    footer={<><button type="button" className="ghost" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={busy}>{busy ? m.checking : m.replace}</button></>}>
     {error !== undefined && failed === undefined && <BoxError>{boxError(error)}</BoxError>}
     {server.credential_hint && <p className="ai-current"><KeyIcon />{m.keyOld} <span className="ai-mono">••••{server.credential_hint}</span></p>}
     <Field label={m.newKey} id={`${id}-key`} error={empty ? m.newKeyMissing : failed}>
@@ -335,7 +335,7 @@ export function RenameDialog({ server, onClose }: { server: AILookupServer; onCl
   const taken = codeOf(error) === 'lookup_server_name_taken';
   return <Dialog title={m.renameHeading(server.label)} onClose={onClose}
     onSubmit={() => { if (!label.trim()) { setEmpty(true); return; } void send(async () => { await aiLookupApi.update(server.id, { label: label.trim() }); saved(); }); }}
-    footer={<><button type="button" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={busy}>{busy ? m.saving : m.save}</button></>}>
+    footer={<><button type="button" className="ghost" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={busy}>{busy ? m.saving : m.save}</button></>}>
     {error !== undefined && !taken && <BoxError>{boxError(error)}</BoxError>}
     <Field label={m.name} id={`${id}-name`} help={m.nameHelp} error={empty ? m.nameMissing : taken ? m.nameTaken : undefined}>
       {(attrs) => <input {...attrs} ref={input} value={label} maxLength={80} autoFocus onChange={(event) => { setEmpty(false); setLabel(event.target.value); }} />}</Field>
@@ -345,7 +345,7 @@ export function RenameDialog({ server, onClose }: { server: AILookupServer; onCl
 export function DeleteServerDialog({ server, onClose, onDeleted }: { server: AILookupServer; onClose: () => void; onDeleted: () => void }) {
   const { busy, error, send } = useSend(onDeleted);
   return <Dialog alert title={m.deleteHeading(server.label)} onClose={onClose} onSubmit={() => void send(() => aiLookupApi.remove(server.id))}
-    footer={<><button type="button" onClick={onClose} autoFocus>{m.cancel}</button><button type="submit" className="ai-danger-solid" disabled={busy}>{busy ? m.deleting : m.deleteConfirm}</button></>}>
+    footer={<><button type="button" className="ghost" onClick={onClose} autoFocus>{m.cancel}</button><button type="submit" className="ai-danger-solid" disabled={busy}>{busy ? m.deleting : m.deleteConfirm}</button></>}>
     {error !== undefined && <BoxError>{m.actionFailed}</BoxError>}
     <p>{m.deleteBody}</p>
     <p>{m.deleteBody2}</p>

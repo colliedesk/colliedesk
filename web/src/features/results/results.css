@@ -14,7 +14,7 @@
 .results-title .results-muted { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); color: var(--text-3); font-size: var(--fs-small); line-height: 20px; }
 .results-muted { margin: 0; color: var(--text-3); font-size: var(--fs-small); }
 .results-windows { display: inline-flex; flex: none; border: 0; border-radius: var(--radius); padding: 2px; background: var(--surface-2); }
-.results-windows button { min-height: 28px; border: 0; border-radius: var(--radius-sm); box-shadow: none; background: transparent; color: var(--text-2); font-size: var(--fs-small); font-weight: 500; padding: 0 var(--space-3); }
+.results-windows button { min-height: 28px; border: 0; border-radius: var(--radius-sm); --key: initial; background: transparent; color: var(--text-2); font-size: var(--fs-small); font-weight: 500; padding: 0 var(--space-3); }
 .results-windows button[aria-pressed="true"] { background: var(--surface-1); color: var(--text-1); box-shadow: var(--shadow-1); }
 
 .results-card { border: 0; border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-1); min-width: 0; }
@@ -85,7 +85,7 @@
 /* #344 · Four numbers (views, requests opened, requests avoided, score): 2 across from 44 to 64 rem, 1 on a phone. */
 @media (min-width: 44.01rem) and (max-width: 64rem) { .results-helpcenter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .results-helpcenter-grid > div { display: grid; gap: 2px; align-content: start; min-width: 0; }
-.results-number-button { padding: 0; border: 0; background: none; cursor: pointer; }
+.results-number-button { padding: 0; border: 0; background: none; --key: initial; cursor: pointer; }
 .results-helpcenter-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .results-helpcenter-table th { color: var(--text-2); font-weight: 500; text-align: left; }
 .results-helpcenter-table :is(th, td) { padding: var(--space-2) var(--space-3) var(--space-2) 0; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -317,7 +317,7 @@
 .results-team-table thead tr:last-child th:first-child { width: auto; text-align: right; }
 /* A sortable head is a button the width of its words; the arrow is ink, never orange (colour means status here). */
 .results-sort { --control: 28px; min-height: var(--control); gap: var(--space-1); margin: 0 calc(-1 * var(--space-1)); padding: 0 var(--space-1);
-  border: 0; background: none; box-shadow: none; color: var(--text-2); font-size: var(--fs-small); font-weight: 600; }
+  border: 0; background: none; --key: initial; box-shadow: none; color: var(--text-2); font-size: var(--fs-small); font-weight: 600; }
 .results-sort:hover:not(:disabled) { border: 0; background: var(--surface-2); color: var(--text-1); }
 .results-sort .results-sort-mark { width: 1ch; color: var(--text-3); }
 /* A number column's head ends on the numbers' right edge: its arrow goes before the words, and the button's padding

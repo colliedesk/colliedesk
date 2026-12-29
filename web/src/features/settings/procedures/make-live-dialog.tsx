@@ -54,7 +54,7 @@ export function MakeLiveDialog({ name, version, liveVersion, replay, liveCount, 
   return (
     <Dialog alert title={liveVersion === null ? m.liveTitle(name) : m.liveAgainTitle(version, name)} onClose={onCancel} closeLabel={m.cancel} className="ai-dialog"
       footer={<>
-        <button type="button" autoFocus onClick={onCancel}>{m.cancel}</button>
+        <button type="button" className="ghost" autoFocus onClick={onCancel}>{m.cancel}</button>
         {tried !== 'tried' && onTry && <button type="button" onClick={onTry}>{m.tryFirst}</button>}
         <button type="button" className="primary-action" disabled={busy || (needsConfirm && !read)} onClick={() => void confirm()}>{busy ? m.makingLive : m.makeLive}</button>
       </>}>

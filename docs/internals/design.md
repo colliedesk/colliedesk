@@ -263,9 +263,19 @@ in the HC Labs workspace (it writes the favicon, `.ico`, apple-touch icon and bo
   mọi thứ đang to quá"): no stylesheet sets a 32 px control height outside a touch rule. `brand-rules.test.mjs` checks both.
 - A reference is an id: mono, `--text-3` in the list (`--text-2` in the header), never a fill (`.conv-ref`).
 - A response target is a clock mark and words: `--warn` due soon, `--danger` overdue, never a fill (`.sla-mark`).
-- Three button shapes only: primary (`--accent`, the orange), secondary (white with a light outline and a small
-  shadow), danger (red text). On the AI card, **Accept** is a secondary button with an orange outline and
-  orange words (`.ai-triage-accept`): in plain grey nobody saw it was a button (owner 29/12/2026).
+- Buttons are keys, as on colliedesk.com (owner 30/12/2026: "phím nổi như colliedesk"; the old white button had
+  two grey edges and a blur, and every button weighed the same). A key is a face with **one** edge on a solid 2 px
+  base. It rises 1 px under the mouse, sinks when pressed (100 ms, none with reduced motion), rests low while it is on (menu
+  open, choice made) and has no base while disabled. All of it is in `web/src/styles/keys.css`; no other file
+  paints a base or gives a button a second edge.
+  - Three faces only: primary (`--accent`, the orange), secondary (white), danger (white with red words). No
+    outline or words in orange on a key: that was a fourth shape.
+  - One orange key in an area (a form, a card, a dialog, a page's head).
+  - The way out is words without a face: `.ghost` for **Cancel**, **Dismiss** and **Discard**, and **Spam**. A button
+    without a face (an icon, a tab, a menu row, a link) sets `--key: initial`, which takes away the base and the movement.
+  - `web/scripts/brand-rules.test.mjs` fails on a faceless button that does not say so, a second edge or a base
+    painted elsewhere; `web/e2e/button-shapes.spec.ts` measures every button on the main pages, wide and on a phone.
+  - The operator console keeps the flat button with one edge.
 - Focus is an amber outline, 2 px wide with a 2 px gap (`:focus-visible`). The gap is required:
   amber on `--accent` is low contrast in both themes, so the ring never touches a primary button. In the scrolling
   list the ring is inset (`outline-offset: -2px`) so the next row does not clip it.

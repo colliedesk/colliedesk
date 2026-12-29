@@ -6,7 +6,7 @@
 .tag-count { flex-shrink: 0; width: 160px; color: var(--text-2); font-size: var(--fs-small); line-height: 20px; text-align: right; font-variant-numeric: tabular-nums; }
 .tag-actions { display: flex; flex-shrink: 0; justify-content: flex-end; gap: var(--space-1); width: 136px; }
 /* Row actions are quiet words, as in the saved replies list; the confirm that follows is the loud part. */
-.tag-actions button { border-color: transparent; background: none; box-shadow: none; padding-inline: var(--space-2); }
+.tag-actions button { border-color: transparent; background: none; --key: initial; padding-inline: var(--space-2); }
 .tag-actions button:hover:not(:disabled) { border-color: transparent; background: var(--surface-2); }
 @media (pointer: coarse), (max-width: 30rem) { .tag-actions button, .tag-confirm button, .tag-rename button { min-height: var(--touch); } }
 .tag-rename { display: flex; flex: 1 1 0; align-items: center; gap: var(--space-4); }

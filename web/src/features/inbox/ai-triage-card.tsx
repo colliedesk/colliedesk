@@ -259,7 +259,7 @@ export function AITriageCard({ conversationId, assigneeId, tags, agents, current
       const byAI = appliedByAI(suggestion);
       // Assign, on the assignee's row, is the first thing to do and the whole of it when only a teammate is left.
       const left = openParts(suggestion);
-      const acceptButton = (label: string) => (left.tags.length > 0 || left.priority) && <button type="button" className={left.assignee ? 'ai-triage-accept' : 'primary-action'}
+      const acceptButton = (label: string) => (left.tags.length > 0 || left.priority) && <button type="button" className={left.assignee ? undefined : 'primary-action'}
         disabled={busy} onClick={() => accept.mutate({ target: suggestion })}>{label}</button>;
       body = (
         <>
@@ -419,7 +419,7 @@ function TriageRows({ suggestion, tags, agents, open, busy, onAccept, onUndo }: 
       {action}
     </div>
   );
-  const button = (name: string, pick: TriagePick) => open && <button type="button" className="ai-triage-accept" aria-label={name} disabled={busy} onClick={() => onAccept(pick)}>{text.accept}</button>;
+  const button = (name: string, pick: TriagePick) => open && <button type="button" aria-label={name} disabled={busy} onClick={() => onAccept(pick)}>{text.accept}</button>;
   const assignButton = (name: string, id: string) => open && <button type="button" className="primary-action" aria-label={text.assignTo(name)} disabled={busy}
     onClick={() => onAccept({ assignee_agent_id: id })}>{text.assign}</button>;
   // A part AI applied by itself says so and has its own Undo.

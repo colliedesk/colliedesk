@@ -284,13 +284,13 @@ export function ProceduresPanel({ settings, timezone, leaveRef, onOpenProviders,
         saidLive(next);
       }} />}
     {confirm?.kind === 'off' && <Dialog alert title={m.turnOffTitle(confirm.procedure.name)} onClose={() => setConfirm(undefined)} closeLabel={m.cancel} className="ai-dialog"
-      footer={<><button type="button" autoFocus onClick={() => setConfirm(undefined)}>{m.cancel}</button>
+      footer={<><button type="button" className="ghost" autoFocus onClick={() => setConfirm(undefined)}>{m.cancel}</button>
         <button type="button" onClick={() => { const { procedure } = confirm; setConfirm(undefined); void turnOff(procedure, false); }}>{m.turnOff}</button></>}>
       <p>{m.turnOffBody(confirm.procedure.live_version ?? 0, confirm.procedure.version)}</p>
       {auto && <p>{m.autoMay}</p>}
     </Dialog>}
     {confirm?.kind === 'trash' && <Dialog alert title={m.trashTitle(confirm.procedure.name)} onClose={() => setConfirm(undefined)} closeLabel={m.cancel} className="ai-dialog"
-      footer={<><button type="button" autoFocus onClick={() => setConfirm(undefined)}>{m.cancel}</button>
+      footer={<><button type="button" className="ghost" autoFocus onClick={() => setConfirm(undefined)}>{m.cancel}</button>
         <button type="button" className="danger-action" onClick={() => { const { procedure } = confirm; setConfirm(undefined); void remove(procedure); }}>{m.trash}</button></>}>
       <p>{m.trashBody}</p>
       {auto && <p>{m.autoMay}</p>}

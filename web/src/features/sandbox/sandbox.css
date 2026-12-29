@@ -3,7 +3,7 @@
   background: repeating-linear-gradient(-45deg, var(--surface-inverse) 0 6px, color-mix(in srgb, var(--text-inverse) 10%, var(--surface-inverse)) 6px 8px); color: var(--text-inverse); font-size: var(--fs-small); }
 .sandbox-strip p { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--text-inverse); }
 .sandbox-strip strong { font-weight: 600; }
-.sandbox-strip button { --control: 24px; flex: none; border: 0; background: none; box-shadow: none; padding: 0 var(--space-2); color: var(--text-inverse); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.sandbox-strip button { --control: 24px; flex: none; border: 0; background: none; --key: initial; padding: 0 var(--space-2); color: var(--text-inverse); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .sandbox-strip button:hover:not(:disabled) { background: none; text-decoration-thickness: 2px; }
 .sandbox-strip button:focus-visible { outline-color: var(--text-inverse); outline-offset: -2px; }
 .sandbox-strip a { color: var(--text-inverse); }

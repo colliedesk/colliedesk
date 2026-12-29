@@ -172,7 +172,7 @@ function RoleForm({ page, onDone }: { page: RolesPage; onDone: (status: RolesSta
         {original.deletable
           ? deleting
             ? <div role="group" aria-label={m.deleteRole} className="team-confirm"><p>{m.confirmDelete(original.name)}</p>
-              <span className="button-row"><button type="button" autoFocus onClick={() => setDeleting(false)}>{m.cancel}</button>
+              <span className="button-row"><button type="button" className="ghost" autoFocus onClick={() => setDeleting(false)}>{m.cancel}</button>
                 <button type="button" className="danger-action" disabled={busy} onClick={() => remove.mutate()}>{m.confirm}</button></span></div>
             : <button type="button" className="danger-action" onClick={() => setDeleting(true)}>{m.deleteRole}</button>
           : <p className="muted-copy">{m.inUse(original.members.length, original.invites, original.tokens.length)}{' '}

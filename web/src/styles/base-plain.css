@@ -66,10 +66,11 @@ input:where([type="checkbox"], [type="radio"]):disabled { cursor: not-allowed; }
 @media (forced-colors: active) { select { appearance: auto; background-image: none; } }
 
 /* Buttons: Plex Sans, sentence case. Three shapes: primary, secondary (the default), danger.
+   In the app they are keys (keys.css).
    Mono is kept for code, IDs, timestamps and keycaps only. */
 button {
   min-height: var(--control); display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
-  border: 1px solid var(--line-control); border-radius: var(--radius); background: var(--surface-1); box-shadow: var(--shadow-1);
+  border: 1px solid var(--line-control); border-radius: var(--radius); background: var(--surface-1);
   padding: 0 var(--space-3); font-family: var(--font-sans); font-size: var(--fs-small); font-weight: 500; color: var(--text-1);
   white-space: nowrap;
   transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -81,10 +82,10 @@ button:hover:not(:disabled) { background: var(--surface-2); border-color: var(--
 .primary-action:hover:not(:disabled) { border-color: var(--accent-hover); background: var(--accent-hover); }
 .danger-action { color: var(--danger); }
 .danger-action:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-soft); }
-.icon-button { width: var(--control); padding: 0; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-3); }
+.icon-button { width: var(--control); padding: 0; border-color: transparent; background: transparent; color: var(--text-3); }
 .icon-button:hover:not(:disabled) { border-color: transparent; color: var(--text-1); }
 .link-button, .link-action {
-  min-height: auto; border: 0; background: none; box-shadow: none; padding: 0; color: var(--accent-text); text-decoration: underline;
+  min-height: auto; border: 0; background: none; padding: 0; color: var(--accent-text); text-decoration: underline;
   text-underline-offset: 2px;
 }
 /* Reload page is the only way back from a part that failed: a finger must hit it too. */

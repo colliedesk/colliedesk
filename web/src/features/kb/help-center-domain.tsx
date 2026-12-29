@@ -154,7 +154,7 @@ export function HelpCenterDomainSection({ canManage, on, timezone }: { canManage
             <p><strong id="remove-domain-question">{domainMessages.removeQuestion}</strong> {domainMessages.removeConsequence(domain.hostname)}</p>
             <span className="button-row">
               <button type="button" className="danger-action" onClick={() => { setConfirming(false); set.reset(); check.reset(); remove.mutate(); }}>{domainMessages.confirmRemove}</button>
-              <button type="button" autoFocus onClick={cancelRemove}>{messages.cancel}</button>
+              <button type="button" className="ghost" autoFocus onClick={cancelRemove}>{messages.cancel}</button>
             </span>
           </div>}
         </>

@@ -27,7 +27,7 @@
 .cf-row .cf-pick[data-empty] > summary { color: var(--text-3); }
 .cf-pick .cf-find { width: 100%; margin-bottom: var(--space-1); }
 .cf-options { display: grid; max-height: 15rem; margin: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px; list-style: none; }
-.cf-options button { justify-content: flex-start; gap: var(--space-2); width: 100%; min-height: 30px; border-color: transparent; background: none; box-shadow: none; padding: 5px var(--space-2); font-size: var(--fs-ui); font-weight: 400; line-height: 18px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.cf-options button { justify-content: flex-start; gap: var(--space-2); width: 100%; min-height: 30px; border-color: transparent; background: none; --key: initial; padding: 5px var(--space-2); font-size: var(--fs-ui); font-weight: 400; line-height: 18px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .cf-options button:hover:not(:disabled) { border-color: transparent; background: var(--surface-2); }
 .cf-options button > svg { flex: none; width: 14px; height: 14px; margin-left: auto; }
 .cf-options button[data-none] { color: var(--text-3); }

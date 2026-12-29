@@ -32,7 +32,7 @@
 .zl-muted { color: var(--text-3); }
 .zl-row > div.zl-phrases { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .zl-phrase { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line-strong); border-radius: 999px; padding: 0 2px 0 8px; font-size: var(--fs-small); line-height: 24px; }
-.zl-phrase button { --control: 22px; min-height: 22px; width: 22px; padding: 0; border: 0; box-shadow: none; background: transparent; color: var(--text-3); }
+.zl-phrase button { --control: 22px; min-height: 22px; width: 22px; padding: 0; border: 0; --key: initial; background: transparent; color: var(--text-3); }
 .zl-phrase-new input { width: 10rem; }
 /* The hours box is a number with its unit after it. */
 .zl-hours { display: flex; align-items: center; gap: var(--space-2); }

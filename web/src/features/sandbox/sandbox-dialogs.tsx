@@ -14,7 +14,7 @@ interface ConfirmProps {
 function Confirm({ title, label, running, failure, pending, failed, onClose, onConfirm, children }: ConfirmProps & { title: string; label: string; running: string; failure: string; children: React.ReactNode }) {
   return (
     <Dialog alert title={title} closeLabel={m.cancel} className="sandbox-dialog" onClose={() => { if (!pending) onClose(); }} onSubmit={() => { if (!pending) onConfirm(); }}
-      footer={<><button type="button" autoFocus disabled={pending} onClick={onClose}>{m.cancel}</button>
+      footer={<><button type="button" className="ghost" autoFocus disabled={pending} onClick={onClose}>{m.cancel}</button>
         <button type="submit" className="sandbox-danger" aria-disabled={pending || undefined}>{pending ? running : label}</button></>}>
       {children}
       {failed && !pending && <p role="alert" className="error-copy">{failure}</p>}

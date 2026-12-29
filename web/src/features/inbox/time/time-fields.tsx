@@ -76,6 +76,6 @@ export function TimeMore({ note, billable, onNote, onBillable, disabled, day, pr
     </div>
     {problem?.field === 'day' && <p id={dayErrorId} role="alert" className="error-copy">{problem.text}</p>}
     {problem?.field === 'save' && <p role="alert" className="error-copy">{problem.text}</p>}
-    <div className="button-row"><button type="submit" disabled={disabled}>{submit}</button><button type="button" disabled={disabled} onClick={onCancel}>{m.cancel}</button></div>
+    <div className="button-row"><button type="submit" disabled={disabled}>{submit}</button><button type="button" className="ghost" disabled={disabled} onClick={onCancel}>{m.cancel}</button></div>
   </div>;
 }

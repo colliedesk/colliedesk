@@ -25,7 +25,7 @@
 .setup-state[data-attention] { color: var(--danger, var(--text-1)); font-weight: 600; }
 /* The step to do next: its row on the hover grey, its title bold. */
 .checklist-step:has(> a.primary-action) { background: var(--surface-2); }
-.checklist-step > a.primary-action, .checklist-step > a.primary-action:hover { border-color: transparent; background: transparent; color: var(--text-1); font-weight: 400; }
+.checklist-step > a.primary-action, .checklist-step > a.primary-action:hover { border-color: transparent; background: transparent; --key: initial; color: var(--text-1); font-weight: 400; }
 .checklist-step > a.primary-action .setup-title { font-weight: 600; }
 .checklist-step[data-state="done"] .setup-title { color: var(--text-3); text-decoration: line-through; text-decoration-thickness: 1px; }
 /* A step with nothing to do here (AI drafts without any AI) reads as quiet as a done one, without its tick. */

@@ -61,7 +61,7 @@
 .plan-examples { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .plan-examples > span { color: var(--text-2); font-size: var(--fs-small); font-weight: 500; }
 .tag-suggest { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.tag-suggest button { max-width: 100%; border-radius: var(--radius-full); box-shadow: none; background: transparent; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.tag-suggest button { max-width: 100%; border-radius: var(--radius-full); --key: initial; background: transparent; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .tag-suggest button[aria-pressed="true"] { border-color: var(--line-strong); background: var(--surface-3); }
 .tag-suggest button svg { width: 12px; height: 12px; }
 .tags-have { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); color: var(--text-2); font-size: var(--fs-small); }

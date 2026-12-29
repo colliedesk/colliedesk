@@ -266,7 +266,7 @@ function EnabledSwitch({ channel }: { channel: Channel }) {
     {toggle.isError && <span role="alert" className="error-copy">{m.switchFailed}</span>}
     {asking && <Dialog alert title={m.turnOffTitle(channel.name)} closeLabel={m.close} onClose={() => setAsking(false)}
       onSubmit={() => { setAsking(false); returnFocus.current = true; toggle.mutate(false); }}
-      footer={<><button type="button" autoFocus onClick={() => setAsking(false)}>{m.cancel}</button><button type="submit" className="danger-action">{m.turnOff}</button></>}>
+      footer={<><button type="button" className="ghost" autoFocus onClick={() => setAsking(false)}>{m.cancel}</button><button type="submit" className="danger-action">{m.turnOff}</button></>}>
       <p>{m.turnOffBody}</p>
     </Dialog>}
   </span>;
@@ -274,7 +274,7 @@ function EnabledSwitch({ channel }: { channel: Channel }) {
 
 function AddChannel({ list, onClose, navigate }: { list: ChannelList | undefined; onClose: () => void; navigate: PageProps['navigate'] }) {
   return <Dialog title={m.addChannel} help={m.addChannelHelp} closeLabel={m.close} onClose={onClose}
-    footer={<button type="button" onClick={onClose}>{m.cancel}</button>}>
+    footer={<button type="button" className="ghost" onClick={onClose}>{m.cancel}</button>}>
     <TypePicker list={list} choose={(href) => { onClose(); navigate(href); }} />
   </Dialog>;
 }
@@ -457,12 +457,12 @@ function ChannelPage({ id, tab, search, navigate, isAdmin, timezone }: PageProps
     </section>
     {pausing && <Dialog alert title={m.pauseTitle(channel.name)} closeLabel={m.close} onClose={() => setPausing(false)}
       onSubmit={() => { setPausing(false); processing.mutate(true); }}
-      footer={<><button type="button" autoFocus onClick={() => setPausing(false)}>{m.cancel}</button><button type="submit" className="primary-action">{m.pause}</button></>}>
+      footer={<><button type="button" className="ghost" autoFocus onClick={() => setPausing(false)}>{m.cancel}</button><button type="submit" className="primary-action">{m.pause}</button></>}>
       <p>{m.pauseBody}</p>
     </Dialog>}
     {removing && <Dialog alert title={ui?.removal?.title ?? m.removeTitle(channel.name)} closeLabel={m.close} onClose={() => setRemoving(false)}
       onSubmit={() => { if (channel.held_count > 0) return; setRemoving(false); remove.mutate(); }}
-      footer={<><button type="button" autoFocus onClick={() => setRemoving(false)}>{m.cancel}</button>
+      footer={<><button type="button" className="ghost" autoFocus onClick={() => setRemoving(false)}>{m.cancel}</button>
         <button type="submit" className="danger-action" disabled={channel.held_count > 0}>{ui?.removal?.confirm ?? m.removeConfirm}</button></>}>
       <p>{ui?.removal?.body(channel) ?? m.removeBody}</p>
       {channel.is_default && <p>{nextDefault ? m.removeDefaultNext(nextDefault.name) : m.removeDefaultNone(ui?.label ?? channel.type)}</p>}
@@ -507,7 +507,7 @@ function Held({ channel, isAdmin, onDone }: { channel: ChannelDetail; isAdmin: b
     {failed && <span role="alert" className="error-copy">{failed instanceof InvalidRequestError ? failed.message : m.actionFailed}</span>}
     {asking && <Dialog alert title={m.discardTitle(channel.held_count)} closeLabel={m.close} onClose={() => setAsking(false)}
       onSubmit={() => { setAsking(false); discard.mutate(); }}
-      footer={<><button type="button" autoFocus onClick={() => setAsking(false)}>{m.cancel}</button><button type="submit" className="danger-action">{m.discard}</button></>}>
+      footer={<><button type="button" className="ghost" autoFocus onClick={() => setAsking(false)}>{m.cancel}</button><button type="submit" className="danger-action">{m.discard}</button></>}>
       <p>{m.discardBody}</p>
     </Dialog>}
   </div>;
