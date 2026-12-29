@@ -1779,7 +1779,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Decides a card that waits for a person or for AI: create opens a conversation with what it said, as one message (never joining a conversation its thread found since; command and subject are optional, a command of the channel that opens a request), attach adds it to conversation_id, ignore sets it aside (requeue takes it back). conversation_id is one where the reply reaches the same people: in a group, a conversation of the same place; in a one-to-one chat, one of the same customer on the same channel; or the conversation the rules named. A conversation merged into another is joined through the one it was merged into, which must be one of these. Any other is 400 and nothing is decided; a closed one of the same place opens again. The same decision again changes nothing; another one once the card is decided is 409 gathering_decided, with how it stands. At intake level auto a customer who writes again while their card waits joins that card, and AI decides it again: send item_count as read, and a decision of a card the customer added to since is 409 gathering_changed (nothing decided; read it again). An agent token needs messages:send to create (the channel may tell the customer it was received) and conversations:update otherwise; without it the call is filed for a person (202). A repeat with the same Idempotency-Key answers what the first one got and decides nothing; the key with another decision or card is refused with 422, code `idempotency_key_reused`. */
+        /** @description Decides a card that waits for a person or for AI: create opens a conversation with what it said, as one message (never joining a conversation its thread found since; command and subject are optional, a command of the channel that opens a request), attach adds it to conversation_id, ignore sets it aside (requeue takes it back). conversation_id is one where the reply reaches the same people: in a group, a conversation of the same place; in a one-to-one chat, one of the same customer on the same channel; or the conversation the rules named. A conversation merged into another is joined through the one it was merged into, which must be one of these. Any other is 400 and nothing is decided; a closed one of the same place opens again. The same decision again changes nothing; another one once the card is decided is 409 gathering_decided, with how it stands. At intake level auto a customer who writes again while their card waits joins that card, and AI decides it again: send item_count as read, and a decision of a card the customer added to since is 409 gathering_changed (nothing decided; read it again). An agent token needs messages:send to create (the channel may tell the customer it was received) and conversations:update otherwise; without it the call is refused (403 `permission_missing`). A repeat with the same Idempotency-Key answers what the first one got and decides nothing; the key with another decision or card is refused with 422, code `idempotency_key_reused`. */
         post: operations["decideIntakeGathering"];
         delete?: never;
         options?: never;
@@ -3875,7 +3875,7 @@ export interface paths {
         delete: operations["removeAIProvider"];
         options?: never;
         head?: never;
-        /** @description Renames a provider, changes its models, or (OpenRouter only) its routing by data policy. A new first model is checked before it is saved (422 `ai_check_failed`, nothing changes). A model a feature uses, or intake's fallback model, cannot be removed (409 `ai_model_in_use`). A change of routing that lets requests reach providers it kept them off (data_collection deny to allow, zdr true to false) is a person's: an agent token's is filed for approval (202). The base URL never changes: the stored key and the features' data would go to a new address without anyone entering the key or turning the features on again. Add the new address as another provider instead. */
+        /** @description Renames a provider, changes its models, or (OpenRouter only) its routing by data policy. A new first model is checked before it is saved (422 `ai_check_failed`, nothing changes). A model a feature uses, or intake's fallback model, cannot be removed (409 `ai_model_in_use`). A change of routing that lets requests reach providers it kept them off (data_collection deny to allow, zdr true to false) needs only `ai_settings:update` too, from a person or an agent token. The base URL never changes: the stored key and the features' data would go to a new address without anyone entering the key or turning the features on again. Add the new address as another provider instead. */
         patch: operations["updateAIProvider"];
         trace?: never;
     };
@@ -4297,7 +4297,7 @@ export interface paths {
         /** @description The workspace's active share link of the results page: who made it, when, and when it was last opened. Never the link itself: only its hash is stored, so it is shown once, when it is created. Needs `results:share`. */
         get: operations["getResultsShareLink"];
         put?: never;
-        /** @description Creates a link that shows the results page's totals to anyone who has it, without signing in: no conversation ids, customer or team names, subjects or message text. The old link, if any, stops working. The address is returned once (`/r#<token>`; the token is in the fragment, so it never reaches a server log). An agent token's call becomes a request a person approves: the numbers leave sign-in. Needs `results:share`. */
+        /** @description Creates a link that shows the results page's totals to anyone who has it, without signing in: no conversation ids, customer or team names, subjects or message text. The old link, if any, stops working. The address is returned once (`/r#<token>`; the token is in the fragment, so it never reaches a server log). Anyone with the link can then see the numbers. Needs `results:share`; an agent token that holds it gets the link at once. */
         post: operations["createResultsShareLink"];
         /** @description Turns the share link off; anyone who opens it then reads "This link was turned off". Repeating it changes nothing. Needs `results:share`. */
         delete: operations["revokeResultsShareLink"];
@@ -17194,7 +17194,7 @@ export interface components {
             created_by_kind: "person" | "token";
             /** Format: uuid */
             created_by_agent_id: string | null;
-            /** @description Who sent it; for an agent token, the person who approved the request. */
+            /** @description Who sent it; for an agent token, the person who made the token. */
             created_by_name: string;
             /** Format: uuid */
             approved_request_id: string | null;

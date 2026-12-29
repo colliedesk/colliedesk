@@ -84,7 +84,7 @@ and the inbox still shows it overdue.
 ## For developers and AI agents
 
 - Settings: `GET /api/v1/response-targets` and `PUT /api/v1/response-targets` read and save them as one
-  document; an agent token asks a person first. The MCP tools are `colliedesk_response_targets_get` and
+  document; saving needs `workspace:update`. The MCP tools are `colliedesk_response_targets_get` and
   `colliedesk_response_targets_set`.
 - Values: the API takes targets in minutes. A day that closes at midnight is `24:00`.
 - Errors: a wrong part answers 400 with its path, such as `hours.2.to`.

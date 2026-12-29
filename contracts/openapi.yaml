@@ -3255,7 +3255,7 @@ paths:
         send item_count as read, and a decision of a card the customer added to since is 409 gathering_changed
         (nothing decided; read it again). An agent
         token needs messages:send to create (the channel may tell the customer it was received) and
-        conversations:update otherwise; without it the call is filed for a person (202).
+        conversations:update otherwise; without it the call is refused (403 `permission_missing`).
         A repeat with the same Idempotency-Key answers what the first one got and decides nothing; the key
         with another decision or card is refused with 422, code `idempotency_key_reused`.
       parameters:
@@ -6852,7 +6852,8 @@ paths:
         first model is checked before it is saved (422 `ai_check_failed`, nothing changes). A model a
         feature uses, or intake's fallback model, cannot be removed (409 `ai_model_in_use`). A change of
         routing that lets requests reach providers it kept them off (data_collection deny to allow, zdr
-        true to false) is a person's: an agent token's is filed for approval (202). The base URL never changes: the stored key and the features' data would go to
+        true to false) needs only `ai_settings:update` too, from a person or an agent token. The base
+        URL never changes: the stored key and the features' data would go to
         a new address without anyone entering the key or turning the features on again. Add the new
         address as another provider instead.
       requestBody:
@@ -7654,8 +7655,8 @@ paths:
         Creates a link that shows the results page's totals to anyone who has it, without signing in: no
         conversation ids, customer or team names, subjects or message text. The old link, if any, stops
         working. The address is returned once (`/r#<token>`; the token is in the fragment, so it never
-        reaches a server log). An agent token's call becomes a request a person approves: the numbers leave
-        sign-in. Needs `results:share`.
+        reaches a server log). Anyone with the link can then see the numbers. Needs
+        `results:share`; an agent token that holds it gets the link at once.
       responses:
         '201':
           description: The new link, shown once
@@ -24325,7 +24326,7 @@ components:
         sent_notes: {type: boolean, description: Internal notes went with it.}
         created_by_kind: {type: string, enum: [person, token]}
         created_by_agent_id: {type: [string, 'null'], format: uuid}
-        created_by_name: {type: string, description: 'Who sent it; for an agent token, the person who approved the request.'}
+        created_by_name: {type: string, description: 'Who sent it; for an agent token, the person who made the token.'}
         approved_request_id: {type: [string, 'null'], format: uuid}
         github_login: {type: [string, 'null'], description: The GitHub account that created the issue.}
         copilot_assignment: {type: [string, 'null'], enum: [assigned, on_github, null], description: 'Copilot only: assigned to Copilot through the API, or waiting for a person to assign it on GitHub (Assign to Copilot on GitHub); null for the other agents and before the issue exists.'}
