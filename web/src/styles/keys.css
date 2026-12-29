@@ -4,10 +4,10 @@
    every movement at once (a declaration that reads it is then invalid, so the property falls back to its initial value). */
 :root { --key-edge: #c4c4c4; --key-edge-primary: var(--accent-hover); }
 :root[data-theme="dark"] { --key-edge: #3a3a3a; --key-edge-primary: color-mix(in srgb, var(--accent) 60%, black); }
-button, a:where(.button, .button-link, .primary-action, .secondary-action, .danger-action, .af-btn, .ai-link-button),
+button, :is(a, label):where(.button, .button-link, .primary-action, .secondary-action, .danger-action, .af-btn, .ai-link-button),
 .status-split > .action-menu > summary { --key: ; box-shadow: var(--key) 0 2px 0 var(--key-edge); }
 .primary-action { --key-edge: var(--key-edge-primary); }
-button, a:where(.button, .button-link, .primary-action, .secondary-action, .danger-action, .af-btn, .ai-link-button) {
+button, :is(a, label):where(.button, .button-link, .primary-action, .secondary-action, .danger-action, .af-btn, .ai-link-button) {
   &:where(:hover:not(:disabled)) { box-shadow: var(--key) 0 3px 0 var(--key-edge); translate: var(--key) 0 -1px; position: var(--key) relative; }
   /* The place it moved from still belongs to it, so an edge under the pointer never flickers or loses a click. The layer
      is as large as the button because the button is positioned above, whether it moves or not. */

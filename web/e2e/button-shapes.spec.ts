@@ -19,7 +19,7 @@ function scan(page: Page): Promise<Scan> {
     let keys = 0;
     const clear = (colour: string) => colour === 'transparent' || /, 0\)$/.test(colour);
     const filled = new Map<Element, string[]>();
-    for (const element of Array.from(document.querySelectorAll<HTMLElement>('button, a.button, a.primary-action, a.button-link'))) {
+    for (const element of Array.from(document.querySelectorAll<HTMLElement>('button, a.button, a.primary-action, .button-link:not(span), .attach-button-labelled'))) {
       const box = element.getBoundingClientRect();
       const style = getComputedStyle(element);
       if (box.width < 2 || box.height < 2 || style.visibility === 'hidden') continue;
@@ -34,6 +34,9 @@ function scan(page: Page): Promise<Scan> {
         problems.add(`${name}: coloured words on a plain key`);
       }
       if (shadows.some((one) => /^0px 0px 0px [1-9]/.test(one)) && parseFloat(style.borderTopWidth) > 0 && !clear(style.borderTopColor)) problems.add(`${name}: a second edge (${style.boxShadow})`);
+      if (face && style.color === style.backgroundColor) problems.add(`${name}: its words have the colour of its face`);
+      if (face && !base && !(element as HTMLButtonElement).disabled && element.matches('.button, .button-link, .primary-action, .attach-button-labelled')) problems.add(`${name}: a face without a base`);
+      if (element.matches('a, label') && base && style.fontWeight !== (element.matches('.primary-action') ? '600' : '500')) problems.add(`${name}: weight ${style.fontWeight}, unlike a button`);
       if (base && !face) problems.add(`${name}: a base without a face`);
       if (element.matches('.primary-action') && !(element as HTMLButtonElement).disabled) {
         const area = element.closest('dialog, [role="dialog"], form, li, article, section, header, aside, main') ?? document.body;
@@ -75,6 +78,12 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       problems.push(...found.problems.map((problem) => `${path}: ${problem}`));
       if (process.env.BUTTON_SHOTS) await page.screenshot({ path: `${process.env.BUTTON_SHOTS}/${viewport.width}${path.replaceAll('/', '_').replace(id, 'one')}.png` });
     }
+    // Without a template to offer, New article is a link drawn as the orange button.
+    await page.route('**/api/v1/kb/templates*', (route) => route.fulfill({ json: { items: [] } }));
+    expect((await page.request.post(`${servers.main}/api/v1/kb/collections`, { headers, data: { name: 'Getting started', parent_id: null } })).status()).toBe(201);
+    await page.goto(`${servers.main}/knowledge`, { waitUntil: 'networkidle' });
+    await expect(page.locator('a.button-link.primary-action')).toHaveCount(1);
+    problems.push(...(await scan(page)).problems.map((problem) => `/knowledge without templates: ${problem}`));
     expect(problems).toEqual([]);
     expect(keys).toBeGreaterThan(20);
 
