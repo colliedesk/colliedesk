@@ -268,12 +268,13 @@ in the HC Labs workspace (it writes the favicon, `.ico`, apple-touch icon and bo
   base. It rises 1 px under the mouse, sinks when pressed (100 ms, none with reduced motion), rests low while it is on (menu
   open, choice made) and has no base while disabled. All of it is in `web/src/styles/keys.css`; no other file
   paints a base or gives a button a second edge.
-  - Three faces only: primary (`--accent`, the orange), secondary (white), danger (white with red words). No
-    outline or words in orange on a key: that was a fourth shape.
+  - Three faces only: primary (`--accent`, the orange), secondary (white), danger (white with red words; solid red
+    only for a deletion). No outline or words in orange on a key: that was a fourth shape.
   - One orange key in an area (a form, a card, a dialog, a page's head).
-  - The way out is words without a face: `.ghost` for **Cancel**, **Dismiss** and **Discard**, and **Spam**. A button
+  - The way out is words without a face: `.ghost` for **Cancel**, **Dismiss** and **Discard**, and **Spam**. A
+    **Discard** that itself throws saved work away (an unpublished draft) is a danger key. A button
     without a face (an icon, a tab, a menu row, a link) sets `--key: initial`, which takes away the base and the movement.
-  - `web/scripts/brand-rules.test.mjs` fails on a faceless button that does not say so, a second edge or a base
+  - `web/scripts/brand-rules.test.mjs` fails on a way out with a face, a faceless button that does not say so, a second edge or a base
     painted elsewhere; `web/e2e/button-shapes.spec.ts` measures every button on the main pages, wide and on a phone.
   - The operator console keeps the flat button with one edge.
 - Focus is an amber outline, 2 px wide with a 2 px gap (`:focus-visible`). The gap is required:

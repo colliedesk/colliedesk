@@ -104,7 +104,7 @@ export function CollectionForm({ tree, node, parentId = null, onSubmit, onCancel
       {original && holds('help_center:update') && <CollectionApprovalField value={values.require_approval} onChange={(mode) => set({ require_approval: mode })} />}
       <div className="button-row">
         <button className="primary-action" type="submit" disabled={busy || !values.name.trim()}>{original ? kbMessages.saveCollection : kbMessages.createCollection}</button>
-        <button type="button" disabled={busy} onClick={onCancel}>{kbMessages.cancel}</button>
+        <button type="button" className="ghost" disabled={busy} onClick={onCancel}>{kbMessages.cancel}</button>
       </div>
     </form>
   );

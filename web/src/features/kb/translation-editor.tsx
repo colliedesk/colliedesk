@@ -334,7 +334,7 @@ function TranslationEditor({ articleId, locale, latest, article, visible, listed
         </section>
       </div>
       {deleting && translation && <KBDialog title={t.deleteHeading(name)} role="alertdialog" onClose={() => setDeleting(false)} footer={<>
-        <button type="button" disabled={busy} onClick={() => setDeleting(false)}>{kbMessages.cancel}</button>
+        <button type="button" className="ghost" disabled={busy} onClick={() => setDeleting(false)}>{kbMessages.cancel}</button>
         <button type="button" className="danger-solid" disabled={busy} onClick={() => void remove()}>{kbMessages.confirmDelete}</button>
       </>}><p className="muted-copy">{t.deleteBody} <HelpTip label={t.trashLabel} text={t.deleteTip} /></p></KBDialog>}
       {historyOpen && translation && <KBDialog title={t.history} className="kb-history" phone="full" closeLabel={t.closeHistory} onClose={() => setHistoryOpen(false)}>

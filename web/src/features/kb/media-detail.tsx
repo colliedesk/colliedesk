@@ -158,7 +158,7 @@ function DetailBody({ item, onChanged, onNotice, onTrashed }: { item: KBMediaDet
       </div>
       <footer className="media-detail-foot">
         <span className="media-save-state" role={state.problem ? 'alert' : undefined}>{state.problem ?? (changed ? mediaMessages.unsavedChanges : '')}</span>
-        <button type="button" disabled={!changed || state.saving} onClick={discard}>{mediaMessages.discard}</button>
+        <button type="button" className="ghost" disabled={!changed || state.saving} onClick={discard}>{mediaMessages.discard}</button>
         <button type="submit" className="primary-action" disabled={!changed || state.saving}>{mediaMessages.save}</button>
       </footer>
     </form>

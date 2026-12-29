@@ -113,7 +113,7 @@ export function ReportProblemDialog({ appVersion, onClose }: Props) {
             <button type="button" className="primary-action" disabled={text === '' || sending} onClick={() => void send()}>
               {sending ? reportMessages.reportSending : reportMessages.reportSend}
             </button>
-            <button type="button" onClick={onClose}>{reportMessages.reportCancel}</button>
+            <button type="button" className="ghost" onClick={onClose}>{reportMessages.reportCancel}</button>
           </div>
         </>}
       </div>

@@ -95,7 +95,7 @@ export function ArticleDraftBar({ article, title, body, busy, dirty, blocked, on
           </ul>}
       </KBDialog>}
       {discarding && <KBDialog title={draftMessages.discardHeading} role="alertdialog" onClose={() => setDiscarding(false)} footer={<>
-        <button type="button" disabled={busy} onClick={() => setDiscarding(false)}>{kbMessages.cancel}</button>
+        <button type="button" className="ghost" disabled={busy} onClick={() => setDiscarding(false)}>{kbMessages.cancel}</button>
         <button type="button" className="danger-solid" disabled={busy} onClick={() => void onDiscard().then(() => setDiscarding(false))}>{draftMessages.confirmDiscard}</button>
       </>}><p className="muted-copy">{draftMessages.discardBody}</p></KBDialog>}
     </div>

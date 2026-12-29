@@ -40,7 +40,7 @@ export function CollectionHead({ node, tree, form, confirming, problem, onForm, 
             <span>{kbMessages.confirmDeleteCollection(collection.name)}</span>
             <div className="button-row">
               <button type="button" className="danger-action" onClick={onDelete}>{kbMessages.confirmDelete}</button>
-              <button type="button" onClick={() => onConfirm(false)}>{kbMessages.cancel}</button>
+              <button type="button" className="ghost" onClick={() => onConfirm(false)}>{kbMessages.cancel}</button>
             </div>
           </div>
         : form === null && <div className="button-row">

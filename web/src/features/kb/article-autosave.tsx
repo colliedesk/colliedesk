@@ -131,7 +131,7 @@ export function useArticleAutosave(options: Options) {
       <p>{autosaveMessages.restoreOffer(formatListTime(offer.at, timezone))}</p>
       <div className="button-row">
         <button type="button" onClick={() => { setOffer(undefined); options.onRestore(offer); }}>{autosaveMessages.restore}</button>
-        <button type="button" onClick={() => { clearUnsaved(key); setOffer(undefined); }}>{autosaveMessages.discard}</button>
+        <button type="button" className="ghost" onClick={() => { clearUnsaved(key); setOffer(undefined); }}>{autosaveMessages.discard}</button>
       </div>
     </div>
   ) : undefined;

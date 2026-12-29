@@ -21,7 +21,7 @@ export function CodeBlockDialog({ onInsert, onClose }: { onInsert: (language: st
   };
   return (
     <KBDialog title={kbMessages.tools.codeBlock} closeLabel={kbMessages.close} returnFocus={false} onClose={onClose} footer={<>
-      <button type="button" onClick={onClose}>{kbMessages.cancel}</button>
+      <button type="button" className="ghost" onClick={onClose}>{kbMessages.cancel}</button>
       <button type="button" className="primary-action" onClick={insert}>{kbMessages.insert}</button>
     </>}>
       <div className="field md-video">

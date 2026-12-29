@@ -112,7 +112,7 @@ function Current(props: ImportPageProps) {
   switch (job.state) {
     case 'previewing':
       return <Heading title={m.connectHeading}><p role="status">{m.reading(job.domain)}</p>
-        <div className="button-row import-actions"><button type="button" onClick={() => props.onCancel(job.id)} disabled={props.busy}>{m.discard}</button></div></Heading>;
+        <div className="button-row import-actions"><button type="button" className="ghost" onClick={() => props.onCancel(job.id)} disabled={props.busy}>{m.discard}</button></div></Heading>;
     case 'previewed':
       return <Found {...props} job={job} preview={job.preview} />;
     case 'queued': case 'running': case 'retry_wait':
@@ -205,7 +205,7 @@ function Found({ job, preview, onStart, onCancel, busy }: ImportPageProps & { jo
     {job.options.keep_in_sync && <p data-quiet="state">{m.staysInSync}</p>}
     <div className="button-row import-actions">
       <button type="button" className="primary-action" onClick={() => onStart(job.id)} disabled={busy}>{m.startImport}</button>
-      <button type="button" onClick={() => onCancel(job.id)} disabled={busy}>{m.discard}</button>
+      <button type="button" className="ghost" onClick={() => onCancel(job.id)} disabled={busy}>{m.discard}</button>
     </div>
   </Heading>;
 }

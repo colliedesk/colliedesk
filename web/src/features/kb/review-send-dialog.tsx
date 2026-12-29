@@ -54,7 +54,7 @@ export function ReviewSendDialog({ articleId, locale, meId, onSent, onClose }: {
   const toggle = (reviewer: string, on: boolean) => setChosen((now) => (on ? [...now, reviewer] : now.filter((each) => each !== reviewer)));
   return (
     <KBDialog title={r.sendHeading} describedBy={`${id}-help`} onClose={onClose} footer={<>
-      <button type="button" disabled={busy} onClick={onClose}>{r.cancel}</button>
+      <button type="button" className="ghost" disabled={busy} onClick={onClose}>{r.cancel}</button>
       <button type="button" className="primary-action" disabled={busy || reviewers.length === 0} onClick={() => void submit()}>{busy ? r.sending : r.sendForReview}</button>
     </>}>
       <p id={`${id}-help`} className="muted-copy">{r.sendHelp}</p>

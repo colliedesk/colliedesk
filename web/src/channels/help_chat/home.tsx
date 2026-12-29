@@ -298,7 +298,7 @@ function ThisChat({ setup, canManage, timezone, navigate, onRemoved }: { setup: 
     </span>}
     {removing && <Dialog alert title={channelsMessages.removeTitle(channel.name)} closeLabel={channelsMessages.close} onClose={() => setRemoving(false)}
       onSubmit={() => { setRemoving(false); remove.mutate(); }}
-      footer={<><button type="button" autoFocus onClick={() => setRemoving(false)}>{channelsMessages.cancel}</button>
+      footer={<><button type="button" className="ghost" autoFocus onClick={() => setRemoving(false)}>{channelsMessages.cancel}</button>
         <button type="submit" className="danger-action">{channelsMessages.removeConfirm}</button></>}>
       <p>{channelsMessages.removeBody}</p>
       {channel.is_default && <p>{next ? channelsMessages.removeDefaultNext(next.name) : channelsMessages.removeDefaultNone(m.title)}</p>}

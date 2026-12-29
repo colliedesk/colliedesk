@@ -799,11 +799,11 @@ export function ArticleEditor({ article, collections, defaultCollection, timezon
       </div>}
       {phone && detailsOpen && <KBDialog title={kbMessages.details} className="kb-details-sheet" fieldFirst={false} closeLabel={kbMessages.closeDetails} onClose={() => setDetailsOpen(false)}>{details}</KBDialog>}
       {deleting && base && <KBDialog title={kbMessages.deleteHeading(base.title)} role="alertdialog" onClose={() => setDeleting(false)} footer={<>
-        <button type="button" disabled={busy} onClick={() => setDeleting(false)}>{kbMessages.cancel}</button>
+        <button type="button" className="ghost" disabled={busy} onClick={() => setDeleting(false)}>{kbMessages.cancel}</button>
         <button type="button" className="danger-solid" disabled={busy} onClick={() => void remove()}>{kbMessages.confirmDelete}</button>
       </>}><p className="muted-copy">{kbMessages.deleteBody} <HelpTip label={kbMessages.trashLabel} text={kbMessages.deleteTip} /></p></KBDialog>}
       {askingAlt && <KBDialog title={kbMessages.imagesWithoutAlt(missing.length)} role="alertdialog" onClose={() => setAskingAlt(undefined)} footer={<>
-        <button type="button" onClick={() => setAskingAlt(undefined)}>{kbMessages.cancel}</button>
+        <button type="button" className="ghost" onClick={() => setAskingAlt(undefined)}>{kbMessages.cancel}</button>
         <button type="button" className="primary-action" disabled={busy || invalid} onClick={() => { const then = askingAlt; setAskingAlt(undefined); void (then === 'publish' ? save('published') : publishChanges()); }}>
           {kbMessages.publishAnyway}</button>
       </>}>
@@ -861,7 +861,7 @@ function AltDialog({ image, library, onSave, onClose }: { image: MissingAlt; lib
   };
   return (
     <KBDialog title={kbMessages.altFor(image.fallback)} onClose={onClose} footer={<>
-      <button type="button" onClick={onClose}>{kbMessages.cancel}</button>
+      <button type="button" className="ghost" onClick={onClose}>{kbMessages.cancel}</button>
       <button type="button" className="primary-action" disabled={!alt.trim() || busy} onClick={() => void save()}>{kbMessages.addAlt}</button>
     </>}>
       <img className="kb-alt-preview" src={image.url} alt="" />
