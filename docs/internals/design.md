@@ -18,6 +18,7 @@ https://design.hclabs.co, owner only). The site direction is "price ledger"; the
 2. **One orange, and colour means something.** The orange is Colliedesk's own: the logo tile, the primary
    button, links, and the mark of the active place (the rail and settings icon, the open conversation's edge,
    the chosen status's check, an active Filter); on colliedesk.com the price (the promise). It is never a chip, badge or warning.
+   One orange button in an area (a form, a card, a dialog, a page's head), so the eye finds the first thing to do.
    On colliedesk.com the orange is on the primary key, the price, the logo and the current docs page. The docs note
    and the theme toggle's on state are neutral; focus stays amber (owner 17/11/2026).
    Stylesheets reach it only through `--accent*`: `web/scripts/brand-rules.test.mjs` fails when any app file other
@@ -40,7 +41,7 @@ https://design.hclabs.co, owner only). The site direction is "price ledger"; the
    Requests, Billing, the sign-in heading and promise) and the site's h1/h2. Empty-state and section headings
    in the app are sans (`brand-rules.test.mjs` fails on a serif h2 or h3). Every control, label and
    body line stays IBM Plex Sans. Weight 600 is for the conversation title, sender names and the active tab;
-   row subjects, labels and buttons are 500, values and body 400. One Plex skeleton for serif, sans and mono (owner 22/10/2026): it
+   row subjects, labels and buttons are 500 (the orange button 600), values and body 400. One Plex skeleton for serif, sans and mono (owner 22/10/2026): it
    replaced Instrument Serif, whose narrow high-contrast cut spoke in a different voice from the
    Plex Sans wordmark.
 4. **Rings, not borders.** Cards, the composer and our replies sit on a 1px shadow ring (`--shadow-1`,
@@ -49,21 +50,30 @@ https://design.hclabs.co, owner only). The site direction is "price ledger"; the
    The inbox is one work surface: list, thread and details share one white sheet split by hairlines, on the grey
    chrome of the rail and the 40 px identity band. On colliedesk.com a pressable is a key: a face with a 1.5 px rim
    on a solid base. Static cards there keep their rings.
-5. **Links are ink and underlined** inside running text (`a:not([class])`); colour alone never marks a link.
+5. **Links are underlined** inside running text (`a:not([class])`); colour alone never marks a link. In the app they
+   take the darker orange (`--accent-text`); on colliedesk.com and in a customer's help center they are ink.
 6. **One product, one look.** Product pictures on colliedesk.com are screenshots of this app; when the app
    changes, the site's screenshots are retaken.
+7. **What you press is a key, the way out is words** (owner 17/11/2026 for the site, 30/12/2026 for the app). A
+   button is a face with one edge on a solid base: it rises under the mouse and sinks when pressed, so it reads as
+   a button without a colour. **Cancel**, **Dismiss**, **Discard** and **Spam** are plain words. A base means
+   "you can press this" and nothing else wears one: not a card, a badge or a picture. The details are under Rules.
 
 colliedesk.com is pressable as a whole, not only its buttons (owner 17/11/2026, learned from posthog.com). It sorts
 every element into a key, a row, an inline link or paper. A key is a face on a solid base that lifts on hover and
 sinks on press. A key whose state is on stays at press depth (a held key). Fields are slots. Depth is a solid offset;
 blur is only for floating layers. Hover is instant and the press takes 100 ms. The values are in the site's README
-(Design), in colliedesk/colliedesk.com. The app does not use this system yet.
+(Design), in colliedesk/colliedesk.com.
+
+The app takes the key for its buttons, at the site's small size (2 px at rest, 3 under the mouse, 1 pressed),
+because a work screen holds many more of them. Its rows, fields and cards stay flat, and a chosen tab or option keeps
+its own mark instead of the site's grey held face. The operator console and the customer's help center do not use keys.
 
 ## Direction
 
 - Modelled on Plain (primary) and Front (views), studied from public Mobbin screens; mechanisms
   only, no copied visuals. See "Learning from other projects" in AGENTS.md.
-- White working panels on a cool grey app background (`--surface-0`), separated by an 8 px gap
+- White working panels on a neutral grey app background (`--surface-0`), separated by an 8 px gap
   and hairline borders, not by heavy outlines. No cream or beige, no decorative gradients, glass,
   blur or emoji. Desktop views use the full width; no narrow centred column.
 - Sentence case everywhere. Plex Sans for every control and label; Plex Mono only for code, IDs,
@@ -193,11 +203,12 @@ the Clerk form.) Do not create a second palette.
 | Group | Tokens | Rule |
 |---|---|---|
 | Surfaces | `--surface-0` page and rail, `--surface-1` list, panels, cards, `--surface-2` hover, `--surface-3` active rail item and tag, `--surface-inverse` tooltip and the trial strip | Separate layers by surface step first. Add shadow only to floating layers. |
-| Lines | `--line` hairline dividers and panel edges, `--line-control` secondary button outline, `--line-strong` input borders | Inputs keep `--line-strong` (3:1). Buttons are identified by their label, but their outline is about 2.3:1 so they do not look faded (owner feedback 16/10/2026: buttons looked washed out at 1.5:1). |
+| Lines | `--line` hairline dividers and panel edges, `--line-control` the edge of a white key, `--line-strong` input borders | Inputs keep `--line-strong` (3:1). Buttons are identified by their label, but their outline is about 2.3:1 so they do not look faded (owner feedback 16/10/2026: buttons looked washed out at 1.5:1). |
 | Text | `--text-1` primary, `--text-2` secondary, `--text-3` meta and labels, `--text-inverse` on the tooltip and the trial strip | `--text-3` is the lowest text tone. |
-| Brand | `--accent` primary fill, `--accent-hover`, `--on-accent` text on accent, `--accent-text` links, `--accent-soft` selected row and reply bubble, `--accent-strong` graphics only, `--logo-tile` (orange `#c2410c`, the one brand hue, also `--accent`), `--brand-panel`, `--on-brand-panel(-2)` | One primary action per screen. Light: white on the orange `#c2410c`. Dark: near-black on `#fb8a4a`. `--accent-text` is the darker orange `#9a3412` in light; inline links are underlined. |
+| Brand | `--accent` primary fill, `--accent-hover`, `--on-accent` text on accent, `--accent-text` links, `--accent-soft` selected row and reply bubble, `--accent-strong` graphics only, `--logo-tile` (orange `#c2410c`, the one brand hue, also `--accent`), `--brand-panel`, `--on-brand-panel(-2)` | One primary action in an area. Light: white on the orange `#c2410c`. Dark: near-black on `#fb8a4a`. `--accent-text` is the darker orange `#9a3412` in light; inline links are underlined. |
+| Keys | `--key-edge`, `--key-edge-primary` in `web/src/styles/keys.css` | The solid base under a button: grey, or the darker orange under the orange key. Only `keys.css` paints it. |
 | Focus and note | `--focus`, `--focus-ring`, `--note-bg`, `--note-line`, `--note-text` | Amber means focus, private notes and the pending status (`--pending`), and nothing else. Warnings use `--warn`. |
-| Status | `--danger`, `--warn`, `--ok`, `--open`, `--pending` and `*-soft` backgrounds | A dot or icon plus a word. Never colour alone. `--warn` marks a warning (unverified sender, help center off, SLA under 2 h), never a priority: High is a dark neutral chip (`--text-2` with `--surface-1` text) and its arrow. |
+| Status | `--danger`, `--warn`, `--ok`, `--open`, `--pending` and `*-soft` backgrounds | A dot or icon plus a word. Never colour alone. `--warn` marks a warning (unverified sender, help center off, SLA under 2 h), never a priority: High is an arrow and `--text-2` words, with no fill. |
 | Avatars | `--avatar-lightness`, `--avatar-chroma`, `--avatar-text-lightness`, `--avatar-text-chroma` with a per-person `--avatar-hue` | See Rules: the hue tells people apart, low chroma, never on status. |
 | Shape | `--radius` 6 px controls, `--radius-lg` 10 px panels, cards, composer, `--radius-sm` 4 px chips and keycaps, `--radius-full` avatars and tag chips | |
 | Space | `--space-1` to `--space-24` on a 4 px grid, `--touch` 44 px | Touch targets are at least `--touch`. |
@@ -205,9 +216,9 @@ the Clerk form.) Do not create a second palette.
 | Elevation | `--shadow-1` cards, `--shadow-2` popovers and the composer, `--shadow-3` modals | |
 | Motion | `--ease`, `--dur-fast` 120 ms, `--dur` 180 ms | Both become 0 under `prefers-reduced-motion`. |
 
-Main values, light: app background `#fafafa`, panel `#ffffff`, text `#171717`, primary action `#171717`,
-focus (amber) `#b86e00`. Dark: page `#0a0a0a`, panel `#141414`, text `#fafafa`, primary action `#fafafa`,
-focus `#f0b44c`. Every text pair is at least 4.5:1; focus rings and input borders at least 3:1.
+Main values, light: app background `#fafafa`, panel `#ffffff`, text `#171717`, primary action `#c2410c`,
+link `#9a3412`, focus (amber) `#b86e00`. Dark: page `#0a0a0a`, panel `#141414`, text `#fafafa`, primary action `#fb8a4a`,
+link `#fb8a4a`, focus `#f0b44c`. `brand-rules.test.mjs` fails when one of them is not the token's value. Every text pair is at least 4.5:1; focus rings and input borders at least 3:1.
 `web/scripts/check-contrast.mjs` checks every pair in both themes and runs in `pnpm test`.
 
 ## Type
@@ -234,7 +245,7 @@ in the HC Labs workspace (it writes the favicon, `.ico`, apple-touch icon and bo
 - **Mark** (`web/src/ui/logo.tsx`, `LogoMark`): the collie head in profile (wedge muzzle, tipped ear)
   as one solid white shape on its rounded orange tile (`--logo-tile`, `#c2410c`, the site's price
   colour; white on it is 5:1). The eye and nose are cut out in the tile colour. The tile is part of
-  the mark and is the logo's only colour; the rest of the UI stays ink and paper. 16 px or larger.
+  the mark and is the logo's only colour. 16 px or larger.
 - **Favicon** (`web/public/favicon.svg`, `.ico` with 16 and 32 px): the same mark, the head enlarged
   6 % so it fills the tile at 16 px. `apple-touch-icon.png` (180 px) is the same on a full-bleed tile
   (iOS rounds the corners). Icon links in `web/index.html` carry `?v=` = the first 10 hex of the file's
