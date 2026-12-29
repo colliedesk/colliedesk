@@ -119,7 +119,7 @@ export function CreateTokenDialog({ roles, rolePermissions, held, onCreate, host
     </Dialog>;
   }
   return <Dialog title={text.createTitle} closeLabel={text.close} className="token-dialog" onClose={close} onSubmit={() => void submit()}
-    footer={<><button type="button" onClick={close}>{text.cancel}</button>
+    footer={<><button type="button" className="ghost" onClick={close}>{text.cancel}</button>
       <button className="primary-action" type="submit" disabled={pending}>{pending ? text.creating : text.create}</button></>}>
     <label className="field"><span>{text.name}</span>
       <input ref={nameInput} autoFocus value={label} maxLength={80} placeholder={text.namePlaceholder} autoComplete="off"

@@ -265,7 +265,7 @@ function SecretDialog({ channel, name, hint, replace, onClose, onSaved }: { chan
   const error = checked && !value.trim() ? m.required : save.isError ? refusal(save.error) : undefined;
   return <Dialog title={m.secretTitle(replace, inline, channel.name)} help={replace ? m.secretHelp : undefined} closeLabel={m.close} onClose={onClose}
     onSubmit={() => { setChecked(true); if (value.trim() && !save.isPending) save.mutate(); }}
-    footer={<><button type="button" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={save.isPending}>{save.isPending ? m.saving : replace ? m.replace : m.add}</button></>}>
+    footer={<><button type="button" className="ghost" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={save.isPending}>{save.isPending ? m.saving : replace ? m.replace : m.add}</button></>}>
     {replace && hint && <p className="zl-current"><LockIcon />{m.currentSecret} <span className="mono">••••{hint}</span></p>}
     <Field id={id} label={m.newSecret(inline)} error={error}>{(props) => <input {...props} type="password" autoComplete="off" autoFocus value={value} onChange={(event) => { save.reset(); setValue(event.target.value); }} />}</Field>
   </Dialog>;
@@ -295,7 +295,7 @@ function TokensDialog({ channel, replace, onClose, onSaved }: { channel: Channel
   const missing = (value: string) => (checked && !value.trim() ? m.required : undefined);
   return <Dialog title={m.tokensTitle(replace, channel.name)} help={m.tokensHelp} closeLabel={m.close} onClose={onClose}
     onSubmit={() => { setChecked(true); if (access.trim() && (half || refresh.trim()) && !save.isPending) save.mutate(); }}
-    footer={<><button type="button" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={save.isPending}>{save.isPending ? m.saving : m.saveTokens}</button></>}>
+    footer={<><button type="button" className="ghost" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={save.isPending}>{save.isPending ? m.saving : m.saveTokens}</button></>}>
     <Field id={`${id}-a`} label={m.secretLabel.access_token} error={missing(access)}>{(props) => <input {...props} type="password" autoComplete="off" autoFocus value={access} onChange={(event) => setAccess(event.target.value)} />}</Field>
     {!half && <TipField id={`${id}-r`} label={m.secretLabel.refresh_token} error={missing(refresh)} tip={m.refreshWhy}>{(props) => <input {...props} type="password" autoComplete="off" value={refresh} onChange={(event) => setRefresh(event.target.value)} />}</TipField>}
     {save.isError && <p role="alert" className="error-copy">{half ? m.tokensHalfSaved : refusal(save.error)}</p>}
@@ -376,7 +376,7 @@ function LinkDialog({ channel, group, onClose, onLinked }: { channel: ChannelDet
   const error = checked && !value ? m.required : change.isError ? fieldErrors(change.error).groups ?? refusal(change.error) : undefined;
   return <Dialog title={m.linkTitle(m.group(group))} help={m.linkHelp} closeLabel={m.close} onClose={onClose}
     onSubmit={() => { setChecked(true); if (value && !change.isPending) change.mutate({ groups: { ...config.groups, [group]: value } }, { onSuccess: () => onLinked(value) }); }}
-    footer={<><button type="button" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={change.isPending}>{change.isPending ? m.saving : m.linkSave}</button></>}>
+    footer={<><button type="button" className="ghost" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={change.isPending}>{change.isPending ? m.saving : m.linkSave}</button></>}>
     <TipField id={id} label={m.organization} error={error} tip={m.organizationHint}>{(props) => <input {...props} autoFocus maxLength={200} value={organization}
       onChange={(event) => { change.reset(); setOrganization(event.target.value); }} />}</TipField>
   </Dialog>;
@@ -429,7 +429,7 @@ function Staff({ channel, canManage, timezone }: ChannelPanelProps) {
         setRemoving(undefined);
         change.mutate({ staff_user_ids: staff.filter((id) => id !== removing) }, { onSuccess: () => setDone(m.staffRemoved(who)) });
       }}
-      footer={<><button type="button" autoFocus onClick={() => setRemoving(undefined)}>{m.cancel}</button><button type="submit" className="danger-action">{m.removeShort}</button></>}>
+      footer={<><button type="button" className="ghost" autoFocus onClick={() => setRemoving(undefined)}>{m.cancel}</button><button type="submit" className="danger-action">{m.removeShort}</button></>}>
       <p>{m.removeStaffBody}</p>
     </Dialog>}
   </>;
@@ -453,7 +453,7 @@ function StaffDialog({ channel, people: candidates, timezone, loading, failed, o
       if (local || !chosen || change.isPending) return;
       change.mutate({ staff_user_ids: [...config.staff_user_ids, chosen] }, { onSuccess: () => onAdded(chosen, candidates.find((person) => person.id === chosen)?.name ?? null) });
     }}
-    footer={<><button type="button" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={change.isPending}>{change.isPending ? m.saving : m.addSave}</button></>}>
+    footer={<><button type="button" className="ghost" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={change.isPending}>{change.isPending ? m.saving : m.addSave}</button></>}>
     {loading && <div className="ch-loading" aria-busy="true"><span className="sr-only">{m.loading}</span></div>}
     {failed && <p role="alert" className="error-copy">{m.sendersFailed} <button type="button" className="link-action" onClick={onRetry}>{m.tryAgain}</button></p>}
     {nobody && <p className="muted-copy" data-quiet="state">{m.nobodyToPick}</p>}

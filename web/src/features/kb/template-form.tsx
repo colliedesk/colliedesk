@@ -40,7 +40,7 @@ export function TemplateForm({ label, initial, onSave, onCancel }: TemplateFormP
       <label className="field"><span>{t.body}</span><textarea rows={12} value={body} maxLength={100000} onChange={(event) => setBody(event.target.value)} /></label>
       <div className="kb-template-actions">
         <button type="submit" className="primary-action" disabled={busy}>{busy ? t.saving : t.save}</button>
-        <button type="button" disabled={busy} onClick={onCancel}>{messages.cancel}</button>
+        <button type="button" className="ghost" disabled={busy} onClick={onCancel}>{messages.cancel}</button>
       </div>
     </form>
   );

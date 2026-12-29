@@ -19,7 +19,7 @@
 .time-said:not(:empty) { padding-block: var(--space-1); }
 .details-panel .time-said .link-button { color: var(--text-1); text-decoration: underline; }
 /* Logged: the total; it opens the entries. */
-.time-total { justify-content: flex-start; width: 100%; min-width: 0; border-color: transparent; background: transparent; box-shadow: none; padding: 0 var(--space-2) 0 var(--space-8); font-size: var(--fs-ui); font-weight: 400; font-variant-numeric: tabular-nums; }
+.time-total { justify-content: flex-start; width: 100%; min-width: 0; border-color: transparent; background: transparent; --key: initial; box-shadow: none; padding: 0 var(--space-2) 0 var(--space-8); font-size: var(--fs-ui); font-weight: 400; font-variant-numeric: tabular-nums; }
 .time-total:hover:not(:disabled) { border-color: transparent; }
 .time-total > svg { flex: none; margin-left: auto; color: var(--text-3); transition: rotate var(--dur-fast) var(--ease); }
 .time-total[aria-expanded="true"] > svg { rotate: 180deg; }

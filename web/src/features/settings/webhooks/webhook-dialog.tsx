@@ -201,8 +201,8 @@ export function WebhookDialog({ hook, onClose, onMade, onCreate, onChange, onTes
   const footer = showsSecret
     ? <><a href={m.docsURL} target="_blank" rel="noopener noreferrer" style={{ marginRight: 'auto' }}>{m.howToCheck}</a>{sent ? [testControl, done] : [done, testControl]}</>
     : asking
-      ? <><span role="alert">{m.discardAsk}</span><button type="button" onClick={leave}>{m.discard}</button><button type="button" autoFocus onClick={() => setAsking(false)}>{m.keep}</button></>
-      : <><button type="button" aria-disabled={busy || undefined} onClick={cancel}>{m.cancel}</button><button type="submit" className="primary-action" disabled={conflict} aria-disabled={busy || undefined}>{busy ? m.saving : edited ? m.save : m.add}</button></>;
+      ? <><span role="alert">{m.discardAsk}</span><button type="button" className="ghost" onClick={leave}>{m.discard}</button><button type="button" autoFocus onClick={() => setAsking(false)}>{m.keep}</button></>
+      : <><button type="button" className="ghost" aria-disabled={busy || undefined} onClick={cancel}>{m.cancel}</button><button type="submit" className="primary-action" disabled={conflict} aria-disabled={busy || undefined}>{busy ? m.saving : edited ? m.save : m.add}</button></>;
 
   return <Dialog className="wh-dialog" title={title} closeLabel={m.close} onClose={cancel} onSubmit={() => void submit()} footer={footer}>
     {showsSecret

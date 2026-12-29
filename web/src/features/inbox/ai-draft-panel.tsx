@@ -194,7 +194,7 @@ function ReadyDraft({ draft, hasText, onUse, onDiscard, onAgain, busy, canManage
       <div className="ai-draft-actions">
         <button type="button" className="primary-action" title={hasText ? text.replaceTitle : undefined} onClick={() => onUse('replace')}>{hasText ? text.replace : text.useDraft}</button>
         {hasText && <button type="button" onClick={() => onUse('below')}>{text.insertBelow}</button>}
-        <button type="button" disabled={busy} onClick={onDiscard}>{text.discard}</button>
+        <button type="button" className="ghost" disabled={busy} onClick={onDiscard}>{text.discard}</button>
         <button type="button" className="ai-draft-again" onClick={onAgain}>{text.again}</button>
       </div>
     </div>

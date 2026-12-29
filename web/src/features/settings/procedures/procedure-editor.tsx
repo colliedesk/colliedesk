@@ -294,7 +294,7 @@ export function ProcedureEditor({ procedure, example: fromExample, showHistory, 
           <button type="submit" className="primary-action" disabled={busy || gone || (!!procedure && !dirty && !onlyLive)}>
             {busy ? m.saving : onlyLive ? m.makeLive : m.saveAndLive}</button>
           <button type="button" disabled={busy || gone || (!!procedure && !dirty)} onClick={() => void save()}>{m.save}</button>
-          <button type="button" onClick={onBack}>{m.cancel}</button>
+          <button type="button" className="ghost" onClick={onBack}>{m.cancel}</button>
           {procedure && onTry && <button type="button" className="pr-more" disabled={busy || gone} onClick={() => void tryIt()}>{m.tryPast}</button>}
         </footer>
       </form>}

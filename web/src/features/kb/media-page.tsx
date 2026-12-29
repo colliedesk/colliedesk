@@ -162,9 +162,9 @@ function TrayRow({ row, queue, onShow }: { row: UploadRow; queue: UploadQueue; o
       <span className="media-tray-actions">
         {row.kind === 'video' && (row.state === 'sending' || row.state === 'waiting') && <button type="button" onClick={() => queue.pause(row.key)} aria-label={mediaMessages.pauseName(row.name)}>{mediaMessages.pause}</button>}
         {(row.state === 'paused' || (row.state === 'failed' && !row.permanent)) && <button type="button" onClick={() => queue.resume(row.key)} aria-label={mediaMessages.resumeName(row.name)}>{row.state === 'failed' ? mediaMessages.retry : mediaMessages.resume}</button>}
-        {['waiting', 'sending', 'paused'].includes(row.state) && <button type="button" onClick={() => queue.cancel(row.key)} aria-label={mediaMessages.cancelName(row.name)}>{mediaMessages.cancel}</button>}
+        {['waiting', 'sending', 'paused'].includes(row.state) && <button type="button" className="ghost" onClick={() => queue.cancel(row.key)} aria-label={mediaMessages.cancelName(row.name)}>{mediaMessages.cancel}</button>}
         {row.state === 'done' && row.item && <button type="button" onClick={() => onShow(row.item!.id)} aria-label={mediaMessages.showName(row.name)}>{mediaMessages.show}</button>}
-        {(row.state === 'failed' || row.state === 'cancelled') && <button type="button" onClick={() => queue.dismiss(row.key)} aria-label={mediaMessages.dismissName(row.name)}>{mediaMessages.dismiss}</button>}
+        {(row.state === 'failed' || row.state === 'cancelled') && <button type="button" className="ghost" onClick={() => queue.dismiss(row.key)} aria-label={mediaMessages.dismissName(row.name)}>{mediaMessages.dismiss}</button>}
       </span>
       <span className="media-upload-status" role={row.state === 'failed' ? 'alert' : undefined}>{status}</span>
       {(row.state === 'sending' || row.state === 'paused') && <span className="media-tray-progress" role="progressbar" aria-label={row.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><i style={{ width: `${percent}%` }} /></span>}
@@ -203,7 +203,7 @@ function InProgress({ queue, items, onChanged }: { queue: UploadQueue; items: KB
             <span className="media-upload-name" title={upload.name}>{upload.name || mediaMessages.unnamed}</span>
             <span className="media-tray-actions">
               <button type="button" aria-label={mediaMessages.resumeChooseName(upload.name)} onClick={() => { resuming.current = upload; file.current?.click(); }}>{mediaMessages.resumeChoose}</button>
-              {(admin || upload.created_by?.agent_id === me.data?.agent.id) && <button type="button" aria-label={mediaMessages.cancelUploadName(upload.name)} onClick={() => void cancel(upload)}>{mediaMessages.cancel}</button>}
+              {(admin || upload.created_by?.agent_id === me.data?.agent.id) && <button type="button" className="ghost" aria-label={mediaMessages.cancelUploadName(upload.name)} onClick={() => void cancel(upload)}>{mediaMessages.cancel}</button>}
             </span>
             <span className="media-upload-status">{mediaMessages.inProgressRow(Math.floor((upload.offset / upload.size) * 100), upload.created_by?.name ?? mediaMessages.someone,
               formatDate(upload.expires_at, timezone, now))}</span>
@@ -571,7 +571,7 @@ function ConfirmDialog({ heading, confirm, children, onConfirm, onCancel }: { he
   const [busy, setBusy] = useState(false);
   return (
     <KBDialog title={heading} role="alertdialog" onClose={onCancel} footer={<>
-      <button type="button" onClick={onCancel}>{mediaMessages.cancel}</button>
+      <button type="button" className="ghost" onClick={onCancel}>{mediaMessages.cancel}</button>
       <button type="button" className="danger-solid" disabled={busy} aria-busy={busy}
         onClick={() => { setBusy(true); void onConfirm().finally(() => setBusy(false)); }}>{confirm}</button>
     </>}>

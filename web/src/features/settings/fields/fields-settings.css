@@ -6,7 +6,7 @@
 .fields-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; column-gap: var(--space-3); min-height: 56px; border-bottom: 1px solid var(--line); padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4); }
 .fields-row:last-child { border-bottom: 0; }
 /* The name, with what the field is under it, is one button that opens the field. */
-.fields-main { display: grid; justify-content: start; justify-items: start; gap: 2px; min-width: 0; min-height: 40px; align-content: center; height: auto; border: 0; background: none; box-shadow: none; padding: 0; text-align: left; white-space: normal; }
+.fields-main { display: grid; justify-content: start; justify-items: start; gap: 2px; min-width: 0; min-height: 40px; align-content: center; height: auto; border: 0; background: none; --key: initial; box-shadow: none; padding: 0; text-align: left; white-space: normal; }
 button.fields-main:hover:not(:disabled) { border: 0; background: none; }
 button.fields-main:hover .fields-name { text-decoration: underline; text-underline-offset: 3px; }
 .fields-name { max-width: 100%; color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }

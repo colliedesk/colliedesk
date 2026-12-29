@@ -106,11 +106,11 @@ export function WebhookPage({ hook, timezone, note, busy, locked, onTest, onEdit
     {!hook.enabled && hook.off_reason === 'restored' && <p className="warning-note"><b>{m.restoredTitle}</b> {m.restoredBody}</p>}
     {note?.kind === 'ask-off' && <div className="import-confirm" role="group" aria-label={m.askOffName(hook.name)}>
       <p>{m.askOff(hook.name, hook.waiting)}</p>
-      <div className="button-row"><button type="button" disabled={busy} onClick={onConfirmOff}>{m.turnOff}</button><button type="button" autoFocus onClick={cancel}>{m.cancel}</button></div>
+      <div className="button-row"><button type="button" disabled={busy} onClick={onConfirmOff}>{m.turnOff}</button><button type="button" className="ghost" autoFocus onClick={cancel}>{m.cancel}</button></div>
     </div>}
     {note?.kind === 'ask-delete' && <div className="import-confirm" role="group" aria-label={m.askDeleteName(hook.name)}>
       <p>{m.askDelete}</p>
-      <div className="button-row"><button type="button" className="danger-action" disabled={busy} onClick={onDelete}>{m.deleteWebhook}</button><button type="button" autoFocus onClick={cancel}>{m.cancel}</button></div>
+      <div className="button-row"><button type="button" className="danger-action" disabled={busy} onClick={onDelete}>{m.deleteWebhook}</button><button type="button" className="ghost" autoFocus onClick={cancel}>{m.cancel}</button></div>
     </div>}
     <div className="settings-body settings-rows">
       <dl className="wh-facts">

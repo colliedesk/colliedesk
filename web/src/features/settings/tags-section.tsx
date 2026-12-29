@@ -115,7 +115,7 @@ export function TagsSection({ tags, canRename, canDelete, onRename, onDelete }: 
                   onChange={(event) => setEditing({ id: tag.id, name: event.target.value })}
                   onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeEdit(); } }} />
                 <span className="tag-count">{m.count(count)}</span>
-                <span className="tag-rename-actions"><button type="button" onClick={closeEdit}>{messages.cancel}</button></span>
+                <span className="tag-rename-actions"><button type="button" className="ghost" onClick={closeEdit}>{messages.cancel}</button></span>
               </form>
             </li>;
           }
@@ -125,7 +125,7 @@ export function TagsSection({ tags, canRename, canDelete, onRename, onDelete }: 
                 <span>{m.confirmDelete(tag.name, count)}</span>
                 <span className="tag-confirm-actions">
                   <button type="button" className="danger-action" disabled={busy} onClick={() => void remove(tag)}>{m.deleteButton}</button>
-                  <button type="button" disabled={busy} onClick={() => { setConfirming(null); setRefocus('opener'); }}>{messages.cancel}</button>
+                  <button type="button" className="ghost" disabled={busy} onClick={() => { setConfirming(null); setRefocus('opener'); }}>{messages.cancel}</button>
                 </span>
               </div>
             </li>;

@@ -165,7 +165,7 @@ export function EmailChannelSection({ settings, timezone, canManage, workspaceSl
           <p><strong id="disconnect-email-question">{settingsMessages.disconnectEmailQuestion}</strong> {settingsMessages.disconnectEmailConsequence(channel.support_address)}</p>
           <span className="button-row">
             <button type="button" className="danger-action" onClick={() => { setConfirmingDisconnect(false); onDisconnect?.(); }}>{settingsMessages.confirmDisconnectEmail}</button>
-            <button type="button" autoFocus onClick={cancelDisconnect}>{messages.cancel}</button>
+            <button type="button" className="ghost" autoFocus onClick={cancelDisconnect}>{messages.cancel}</button>
           </span>
         </div>}
   </>;

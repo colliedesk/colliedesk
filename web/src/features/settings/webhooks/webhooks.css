@@ -34,7 +34,7 @@
 .wh-log { margin: 0; padding: 0; list-style: none; }
 .wh-log > li { border-bottom: 1px solid var(--line); }
 .wh-log > li:last-child { border-bottom: 0; }
-.wh-log > li > button { display: grid; grid-template-columns: 14px minmax(0, 1fr) minmax(0, 16rem) 7.5rem; align-items: center; justify-content: stretch; gap: var(--space-1) var(--space-3); width: 100%; min-height: 44px; height: auto; border: 0; border-radius: 0; background: none; box-shadow: none; padding: var(--space-2) var(--space-4); font-size: var(--fs-ui); font-weight: 400; text-align: left; white-space: normal; }
+.wh-log > li > button { display: grid; grid-template-columns: 14px minmax(0, 1fr) minmax(0, 16rem) 7.5rem; align-items: center; justify-content: stretch; gap: var(--space-1) var(--space-3); width: 100%; min-height: 44px; height: auto; border: 0; border-radius: 0; background: none; --key: initial; padding: var(--space-2) var(--space-4); font-size: var(--fs-ui); font-weight: 400; text-align: left; white-space: normal; }
 .wh-log > li > button:hover:not(:disabled) { border: 0; background: var(--surface-2); }
 .wh-log > li > button:focus-visible { outline-offset: -2px; }
 .wh-log > li > button > svg { width: 14px; height: 14px; color: var(--text-3); transition: rotate var(--dur-fast) var(--ease); }

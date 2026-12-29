@@ -36,7 +36,7 @@ export function AutomaticDialog({ settings, onClose, onSave }: { settings: AISet
   };
   return (
     <Dialog title={m.automaticHeading} titleTip={<HelpTip label={m.automaticHeading} text={m.automaticWhy} />} help={m.automaticHelp} onClose={onClose} onSubmit={() => void submit()}
-      footer={<><button type="button" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={busy}>{m.save}</button></>}>
+      footer={<><button type="button" className="ghost" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={busy}>{m.save}</button></>}>
       {error && <p role="alert" className="error-copy">{error}</p>}
       <div className="ai-two">
         <Field label={m.perDay} id={`${id}-day`} error={bad.day}>{(attrs) => <input {...attrs} type="number" inputMode="numeric" min={0} max={10000} value={perDay} onChange={(event) => setPerDay(event.target.value)} autoFocus />}</Field>

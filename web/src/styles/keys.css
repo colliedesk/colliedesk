@@ -1,0 +1,24 @@
+/* Buttons are keys, as on colliedesk.com: a face with one edge on a solid base. It rises a pixel under the mouse
+   and sinks when pressed. The operator console keeps the flat button of base-plain.css.
+   --key: empty on a key; `--key: initial` on words or an icon without a face, which takes away the base and
+   every movement at once (a declaration that reads it is then invalid, so the property falls back to its initial value). */
+:root { --key-edge: #c4c4c4; --key-edge-primary: var(--accent-hover); }
+:root[data-theme="dark"] { --key-edge: #3a3a3a; --key-edge-primary: color-mix(in srgb, var(--accent) 60%, black); }
+button, a:where(.button, .button-link, .primary-action, .secondary-action, .danger-action, .af-btn, .ai-link-button),
+.status-split > .action-menu > summary { --key: ; box-shadow: var(--key) 0 2px 0 var(--key-edge); }
+.primary-action { --key-edge: var(--key-edge-primary); }
+button, a:where(.button, .button-link, .primary-action, .secondary-action, .danger-action, .af-btn, .ai-link-button) {
+  &:where(:hover:not(:disabled)) { box-shadow: var(--key) 0 3px 0 var(--key-edge); translate: var(--key) 0 -1px; position: var(--key) relative; }
+  /* The place it moved from still belongs to it, so an edge under the pointer never flickers or loses a click. The layer
+     is as large as the button because the button is positioned above, whether it moves or not. */
+  &:where(:hover:not(:disabled))::before { content: var(--key) ""; position: absolute; inset: -2px 0; }
+  /* A key that is on (its menu open, its choice made) rests low; one being pressed goes down with the pointer. */
+  &:where([aria-pressed="true"], [aria-expanded="true"]) { box-shadow: var(--key) 0 1px 0 var(--key-edge); translate: none; }
+  &:where(:active:not(:disabled)) { box-shadow: var(--key) 0 1px 0 var(--key-edge); translate: var(--key) 0 1px; transition: translate 100ms, box-shadow 100ms; }
+}
+/* Resolve and its menu are one key in two parts: neither part rises alone. */
+.status-split > .status-button:is(:hover, :active):not(:disabled) { box-shadow: 0 2px 0 var(--key-edge); translate: none; }
+button:disabled, .icon-button, .link-button, .link-action, .seg-tabs button, .ghost, .spam-button { --key: initial; }
+/* The way out (Cancel, Dismiss, Spam) is plain words beside the key. */
+.ghost, .spam-button { border-color: transparent; background: transparent; font-weight: 500; }
+:is(.ghost, .spam-button):hover:not(:disabled) { border-color: transparent; background: var(--surface-3); color: var(--text-1); }

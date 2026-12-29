@@ -32,7 +32,7 @@ export function SecretDialog({ hook, timezone, onRotate, onClose }: {
   };
   return <Dialog className="wh-dialog" title={m.secretTitle(hook.name)} closeLabel={m.close} onClose={close} onSubmit={() => void make()}
     footer={made ? <button ref={done} type="button" className="primary-action" onClick={onClose}>{m.done}</button>
-      : <><button type="button" aria-disabled={busy || undefined} onClick={close}>{m.cancel}</button><button type="submit" className="primary-action" aria-disabled={busy || undefined}>{busy ? m.saving : m.makeSecret}</button></>}>
+      : <><button type="button" className="ghost" aria-disabled={busy || undefined} onClick={close}>{m.cancel}</button><button type="submit" className="primary-action" aria-disabled={busy || undefined}>{busy ? m.saving : m.makeSecret}</button></>}>
     {made ? <SecretField secret={made.secret} inputRef={secretBox}>{m.secretUntil(formatDate(made.old_secret_until, timezone))}</SecretField>
       : <p data-quiet="consequence">{m.secretAsk}</p>}
     {problem && <p className="error-copy" role="alert">{problem}</p>}

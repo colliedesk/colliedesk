@@ -82,7 +82,7 @@ export function AnnotateDialog({ src, onSave, onClose, describe }: {
     <KBDialog title={m.title} className="kb-annotate" closeLabel={m.close} returnFocus={false} fieldFirst={false} onClose={onClose}
       describedBy={`${id}-note`} footer={<>
         <button type="button" onClick={() => setShapes((all) => all.slice(0, -1))} disabled={busy || !shapes.length}>{m.undo}</button>
-        <button type="button" onClick={onClose}>{m.cancel}</button>
+        <button type="button" className="ghost" onClick={onClose}>{m.cancel}</button>
         <button type="button" className="primary-action" onClick={() => void save()} disabled={busy || !shapes.length}>{busy ? m.saving : m.save}</button>
       </>}>
       <div className="kb-annotate-tools" role="group" aria-label={m.toolsLabel}>

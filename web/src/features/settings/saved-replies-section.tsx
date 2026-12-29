@@ -147,7 +147,7 @@ export function SavedRepliesSection({ replies, onCreate, onUpdate, onDelete, onR
             onRemoveAll={() => { setActions(emptyActions); setActionsOpen(false); }} />
             : <AddActions onOpen={() => { setActionsOpen(true); setFocusActions(true); }} />}
           <div className="saved-reply-actions">
-            <button type="button" disabled={busy} onClick={() => { closeAdd(); resetNew(); setProblem(undefined); }}>{messages.cancel}</button>
+            <button type="button" className="ghost" disabled={busy} onClick={() => { closeAdd(); resetNew(); setProblem(undefined); }}>{messages.cancel}</button>
           </div>
         </form>}
         {replies.length === 0 ? <p className="empty-copy">{savedReplyMessages.noSavedReplies}</p> : <ul className="saved-reply-list">{replies.map((reply) => (
@@ -161,7 +161,7 @@ export function SavedRepliesSection({ replies, onCreate, onUpdate, onDelete, onR
                     focusFirst={!anyAction(draftOfActions(reply.actions))} onRemoveAll={() => setEditing({ ...editing, actions: emptyActions, open: false })} />
                     : <AddActions onOpen={() => setEditing({ ...editing, open: true })} />}
                   <div className="saved-reply-actions">
-                    <button type="button" disabled={busy} onClick={() => { setEditing(null); setProblem(undefined); }}>{messages.cancel}</button>
+                    <button type="button" className="ghost" disabled={busy} onClick={() => { setEditing(null); setProblem(undefined); }}>{messages.cancel}</button>
                   </div>
                 </form>
               : <>
@@ -171,7 +171,7 @@ export function SavedRepliesSection({ replies, onCreate, onUpdate, onDelete, onR
                     ? <div role="group" aria-label={savedReplyMessages.deleteSavedReplyName(reply.title)} className="saved-reply-actions">
                         <span>{savedReplyMessages.confirmDeleteSavedReply(reply.title)}</span>
                         <button type="button" className="danger-action" disabled={busy} onClick={() => void run(() => onDelete(reply.id, reply.updated_at), () => setConfirming(null))}>{settingsMessages.confirmDelete}</button>
-                        <button type="button" disabled={busy} onClick={() => setConfirming(null)}>{messages.cancel}</button>
+                        <button type="button" className="ghost" disabled={busy} onClick={() => setConfirming(null)}>{messages.cancel}</button>
                       </div>
                     : <div className="saved-reply-actions">
                         <button type="button" aria-label={savedReplyMessages.savedReplyHistoryOf(reply.title)} aria-expanded={panel === reply.id}

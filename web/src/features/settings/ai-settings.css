@@ -12,7 +12,7 @@
 /* S7-a: underline tabs, 36px tall, 20px apart; the open one underlined in text-1. */
 .ai-tabs-row { box-shadow: inset 0 -1px var(--line); }
 .ai-tabs-row > .seg-tabs { display: flex; flex: 1 1 auto; gap: var(--space-5); border: 0; border-radius: 0; background: none; padding: 0; }
-.ai-tabs-row > .seg-tabs button { min-height: 36px; border-radius: 0; background: none; padding: 0; color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; box-shadow: none; }
+.ai-tabs-row > .seg-tabs button { min-height: 36px; border-radius: 0; background: none; padding: 0; color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; --key: initial; }
 .ai-tabs-row > .seg-tabs button:hover:not(:disabled) { background: none; color: var(--text-1); }
 .ai-tabs-row > .seg-tabs button[aria-selected="true"], .ai-tabs-row > .seg-tabs button[aria-selected="true"]:hover { background: none; color: var(--text-1); font-weight: 600; box-shadow: inset 0 -2px var(--text-1); }
 .ai-tabs-row > .seg-tabs button:focus-visible { outline-offset: -2px; }
@@ -38,7 +38,7 @@
 .ai-row { position: relative; display: flex; align-items: center; gap: var(--space-4); min-height: 64px; padding: var(--space-3) var(--space-4); }
 .ai-row + .ai-row { border-top: 1px solid var(--line); }
 .ai-row:hover { background: var(--surface-2); }
-.ai-row-open { position: absolute; inset: 0; width: 100%; min-height: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.ai-row-open { position: absolute; inset: 0; width: 100%; min-height: 0; border: 0; border-radius: 0; background: none; --key: initial; box-shadow: none; }
 .ai-row-open:hover:not(:disabled) { background: none; box-shadow: none; }
 .ai-row-open:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .ai-row-text { position: relative; display: grid; flex: 1; gap: 2px; min-width: 0; pointer-events: none; }

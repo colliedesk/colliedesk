@@ -52,7 +52,7 @@ export function DeleteBacktestDialog({ run, timezone, onClose, onDeleted }: { ru
     },
   });
   return <Dialog alert className="bt-delete" title={m.deleteTitle(formatDateTime(run.created_at, timezone))} onClose={onClose} onSubmit={() => remove.mutate()} closeLabel={m.cancel}
-    footer={<><button type="button" onClick={onClose} autoFocus>{m.cancel}</button><button type="submit" className="ai-danger-solid" disabled={remove.isPending}>{m.deleteButton}</button></>}>
+    footer={<><button type="button" className="ghost" onClick={onClose} autoFocus>{m.cancel}</button><button type="submit" className="ai-danger-solid" disabled={remove.isPending}>{m.deleteButton}</button></>}>
     {remove.isError && <p role="alert" className="error-copy">{remove.error.message}</p>}
     <p className="consequence" data-quiet="consequence">{m.deleteConsequence(run.counts.drafted + run.counts.failed, run.counts.sorted > 0)}</p>
     {run.group.length > 1 && <p className="results-muted" data-quiet="consequence">{m.deleteOthersStay(run.group.length - 1)}</p>}

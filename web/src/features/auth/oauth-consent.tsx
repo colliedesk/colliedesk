@@ -68,7 +68,7 @@ export function OAuthConsent({ request, here }: OAuthConsentProps) {
       <div className="consent-actions">
         {cloud ? <a className="primary-action" href={signInAddress}>{text.signIn}</a>
           : <button type="button" className="primary-action" onClick={() => void me.refetch()}>{text.tryAgain}</button>}
-        <button type="button" className="secondary-action" onClick={() => leaveTo(cancelAddress(app.data, request.state, issuer))}>{text.cancel}</button>
+        <button type="button" className="ghost" onClick={() => leaveTo(cancelAddress(app.data, request.state, issuer))}>{text.cancel}</button>
       </div></>;
   } else {
     const allowError = allow.error ? (allow.error instanceof InvalidRequestError ? allow.error.message : text.allowFailed) : null;

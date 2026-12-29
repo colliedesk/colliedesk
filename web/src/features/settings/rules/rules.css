@@ -28,7 +28,7 @@
 .rule-state[data-off] { color: var(--text-3); }
 .rule-main { grid-area: main; display: grid; gap: 2px; min-width: 0; padding-top: 4px; }
 /* The name opens the rule: a quiet text button, underlined on hover only (it is a row's name, not a link in running text). */
-.rule-name { display: block; justify-self: start; max-width: 100%; min-height: 20px; height: auto; border: 0; background: none; box-shadow: none; padding: 0;
+.rule-name { display: block; justify-self: start; max-width: 100%; min-height: 20px; height: auto; border: 0; background: none; --key: initial; box-shadow: none; padding: 0;
   color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; line-height: 20px; text-align: left; overflow-wrap: anywhere; white-space: normal; }
 .rule-name:hover:not(:disabled) { border: 0; background: none; text-decoration: underline; text-underline-offset: 3px; }
 /* The rule as a sentence: the words that join are grey, what the person set is ink. Two lines, then an ellipsis;

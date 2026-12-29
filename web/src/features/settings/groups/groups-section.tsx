@@ -133,11 +133,11 @@ export function GroupsSection({ groups, limit, canEdit, team, inviting, importPa
         {asked === 'archive' && <div className="import-confirm" role="group" aria-label={m.archiveName(group.name)}>
           <p>{m.confirmArchive(group.name, open ?? 0)}{onShow && <> <button type="button" className="link-button" onClick={() => onShow(group.id)}>{m.showThem}</button></>}</p>
           <div className="button-row"><button type="button" disabled={busy} onClick={() => archive(group)}>{m.archiveGroup}</button>
-            <button type="button" autoFocus onClick={() => cancel(group)}>{m.cancel}</button></div></div>}
+            <button type="button" className="ghost" autoFocus onClick={() => cancel(group)}>{m.cancel}</button></div></div>}
         {asked === 'delete' && <div className="import-confirm" role="group" aria-label={m.deleteName(group.name)}>
           <p>{m.confirmDelete}</p>
           <div className="button-row"><button type="button" className="danger-action" disabled={busy} onClick={() => remove(group)}>{m.deleteGroup}</button>
-            <button type="button" autoFocus onClick={() => cancel(group)}>{m.cancel}</button></div></div>}
+            <button type="button" className="ghost" autoFocus onClick={() => cancel(group)}>{m.cancel}</button></div></div>}
       </div>}
     </li>;
   };

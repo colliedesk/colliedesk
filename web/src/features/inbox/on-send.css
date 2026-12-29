@@ -12,7 +12,7 @@
 .on-send-label { flex: none; color: var(--text-1); font-weight: 600; }
 .on-send-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
 /* The × takes --control like the file chips' buttons (28 px with a mouse, 44 px by touch), never its own height. */
-.on-send .icon-button { --control: 28px; flex: none; width: var(--control); border-color: transparent; background: transparent; box-shadow: none; color: var(--text-3); padding: 0; }
+.on-send .icon-button { --control: 28px; flex: none; width: var(--control); border-color: transparent; background: transparent; --key: initial; color: var(--text-3); padding: 0; }
 .on-send .icon-button:hover { color: var(--text-1); background: var(--surface-2); }
 .on-send .icon-button svg { width: 12px; height: 12px; }
 /* A chip that waits for a reply (Private note tab): the same words, quieter, and it says when it applies. */

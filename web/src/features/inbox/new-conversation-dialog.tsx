@@ -242,7 +242,7 @@ export function NewConversationDialog({ blocked, checking = false, senders = [],
           <div className="button-row">
             <button type="submit" className="primary-action" disabled={!ready || sending}
               aria-describedby={!closed && missing.length > 0 ? missingId : undefined}>{sending ? contactMessages.newConversationSending : contactMessages.newConversationSend}</button>
-            <button type="button" disabled={sending} onClick={onClose}>{messages.cancel}</button>
+            <button type="button" className="ghost" disabled={sending} onClick={onClose}>{messages.cancel}</button>
           </div>
         </form>
       </div>

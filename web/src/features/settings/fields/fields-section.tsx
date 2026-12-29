@@ -130,7 +130,7 @@ export function FieldsSection({ fields, limit, canEdit, importLink, onCreate, on
     {confirming === field.id && <div className="import-confirm fields-confirm" role="group" aria-label={m.deleteName(field.name)}>
       <p>{m.confirmDelete}</p>
       <div className="button-row"><button type="button" className="danger-action" disabled={busy} onClick={() => remove(field)}>{m.deleteField}</button>
-        <button type="button" autoFocus onClick={() => setConfirming(undefined)}>{m.cancel}</button></div></div>}
+        <button type="button" className="ghost" autoFocus onClick={() => setConfirming(undefined)}>{m.cancel}</button></div></div>}
   </li>;
 
   return <section className="settings-card" aria-label={m.listName}>

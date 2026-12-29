@@ -291,7 +291,7 @@ export function RuleEditor({ rule, trigger = 'arrival', preset = false, agents, 
     <Sheet title={rule ? m.editTitle : m.newTitle} closeLabel={m.close} onClose={close}
       footer={<>
         <span className={failed ? 'rule-save-state error-copy' : 'rule-save-state'} role={failed ? 'alert' : 'status'}>{status}</span>
-        <button type="button" onClick={close}>{m.cancel}</button>
+        <button type="button" className="ghost" onClick={close}>{m.cancel}</button>
         <button type="button" className="primary-action" disabled={saving} onClick={() => void submit()}>{rule ? m.saveRule : m.addRule}</button>
       </>}>
       <form ref={form} className="rule-form" noValidate onSubmit={(event) => void submit(event)}>

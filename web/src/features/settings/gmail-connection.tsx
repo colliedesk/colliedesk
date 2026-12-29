@@ -276,7 +276,7 @@ export function MailboxConnection({ gmail, microsoft: offeredMicrosoft, supportA
         <p><strong id="switch-mailbox-question">{messages.switchQuestion(providers[other].label)}</strong> {messages.switchConsequence(providers[other].label, text.label)}</p>
         <span className="button-row">
           <button type="button" className="primary-action" onClick={() => { setConfirming(null); onConnect?.(other); }}>{messages.continueTo(providers[other].site)}</button>
-          <button type="button" autoFocus onClick={cancel}>{messages.cancel}</button>
+          <button type="button" className="ghost" autoFocus onClick={cancel}>{messages.cancel}</button>
         </span>
       </div>}
       {connection && canManage && confirming === 'disconnect' && <div className="confirm-panel" role="group" aria-labelledby="disconnect-gmail-question"
@@ -289,7 +289,7 @@ export function MailboxConnection({ gmail, microsoft: offeredMicrosoft, supportA
           : messages.disconnectGmailConsequence(connection.address)}</p>
         <span className="button-row">
           <button type="button" className="danger-action" onClick={() => { setConfirming(null); onDisconnect?.(active!); }}>{text.confirmDisconnect}</button>
-          <button type="button" autoFocus onClick={cancel}>{messages.cancel}</button>
+          <button type="button" className="ghost" autoFocus onClick={cancel}>{messages.cancel}</button>
         </span>
       </div>}
     </section>

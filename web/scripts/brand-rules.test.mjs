@@ -242,3 +242,39 @@ test('the active place is marked in the brand colour', () => {
   expect(rule(read('styles/components.css'), '.conversation-row[aria-current="true"]')).toMatch(/box-shadow:\s*inset 2px 0 var\(--accent\)/);
   expect(rule(read('styles/components.css'), '.status-tabs label:has(input:checked)')).toMatch(/color:\s*var\(--accent-text\)/);
 });
+
+// A button with a face is a key on its base, drawn in one place (styles/keys.css). One without a face says so with
+// `--key: initial`, or it would carry a base under nothing and move under the mouse. The operator console has flat buttons.
+test('a button without a face takes no base, and no button draws an edge of its own', () => {
+  const files = readdirSync(new URL('../src/', import.meta.url), { recursive: true }).filter((f) => !f.startsWith('operator') && !f.includes('.test.'));
+  const buttons = new Set(files.filter((f) => f.endsWith('.tsx')).flatMap((f) => [...read(f).matchAll(/<button\b(?:[^>]|=>)*?className=(?:"([^"]+)"|\{([^}]*)\})/g)]
+    .flatMap(([, plain, code]) => (plain ? [plain] : [...code.matchAll(/'([^']+)'/g)].map(([, words]) => words)).flatMap((words) => words.split(/\s+/)))));
+  const rules = files.filter((f) => f.endsWith('.css') && !f.endsWith('base-plain.css') && !f.endsWith('controls.css') && !f.endsWith('keys.css'))
+    .flatMap((f) => [...read(f).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ f, selector: selector.trim().replace(/\s+/g, ' '), body })));
+  // The last simple selector of a rule is what it styles.
+  const isButton = ({ selector }) => selector.split(/,(?![^(]*\))/).some((one) => {
+    const last = one.trim().split(/[\s>+~]+(?![^(]*\))/).at(-1).replace(/\[[^\]]*\]/g, '');
+    return !/::|:hover|input|select/.test(last) && (/^button\b/.test(last) || [...last.matchAll(/\.([\w-]+)/g)].some(([, name]) => buttons.has(name)));
+  });
+  const flat = rules.filter((rule) => isButton(rule) && /background(-color)?:\s*(none|transparent)/.test(rule.body) && /border(-color)?:\s*(0|none|transparent)/.test(rule.body));
+  const says = (rule) => /--key:/.test(rule.body);
+  expect(flat.length).toBeGreaterThan(40);
+  expect(flat.filter((rule) => !says(rule)).map(({ f, selector }) => `${f}: ${selector}`)).toEqual([]);
+  expect(rules.filter((rule) => isButton(rule) && /border:\s*1px solid/.test(rule.body) && /box-shadow:\s*var\(--shadow-1\)/.test(rule.body)).map(({ f, selector }) => `${f}: ${selector}`)).toEqual([]);
+  // The base's colour is named nowhere else, so no page paints a key of its own.
+  expect(rules.filter((rule) => /--key-edge/.test(rule.body)).map(({ f }) => f)).toEqual([]);
+});
+
+// The way out is plain words beside the key, the same in every dialog: Cancel, Discard and Dismiss never have a face.
+// Red (.danger-action) is for a Discard that itself throws saved work away, such as an unpublished draft.
+test('Cancel, Discard and Dismiss are words, never a key', () => {
+  const files = readdirSync(new URL('../src/', import.meta.url), { recursive: true }).filter((f) => /\.tsx?$/.test(f) && !f.startsWith('operator') && !f.includes('.test.'));
+  // Every name the app gives those three words (cancel, teamCancel, discardDraft…).
+  const names = [...new Set(files.flatMap((f) => [...read(f).matchAll(/(\w+): '(?:Cancel|Discard|Dismiss)'/g)].map(([, name]) => name)))].join('|');
+  const wayOut = new RegExp(`[{?:]\\s*\\w+\\.(${names})\\s*\\}\\s*$`);
+  const out = files.filter((f) => f.endsWith('.tsx')).flatMap((f) => read(f).split(/<(?:button|a|Link)(?=\s)/).slice(1).map((after) => after.split(/<\/(?:button|a|Link)>/)[0])
+    .filter((button) => wayOut.test(button))
+    .map((button) => ({ f, button: button.replace(/\s+/g, ' ').slice(0, 90) })));
+  expect(out.length).toBeGreaterThan(80);
+  expect(out.filter(({ button }) => !/className="[^"]*(ghost|link-button|link-action|icon-button|danger-action)/.test(button)).map(({ f, button }) => `${f}:${button}`)).toEqual([]);
+});

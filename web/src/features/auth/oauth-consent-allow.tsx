@@ -53,7 +53,7 @@ export function ConsentAllow({ app, me, otherWorkspace, allowing, allowError, on
     {allowError && <p role="alert" className="error-copy">{allowError}</p>}
     <div className="consent-actions">
       <button type="button" className="primary-action" disabled={allowing || locked} onClick={onAllow}>{allowing ? text.allowing : text.allow}</button>
-      <button type="button" className="secondary-action" disabled={allowing} onClick={onCancel}>{text.cancel}</button>
+      <button type="button" className="ghost" disabled={allowing} onClick={onCancel}>{text.cancel}</button>
     </div>
     <div className="consent-footer"><span>{where}</span><span>{text.follows}</span></div>
   </>;

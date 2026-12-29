@@ -9,12 +9,12 @@
 .af-push { margin-left: auto; }
 .af-acts { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
 .af-btn { min-height: var(--control); display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
-  border: 1px solid var(--line-control); border-radius: var(--radius); background: var(--surface-1); box-shadow: var(--shadow-1);
+  border: 1px solid var(--line-control); border-radius: var(--radius); background: var(--surface-1);
   padding: 0 var(--space-3); font-size: var(--fs-small); font-weight: 500; color: var(--text-1); text-decoration: none; white-space: nowrap; }
 .af-btn:hover { background: var(--surface-2); border-color: var(--line-strong); color: var(--text-1); }
 .af-btn.primary-action { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .af-btn.primary-action:hover { border-color: var(--accent-hover); background: var(--accent-hover); color: var(--on-accent); }
-.af-ghost { border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2); }
+.af-ghost { border-color: transparent; background: transparent; --key: initial; color: var(--text-2); }
 .af-danger-solid { border-color: var(--danger); background: var(--danger); color: var(--on-accent); font-weight: 600; }
 .af-danger-solid:hover:not(:disabled) { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 88%, #000); }
 .status.af-st-ok { --dot: var(--ok); } .status.af-st-warn { --dot: var(--pending); } .status.af-st-off { --dot: var(--line-control); }

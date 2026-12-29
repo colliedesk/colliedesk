@@ -58,7 +58,7 @@ function HelpCenterRow({ center, canManage }: { center: HelpCenterSummary; canMa
           <span>{text.confirmDelete(name)}</span>
           <span className="button-row">
             <button type="button" className="danger-action" disabled={remove.isPending} onClick={() => remove.mutate()}>{text.deleteButton}</button>
-            <button type="button" disabled={remove.isPending} onClick={() => setConfirming(false)}>{text.cancel}</button>
+            <button type="button" className="ghost" disabled={remove.isPending} onClick={() => setConfirming(false)}>{text.cancel}</button>
           </span>
         </div>
       : <span className="button-row">
@@ -114,7 +114,7 @@ function NewHelpCenterForm({ home, locale, onDone }: { home: string; locale: str
       <small id={`${id}-handle-help`} className="muted-copy">{text.handleHelp} <span>{`${home}/${handle.trim() || '…'}`}</span></small></div>
     <span className="button-row">
       <button className="primary-action" type="submit" disabled={create.isPending || !name.trim() || !handle.trim()}>{create.isPending ? text.creating : text.create}</button>
-      <button type="button" disabled={create.isPending} onClick={() => onDone(false)}>{text.cancel}</button>
+      <button type="button" className="ghost" disabled={create.isPending} onClick={() => onDone(false)}>{text.cancel}</button>
     </span>
   </form>;
 }

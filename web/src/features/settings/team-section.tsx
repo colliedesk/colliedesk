@@ -153,7 +153,7 @@ function DeactivateConfirm({ member, others, isSelf, onCancel, onConfirm }: Deac
       </>}
       <span className="button-row">
         <button type="button" className="danger-action" onClick={() => onConfirm(hasWork && assign ? target : null)}>{settingsMessages.teamConfirmDeactivate}</button>
-        <button type="button" onClick={onCancel}>{settingsMessages.teamCancel}</button>
+        <button type="button" className="ghost" onClick={onCancel}>{settingsMessages.teamCancel}</button>
       </span>
     </div>
   );
@@ -217,7 +217,7 @@ function ChangeRoles({ member, roles, myPermissions, lastAdmin, isSelf, onCancel
       <span className="button-row">
         <button type="button" className="primary-action" disabled={busy || chosen.length === 0} onClick={() => void apply()}>
           {stopping.length > 0 ? roleMessages.removeAndStop(stopping.length) : roleMessages.apply}</button>
-        <button type="button" onClick={onCancel}>{settingsMessages.teamCancel}</button>
+        <button type="button" className="ghost" onClick={onCancel}>{settingsMessages.teamCancel}</button>
       </span>
     </div>
   );
@@ -259,7 +259,7 @@ function RenameForm({ member, onCancel, onSave }: { member: TeamMember; onCancel
           ? <p id={`${publicId}-hint`} className="error-copy">{line.text}</p>
           : <small id={`${publicId}-hint`} data-quiet={line.kind === 'none' ? 'state' : undefined}>{line.text}</small>}</div>
       <span className="button-row">
-        <button type="button" onClick={cancel}>{settingsMessages.teamCancel}</button>
+        <button type="button" className="ghost" onClick={cancel}>{settingsMessages.teamCancel}</button>
       </span>
       {failed && <p role="alert" className="error-copy">{failed}</p>}
     </form>

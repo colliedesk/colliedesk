@@ -60,7 +60,7 @@ export function ArticleVotesBox({ articleId, title, timezone, headingId }: Artic
         </div>}
       </>}
       {asking && <KBDialog title={m.resetHeading(title)} role="alertdialog" onClose={() => setAsking(false)} footer={<>
-        <button type="button" disabled={reset.isPending} onClick={() => setAsking(false)}>{m.cancel}</button>
+        <button type="button" className="ghost" disabled={reset.isPending} onClick={() => setAsking(false)}>{m.cancel}</button>
         <button type="button" className="danger-solid" disabled={reset.isPending} onClick={() => reset.mutate()}>{m.reset}</button>
       </>}>
         <p className="muted-copy" data-quiet="consequence">{m.resetBody}</p>

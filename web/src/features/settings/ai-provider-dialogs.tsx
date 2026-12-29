@@ -96,7 +96,7 @@ export function AddDialog({ settings, onClose, onAdd, onListModels }: { settings
   const fieldError = (field: FieldError['field']) => (error?.field === field ? error.text : undefined);
   return (
     <Dialog title={m.addHeading} help={m.addHelp} onClose={onClose} onSubmit={() => void submit()}
-      footer={<><span className="ai-dialog-left">{left > 0 ? m.providersFoot(left) : ''}</span><button type="button" onClick={onClose}>{m.cancel}</button>
+      footer={<><span className="ai-dialog-left">{left > 0 ? m.providersFoot(left) : ''}</span><button type="button" className="ghost" onClick={onClose}>{m.cancel}</button>
         <button type="submit" className="primary-action" disabled={busy || noKeys}>{busy ? m.checking : m.checkAndSave}</button></>}>
       {noKeys && <div className="notice notice-danger" role="alert"><span><NoKeysText /></span></div>}
       {error?.field === 'form' && <p role="alert" className="error-copy">{error.text}</p>}
@@ -181,7 +181,7 @@ export function KeyDialog({ provider, onClose, onSetKey }: { provider: AIProvide
   };
   return (
     <Dialog title={m.rotateHeading(provider.label)} help={m.rotateHelp} onClose={onClose} onSubmit={() => void submit()}
-      footer={<><button type="button" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={busy}>{busy ? m.checking : m.checkAndReplace}</button></>}>
+      footer={<><button type="button" className="ghost" onClick={onClose}>{m.cancel}</button><button type="submit" className="primary-action" disabled={busy}>{busy ? m.checking : m.checkAndReplace}</button></>}>
       {provider.key_hint && <p className="ai-current"><KeyIcon />{m.currentKey} <span className="ai-mono">••••{provider.key_hint}</span> ·
         {provider.check_status === 'ok' ? <span className="status ai-st-ok">{m.working}</span> : <span className="status ai-st-err">{m.notWorking}</span>}</p>}
       {provider.base_url && <p className="ai-address"><span>{m.addressStays(provider.base_url)}</span></p>}
@@ -202,7 +202,7 @@ export function DeleteDialog({ provider, settings, onClose, onRemove }: { provid
   };
   return (
     <Dialog alert title={m.deleteHeading(provider.label)} onClose={onClose} onSubmit={() => void submit()}
-      footer={<><button type="button" onClick={onClose} autoFocus>{m.cancel}</button><button type="submit" className="ai-danger-solid" disabled={busy}>{m.deleteConfirm}</button></>}>
+      footer={<><button type="button" className="ghost" onClick={onClose} autoFocus>{m.cancel}</button><button type="submit" className="ai-danger-solid" disabled={busy}>{m.deleteConfirm}</button></>}>
       {error && <p role="alert" className="error-copy">{error}</p>}
       {provider.used_by.length > 0 ? <><p>{m.deleteUsed}</p><ul className="ai-delete-list">{provider.used_by.map((slot) => <li key={slot}><b>{slotLabel(slot)}</b></li>)}</ul></>
         : <p>{m.deleteUnused}</p>}

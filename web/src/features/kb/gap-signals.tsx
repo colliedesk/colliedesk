@@ -60,7 +60,7 @@ export function GapSignals({ gap, timeZone, change, draft, start }: GapSignalsPr
           onClick={draft.run}>{draft.busy ? g.drafting : g.draft}</button>}
         {gap.status === 'open' && change && <>
           <button type="button" disabled={change.busy} onClick={() => setPicking(true)}>{g.link}</button>
-          <button type="button" disabled={change.busy} onClick={change.dismiss}>{g.dismiss}</button>
+          <button type="button" className="ghost" disabled={change.busy} onClick={change.dismiss}>{g.dismiss}</button>
         </>}
         {gap.status !== 'open' && change && <button type="button" disabled={change.busy} onClick={change.reopen}>{g.reopen}</button>}
       </div>}

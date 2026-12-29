@@ -93,7 +93,7 @@ function RequestDialog({ conversation, timeline, onClose, onFiled }: DialogProps
     }
   };
   return <Dialog title={m.title} titleTip={<HelpTip label={m.aboutLabel} text={m.about} />} help={m.help} onClose={onClose} closeLabel={m.close} onSubmit={() => void submit()} footer={<>
-    <button type="button" onClick={onClose}>{m.cancel}</button>
+    <button type="button" className="ghost" onClick={onClose}>{m.cancel}</button>
     <button type="submit" className="primary-action" disabled={busy}>{busy ? m.sending : match ? m.addToIt : m.request}</button>
   </>}>
     <Field id={`${id}-title`} label={m.question}>

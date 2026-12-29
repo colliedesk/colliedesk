@@ -84,7 +84,7 @@ a.ch-type::after, button.ch-type::after { content: ""; flex: none; width: 16px; 
 .ch-tabs-row > .seg-tabs { box-shadow: none; }
 .ch-tabs-row > .ch-add { margin-bottom: var(--space-2); }
 .ch-tabs-row > .seg-tabs { flex: 1 1 auto; }
-.ch-detail > .seg-tabs button, .ch-tabs-row > .seg-tabs button { min-height: 36px; border-radius: 0; background: none; padding: 0; color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; box-shadow: none; }
+.ch-detail > .seg-tabs button, .ch-tabs-row > .seg-tabs button { min-height: 36px; border-radius: 0; background: none; padding: 0; color: var(--text-2); font-size: var(--fs-ui); font-weight: 500; --key: initial; }
 .ch-detail > .seg-tabs button:hover:not(:disabled), .ch-tabs-row > .seg-tabs button:hover:not(:disabled) { background: none; color: var(--text-1); }
 .ch-detail > .seg-tabs button[aria-selected="true"], .ch-detail > .seg-tabs button[aria-selected="true"]:hover,
 .ch-tabs-row > .seg-tabs button[aria-selected="true"], .ch-tabs-row > .seg-tabs button[aria-selected="true"]:hover { background: none; color: var(--text-1); font-weight: 600; box-shadow: inset 0 -2px var(--text-1); }

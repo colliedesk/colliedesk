@@ -20,7 +20,7 @@
 
 .media-controls { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-1) 0; }
 .media-control {
-  --control: 28px; flex: none; width: var(--control); padding: 0; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2);
+  --control: 28px; flex: none; width: var(--control); padding: 0; border-color: transparent; background: transparent; --key: initial; box-shadow: none; color: var(--text-2);
 }
 .media-control:hover:not(:disabled) { border-color: transparent; background: var(--surface-2); color: var(--text-1); }
 .media-control svg { width: 16px; height: 16px; }
@@ -90,7 +90,7 @@
 .media-gallery-title p { color: var(--text-3); font-size: var(--fs-label); }
 .media-gallery-action {
   display: inline-grid; flex: none; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: var(--radius);
-  background: transparent; box-shadow: none; color: var(--text-2);
+  background: transparent; --key: initial; color: var(--text-2);
 }
 .media-gallery-action:hover:not(:disabled) { background: var(--surface-2); color: var(--text-1); }
 .media-gallery-action svg { width: 18px; height: 18px; }
@@ -116,7 +116,7 @@
 .media-gallery-strip li { flex: none; }
 .media-gallery-strip button {
   width: 56px; height: 56px; min-height: 0; padding: 0; border: 2px solid transparent; border-radius: var(--radius); background: var(--surface-2);
-  box-shadow: none; opacity: 0.55; overflow: hidden; transition: opacity var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+  --key: initial; opacity: 0.55; overflow: hidden; transition: opacity var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
 .media-gallery-strip button:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-2); opacity: 1; }
 .media-gallery-strip button[aria-current="true"] { border-color: var(--text-1); opacity: 1; }

@@ -207,7 +207,7 @@ export function MoveDialog({ mode, conversation, timeline, picked, closeSource =
   const toggle = (id: string) => setIDs((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   return <Dialog title={mode === 'move' ? m.moveTitle : m.splitTitle} help={m.moveHelp} onClose={onClose} closeLabel={m.close} className="move-dialog"
     onSubmit={() => void submit()} footer={<>
-      <button type="button" onClick={onClose}>{m.cancel}</button>
+      <button type="button" className="ghost" onClick={onClose}>{m.cancel}</button>
       <button type="submit" className="primary-action" disabled={busy || (mode === 'split' && subject.trim() === '')}>{mode === 'move' ? m.moveButton : m.splitButton}</button>
     </>}>
     <div role="group" aria-labelledby={`${formID}-which`} className="move-messages">

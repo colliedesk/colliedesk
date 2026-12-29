@@ -11,7 +11,7 @@
 .heading-with-tip { display: flex; align-items: center; gap: var(--space-1); }
 .help-tip-button {
   --hit: var(--control);
-  width: auto; min-height: 0; border: 0; border-radius: var(--radius-full); background: none; box-shadow: none;
+  width: auto; min-height: 0; border: 0; border-radius: var(--radius-full); background: none; --key: initial;
   padding: calc((var(--hit) - 16px) / 2); margin: calc((16px - var(--hit)) / 2); color: var(--text-3); cursor: help;
 }
 .help-tip-button:hover:not(:disabled), .help-tip-button[data-open] { background: none; color: var(--text-1); }

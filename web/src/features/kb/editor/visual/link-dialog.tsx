@@ -25,7 +25,7 @@ export function LinkDialog({ current, onSet, onRemove, onClose }: {
   return (
     <KBDialog title={kbMessages.tools.link} closeLabel={kbMessages.close} returnFocus={false} onClose={onClose} footer={<>
       {current && <button type="button" onClick={onRemove}>{kbMessages.removeLink}</button>}
-      <button type="button" onClick={onClose}>{kbMessages.cancel}</button>
+      <button type="button" className="ghost" onClick={onClose}>{kbMessages.cancel}</button>
       <button type="button" className="primary-action" onClick={set}>{kbMessages.insert}</button>
     </>}>
       <div className="field md-video">

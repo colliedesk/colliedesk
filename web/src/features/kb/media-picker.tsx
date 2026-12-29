@@ -137,7 +137,7 @@ export function MediaPicker({ onInsert, onUpload, onClose }: { onInsert: (items:
       footer={<>
         <span className="picker-hint" aria-hidden="true"><kbd>←</kbd><kbd>→</kbd> {kbMessages.pickerKeysMove} <kbd>Space</kbd> {kbMessages.pickerKeysSelect} <kbd>Enter</kbd> {kbMessages.pickerKeysInsert}</span>
         <span className="picker-strip" role="status">{picked.length > 0 ? kbMessages.pickerStrip(picked.length, missing.length) : kbMessages.pickerNone}</span>
-        <button type="button" onClick={onClose}>{kbMessages.cancel}</button>
+        <button type="button" className="ghost" onClick={onClose}>{kbMessages.cancel}</button>
         {phone
           ? <button type="button" className="primary-action" disabled={picked.length === 0} onClick={() => setStep('alt')}>{kbMessages.pickerNext}</button>
           : <button type="button" className="primary-action" disabled={!ready || busy} aria-describedby={missing.length ? `${id}-missing ${id}-missing-tip` : undefined} onClick={() => void insert()}>{insertLabel}</button>}

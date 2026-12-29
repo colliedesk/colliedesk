@@ -10,7 +10,7 @@
 .inbox-start-lead { color: var(--text-2); font-size: var(--fs-ui); }
 .inbox-start-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-2); }
 .inbox-start a.button { min-height: var(--control); display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3);
-  border: 1px solid var(--line-control); border-radius: var(--radius); background: var(--surface-1); box-shadow: var(--shadow-1);
+  border: 1px solid var(--line-control); border-radius: var(--radius); background: var(--surface-1);
   color: var(--text-1); font-weight: 500; text-decoration: none; }
 .inbox-start a.button.primary-action { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .inbox-start a.button.primary-action:hover { border-color: var(--accent-hover); background: var(--accent-hover); }

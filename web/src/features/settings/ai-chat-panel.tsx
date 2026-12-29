@@ -219,7 +219,7 @@ export function ChatTranscript({ id, timezone, canDelete, back, backHref, onBack
     </section>
     {confirm && <Dialog title={m.deleteTitle} closeLabel={m.cancel} alert onClose={() => setConfirm(false)}
       onSubmit={() => { if (!remove.isPending) remove.mutate(); }}
-      footer={<><button type="button" onClick={() => setConfirm(false)} autoFocus>{m.cancel}</button>
+      footer={<><button type="button" className="ghost" onClick={() => setConfirm(false)} autoFocus>{m.cancel}</button>
         <button type="submit" className="danger-action" disabled={remove.isPending}>{remove.isPending ? m.deleting : m.delete}</button></>}>
       {remove.isError && <p role="alert" className="error-copy">{m.deleteFailed}</p>}
       <p data-quiet="consequence">{m.deleteBody(data.conversation_id !== null)}</p>

@@ -157,7 +157,7 @@ function ContactName({ contact, onRename, onSaved }: { contact: ContactDetail; o
       <input id={fieldId} value={name} maxLength={200} autoFocus disabled={saving} onChange={(event) => setName(event.target.value)}
         onKeyDown={(event) => { if (event.key === 'Escape' && !composing(event.nativeEvent)) close(); }} />
       <button type="submit" className="primary-action" disabled={saving || !name.trim() || name.trim() === contact.name}>{messages.saveName}</button>
-      <button type="button" disabled={saving} onClick={close}>{messages.cancel}</button>
+      <button type="button" className="ghost" disabled={saving} onClick={close}>{messages.cancel}</button>
       {problem && <p role="alert" className="error-copy">{contactMessages.contactRenameFailed}</p>}
     </form>
   );
@@ -179,7 +179,7 @@ function ContactCompany({ company, onSave, onSaved }: { company: string; onSave?
           onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape' && !composing(event.nativeEvent)) close(); }} />
         <button type="submit" className="primary-action" disabled={saving || next === company}>
           {saving ? contactMessages.savingCompany : company && !next ? contactMessages.removeCompany : contactMessages.saveCompany}</button>
-        <button type="button" disabled={saving} onClick={close}>{messages.cancel}</button>
+        <button type="button" className="ghost" disabled={saving} onClick={close}>{messages.cancel}</button>
         {problem && <p role="alert" className="error-copy">{contactMessages.companySaveFailed}</p>}
       </form>}
     </dd>
@@ -248,7 +248,7 @@ function MergeDialog({ contact, onMerge, onClose }: { contact: ContactDetail; on
         {!duplicate && <>
           <p className="muted-copy">{contactMessages.mergeIntro}<HelpTip label={contactMessages.mergeLabel} text={contactMessages.mergeSafe} /></p>
           <ContactPicker label={contactMessages.mergeSearch} excludeId={contact.id} autoFocus onPick={setDuplicate} />
-          <div className="button-row"><button type="button" onClick={onClose}>{messages.cancel}</button></div>
+          <div className="button-row"><button type="button" className="ghost" onClick={onClose}>{messages.cancel}</button></div>
         </>}
         {duplicate && <>
           <p>{contactMessages.mergeConfirm(`${duplicate.name} (${contactAddress(duplicate)})`, contact.name, contactAddress(contact))}</p>
@@ -256,7 +256,7 @@ function MergeDialog({ contact, onMerge, onClose }: { contact: ContactDetail; on
           <div className="button-row">
             <button type="button" className="primary-action" autoFocus disabled={sending} onClick={() => void merge()}>{sending ? contactMessages.merging : contactMessages.mergeAction}</button>
             <button type="button" disabled={sending} onClick={() => setDuplicate(undefined)}>{contactMessages.newConversationChange}</button>
-            <button type="button" disabled={sending} onClick={onClose}>{messages.cancel}</button>
+            <button type="button" className="ghost" disabled={sending} onClick={onClose}>{messages.cancel}</button>
           </div>
         </>}
       </div>
