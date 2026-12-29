@@ -20,5 +20,5 @@ button, a:where(.button, .button-link, .primary-action, .secondary-action, .dang
 .status-split > .status-button:is(:hover, :active):not(:disabled) { box-shadow: 0 2px 0 var(--key-edge); translate: none; }
 button:disabled, .icon-button, .link-button, .link-action, .seg-tabs button, .ghost, .spam-button { --key: initial; }
 /* The way out (Cancel, Dismiss, Spam) is plain words beside the key. */
-.ghost, .spam-button { border-color: transparent; background: transparent; }
-:is(.ghost, .spam-button):hover:not(:disabled) { border-color: transparent; background: var(--surface-3); }
+.ghost, .spam-button { border-color: transparent; background: transparent; font-weight: 500; }
+:is(.ghost, .spam-button):hover:not(:disabled) { border-color: transparent; background: var(--surface-3); color: var(--text-1); }
