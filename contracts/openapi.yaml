@@ -9465,28 +9465,21 @@ paths:
       parameters:
         - {$ref: '#/components/parameters/OperatorRealm'}
       description: >-
-        People only (an agent token gets 403 `person_only`). Runs the stored call once, as the approving
-        person: their role, the workspace lock and every check of the route apply. The answer is 200 with
-        the request (`approved` when the call succeeded, `failed` with `result_status` otherwise, for
-        example 403 when the approver may not do it) and `result`, the call's own answer. When the answer
-        holds a credential, a link or a payment page (new token, inbound secret, export, billing), `result`
-        is shown here once and the request keeps only `result_status` and `result_note`. Approving an
-        export (`GET /api/v1/export` or `POST /api/v1/export/link`) answers the export's one-time download
-        link. `body` replaces the text of a reply draft; it is refused for any other request. A request
-        that is decided or expired, or whose token was revoked, answers 409 and runs nothing; two
-        approvals at once run the call once. A person whose role may not run the call gets 403 and the
-        request keeps waiting (`approvable_by`). `cc` keeps only some of a reply draft's copies; it
-        cannot add one. The approval finishes even if the approver's connection closes.
-        `seen_reply_number` is the newest reply the approving person had on screen: when someone replied
-        since, a reply draft answers 409 `reply_conflict` like `POST .../messages` and keeps waiting, so
-        it can be read again and approved with the new number.
+        Approves an operator request: a change an operator token asked for in the operator console. It needs
+        `X-Colliedesk-Realm: operator` and an operator's browser session (no operator token: 403
+        `person_only`; no operator session: 401). `reauth_code` is the approver's authenticator code. The
+        stored call runs once, as the approving operator, and finishes even if their connection closes. The
+        answer is 200 with the request (`approved` when the call succeeded, `failed` with `result_status`
+        otherwise) and `result`, the call's own answer. When the answer holds a credential, `result` is
+        shown here once and the request keeps only `result_status`. A request that is decided or expired
+        answers 409 `request_decided` and runs nothing; two approvals at once run the call once.
 
-        With `X-Colliedesk-Realm: operator` the route decides an operator request instead, for an operator's
-        browser session only (no workspace credential, no operator token: 401 / 403 `person_only`): it needs
-        `reauth_code`, and `secrets` carries the secrets the request names; they are used for this one call
-        and never stored, and `confirm` carries the phrases a configuration change asks to type (400
-        `confirm_mismatch` names them in `error.guards`, and the request keeps waiting). An operator request's id answers
-        404 without the header; a workspace call answers 410 `agent_requests_removed`.
+        `secrets` carries the secrets the request names; they are used for this one call and never stored.
+        `confirm` carries the phrases a configuration change asks to type (400 `confirm_mismatch` names them
+        in `error.guards`, and the request keeps waiting).
+
+        A workspace has no requests to approve: an agent token acts at once with the permissions it holds
+        and is refused without them. A workspace call answers 410 `agent_requests_removed`.
       requestBody:
         required: false
         content:
@@ -9495,13 +9488,6 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                body: {type: string, minLength: 1, description: 'The edited text of a reply draft (Markdown)'}
-                cc:
-                  type: array
-                  maxItems: 10
-                  items: {type: string}
-                  description: The copies to keep on a reply draft; only addresses the draft already copied (400 otherwise).
-                seen_reply_number: {type: integer, minimum: 0, description: 'Reply drafts only: the newest reply number on the approver''s screen.'}
                 reauth_code: {type: string, maxLength: 12, description: 'Operator realm: the approver''s authenticator code'}
                 secrets: {type: object, additionalProperties: {type: string}, description: 'Operator realm: the secrets the request names, used once'}
                 confirm: {type: object, additionalProperties: {type: string}, description: 'Operator realm: the phrases a configuration change asks the approver to type; a token never fills them'}
@@ -9531,8 +9517,9 @@ paths:
       operationId: rejectAgentRequest
       x-permission: person
       description: >-
-        People only. Refuses the request (a discarded reply draft); nothing runs, and it can never run later.
-        With `X-Colliedesk-Realm: operator` it refuses an operator request (an operator's session, with `reauth_code`).
+        Refuses an operator request; nothing runs, and it can never run later. It needs
+        `X-Colliedesk-Realm: operator`, an operator's browser session and `reauth_code`. A workspace call
+        answers 410 `agent_requests_removed`.
       parameters:
         - {$ref: '#/components/parameters/OperatorRealm'}
       requestBody:
@@ -13500,8 +13487,8 @@ paths:
         that keeps: left out, each keeps what is saved (null or an empty string removes it), so a
         client that does not know them cannot remove them. `custom_css` is the other exception: it is required, and null
         or an empty string clears it; a body without it is refused (422 `validation_failed`, with
-        `fields.custom_css`) and changes nothing, so a client that does not know the field, or an agent
-        request filed before it existed, cannot remove the custom CSS. `contact_off` is kept as saved
+        `fields.custom_css`) and changes nothing, so a client that does not know the field
+        cannot remove the custom CSS. `contact_off` is kept as saved
         when left out (null turns the contact link back on). It needs
         `help_center:update` and `kb_articles:publish`; without either nothing changes (403
         `permission_missing`). Every color
