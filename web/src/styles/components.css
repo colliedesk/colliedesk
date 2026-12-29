@@ -571,7 +571,7 @@ a.saved-reply-button { display: inline-flex; align-items: center; justify-conten
 
 /* A link doing a button's job (Sign in, New role, Manage…) gets the button's shape wherever it sits; a page's own rules
    may still restyle it. The setup guide's steps are rows, not buttons. Zero-weight classes: any class rule wins. */
-a:where(.button, .primary-action, .secondary-action, .danger-action):where(:not(.checklist-step > a)) {
+a:where(.button, .primary-action, .secondary-action, .danger-action, .ghost):where(:not(.checklist-step > a)) {
   min-height: var(--control); display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
   border: 1px solid var(--line-control); border-radius: var(--radius); background: var(--surface-1);
   padding: 0 var(--space-3); font-family: var(--font-sans); font-size: var(--fs-small); font-weight: 600; color: var(--text-1);

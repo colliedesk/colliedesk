@@ -266,13 +266,13 @@ test('a button without a face takes no base, and no button draws an edge of its 
 });
 
 // The way out is plain words beside the key, the same in every dialog: Cancel, Discard and Dismiss never have a face.
-// Red words (.danger-action) are for a Discard that itself throws saved work away, such as an unpublished draft.
+// Red (.danger-action) is for a Discard that itself throws saved work away, such as an unpublished draft.
 test('Cancel, Discard and Dismiss are words, never a key', () => {
   const files = readdirSync(new URL('../src/', import.meta.url), { recursive: true }).filter((f) => /\.tsx?$/.test(f) && !f.startsWith('operator') && !f.includes('.test.'));
   // Every name the app gives those three words (cancel, teamCancel, discardDraft…).
   const names = [...new Set(files.flatMap((f) => [...read(f).matchAll(/(\w+): '(?:Cancel|Discard|Dismiss)'/g)].map(([, name]) => name)))].join('|');
   const wayOut = new RegExp(`[{?:]\\s*\\w+\\.(${names})\\s*\\}\\s*$`);
-  const out = files.filter((f) => f.endsWith('.tsx')).flatMap((f) => read(f).split('<button').slice(1).map((after) => after.split('</button>')[0])
+  const out = files.filter((f) => f.endsWith('.tsx')).flatMap((f) => read(f).split(/<(?:button|a|Link)(?=\s)/).slice(1).map((after) => after.split(/<\/(?:button|a|Link)>/)[0])
     .filter((button) => wayOut.test(button))
     .map((button) => ({ f, button: button.replace(/\s+/g, ' ').slice(0, 90) })));
   expect(out.length).toBeGreaterThan(80);

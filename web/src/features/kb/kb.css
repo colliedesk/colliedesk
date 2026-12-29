@@ -1055,7 +1055,7 @@ span.kb-article-open { opacity: 0.35; }
 /* KB-11: on a phone the collection's actions are a grid of two equal columns of outlined buttons. */
 @media (max-width: 44rem) {
   .kb-list > .kb-collection-head .button-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); width: 100%; }
-  .kb-list > .kb-collection-head .button-row button { justify-content: center; border-color: var(--line-control); }
+  .kb-list > .kb-collection-head .button-row button:not(.ghost) { justify-content: center; border-color: var(--line-control); }
 }
 /* KB-01b on a phone: the status goes under the title, so the move buttons beside a row leave the title room. */
 @media (max-width: 44rem) {

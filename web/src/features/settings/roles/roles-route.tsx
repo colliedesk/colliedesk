@@ -165,7 +165,7 @@ function RoleForm({ page, onDone }: { page: RolesPage; onDone: (status: RolesSta
           <button ref={saveButton} type="submit" className="primary-action" disabled={busy} aria-describedby={confirming ? 'role-confirm' : undefined}>{busy ? m.saving : confirming ? m.saveAndApply : m.save}</button>
           {confirming && <button type="button" onClick={() => setConfirming(false)}>{m.backToEditing}</button>}
           {original?.system === 'agent' && <button type="button" disabled={busy} onClick={resetToDefault}>{m.resetDefault}</button>}
-          <a className="button" href="/settings/members?tab=advanced#roles-heading">{m.cancel}</a>
+          <a className="ghost" href="/settings/members?tab=advanced#roles-heading">{m.cancel}</a>
         </span>
       </div>}
       {original && original.system === null && !readOnly && <div className="role-delete">
