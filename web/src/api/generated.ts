@@ -3875,7 +3875,7 @@ export interface paths {
         delete: operations["removeAIProvider"];
         options?: never;
         head?: never;
-        /** @description Renames a provider, changes its models, or (OpenRouter only) its routing by data policy. A new first model is checked before it is saved (422 `ai_check_failed`, nothing changes). A model a feature uses, or intake's fallback model, cannot be removed (409 `ai_model_in_use`). A change of routing that lets requests reach providers it kept them off (data_collection deny to allow, zdr true to false) is a person's: an agent token's is filed for approval (202). The base URL never changes: the stored key and the features' data would go to a new address without anyone entering the key or turning the features on again. Add the new address as another provider instead. */
+        /** @description Renames a provider, changes its models, or (OpenRouter only) its routing by data policy. A new first model is checked before it is saved (422 `ai_check_failed`, nothing changes). A model a feature uses, or intake's fallback model, cannot be removed (409 `ai_model_in_use`). A change of routing that lets requests reach providers it kept them off (data_collection deny to allow, zdr true to false) needs only `ai_settings:update` too, from a person or an agent token. The base URL never changes: the stored key and the features' data would go to a new address without anyone entering the key or turning the features on again. Add the new address as another provider instead. */
         patch: operations["updateAIProvider"];
         trace?: never;
     };
@@ -4297,7 +4297,7 @@ export interface paths {
         /** @description The workspace's active share link of the results page: who made it, when, and when it was last opened. Never the link itself: only its hash is stored, so it is shown once, when it is created. Needs `results:share`. */
         get: operations["getResultsShareLink"];
         put?: never;
-        /** @description Creates a link that shows the results page's totals to anyone who has it, without signing in: no conversation ids, customer or team names, subjects or message text. The old link, if any, stops working. The address is returned once (`/r#<token>`; the token is in the fragment, so it never reaches a server log). An agent token's call becomes a request a person approves: the numbers leave sign-in. Needs `results:share`. */
+        /** @description Creates a link that shows the results page's totals to anyone who has it, without signing in: no conversation ids, customer or team names, subjects or message text. The old link, if any, stops working. The address is returned once (`/r#<token>`; the token is in the fragment, so it never reaches a server log). The numbers then leave sign-in. An agent token that holds `results:share` gets the link at once. Needs `results:share`. */
         post: operations["createResultsShareLink"];
         /** @description Turns the share link off; anyone who opens it then reads "This link was turned off". Repeating it changes nothing. Needs `results:share`. */
         delete: operations["revokeResultsShareLink"];

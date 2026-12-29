@@ -54,8 +54,10 @@ one-time sign-in URL. Colliedesk does not use passwords. Details: [docs/self-hos
 - **Help center**: a knowledge base with an AI chat that answers customers from your published
   articles only and hands the chat to a person on request ([knowledge base](docs/user/knowledge-base.md),
   [AI chat](docs/user/ai-chat.md)).
-- **AI reply drafts**: a person accepts each draft. An [AI backtest](docs/user/ai-backtest.md) shows how
-  drafts would have answered your past tickets before you rely on them ([AI](docs/user/ai.md)).
+- **AI reply drafts**: a person sends each draft, unless an admin turns on
+  [Auto](docs/user/ai.md#ai-sends-by-itself) for the replies whose articles earned it. An
+  [AI backtest](docs/user/ai-backtest.md) shows how drafts would have answered your past tickets
+  before you rely on them ([AI](docs/user/ai.md)).
 - **MCP server**: Claude Code, Codex, Cursor, VS Code or Claude Desktop can work your inbox with the
   permissions of the person who connected them ([connect an AI agent](docs/user/mcp.md)).
 - **Rules, response targets and satisfaction ratings**: route new conversations, measure reply and
