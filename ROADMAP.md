@@ -29,8 +29,9 @@ uptime and self-hosted installs.
   helpful vote, a still-need-help step and related articles.
 - Team settings: invite, deactivate and reactivate agents.
 - **MCP server** so your AI agent (Claude, Codex, Cursor) can work the queue: search, read and
-  triage conversations and add private notes, with read, draft-only, send and admin agent tokens; an
-  admin token runs workspace settings, the team and channels, and risky actions wait for a person.
+  triage conversations, add private notes, draft and send replies. An agent token follows a role or
+  holds a fixed list of permissions, never more than its maker holds. Without the permission to
+  send, its replies stay drafts until a person sends them.
 - Workspace isolation, per-workspace timezone with per-agent override, full workspace export.
 - A sandbox workspace with sample conversations, where replies look sent and reach nobody, for trying an
   AI agent safely.
