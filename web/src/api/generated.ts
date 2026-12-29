@@ -5274,9 +5274,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * @description Approves an operator request: a change an operator token asked for in the operator console. It needs `X-Colliedesk-Realm: operator` and an operator's browser session (no operator token: 403 `person_only`; no operator session: 401). `reauth_code` is the approver's authenticator code. The stored call runs once, as the approving operator, and finishes even if their connection closes. The answer is 200 with the request (`approved` when the call succeeded, `failed` with `result_status` otherwise) and `result`, the call's own answer. When the answer holds a credential, `result` is shown here once and the request keeps only `result_status`. A request that is decided or expired answers 409 `request_decided` and runs nothing; two approvals at once run the call once.
+         * @description Approves an operator request: a change an operator token asked for in the operator console. It needs `X-Colliedesk-Realm: operator` and an operator's browser session (an operator token gets 403 `person_only`; without an operator session, 401). `reauth_code` is the approver's authenticator code. The stored call runs once, as the approving operator, and finishes even if their connection closes. The answer is 200 with the request (`approved` when the call succeeded, `failed` with `result_status` otherwise) and `result`, the call's own answer. When the answer holds a credential, `result` is shown here once and the request keeps only `result_status`. A request that is decided or expired answers 409 `request_decided` and runs nothing; two approvals at once run the call once.
          *     `secrets` carries the secrets the request names; they are used for this one call and never stored. `confirm` carries the phrases a configuration change asks to type (400 `confirm_mismatch` names them in `error.guards`, and the request keeps waiting).
-         *     A workspace has no requests to approve: an agent token acts at once with the permissions it holds and is refused without them. A workspace call answers 410 `agent_requests_removed`.
+         *     A workspace has no requests to approve: an agent token acts at once with the permissions it holds and is refused without them. Without the realm header, a signed-in person gets 410 `agent_requests_removed` and a workspace agent token gets 403 `person_only`.
          */
         post: operations["approveAgentRequest"];
         delete?: never;
@@ -5296,7 +5296,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Refuses an operator request; nothing runs, and it can never run later. It needs `X-Colliedesk-Realm: operator`, an operator's browser session and `reauth_code`. A workspace call answers 410 `agent_requests_removed`. */
+        /** @description Refuses an operator request; nothing runs, and it can never run later. It needs `X-Colliedesk-Realm: operator`, an operator's browser session and `reauth_code`. Without the realm header, a signed-in person gets 410 `agent_requests_removed` and a workspace agent token gets 403 `person_only`. */
         post: operations["rejectAgentRequest"];
         delete?: never;
         options?: never;
@@ -29873,7 +29873,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            /** @description A workspace session or token (no operator realm header). Agent requests were removed (`agent_requests_removed`). */
+            /** @description A signed-in person's workspace call (no operator realm header). Agent requests were removed (`agent_requests_removed`). */
             410: {
                 headers: {
                     [name: string]: unknown;
@@ -29899,7 +29899,7 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": {
-                    /** @description Shown to the agent that asked */
+                    /** @description Accepted but not stored or shown */
                     reason?: string;
                     /** @description Operator realm: the approver's authenticator code */
                     reauth_code?: string;
@@ -29922,7 +29922,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            /** @description A workspace session or token (no operator realm header). Agent requests were removed (`agent_requests_removed`). */
+            /** @description A signed-in person's workspace call (no operator realm header). Agent requests were removed (`agent_requests_removed`). */
             410: {
                 headers: {
                     [name: string]: unknown;

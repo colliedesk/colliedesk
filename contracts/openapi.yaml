@@ -9466,8 +9466,8 @@ paths:
         - {$ref: '#/components/parameters/OperatorRealm'}
       description: >-
         Approves an operator request: a change an operator token asked for in the operator console. It needs
-        `X-Colliedesk-Realm: operator` and an operator's browser session (no operator token: 403
-        `person_only`; no operator session: 401). `reauth_code` is the approver's authenticator code. The
+        `X-Colliedesk-Realm: operator` and an operator's browser session (an operator token gets 403
+        `person_only`; without an operator session, 401). `reauth_code` is the approver's authenticator code. The
         stored call runs once, as the approving operator, and finishes even if their connection closes. The
         answer is 200 with the request (`approved` when the call succeeded, `failed` with `result_status`
         otherwise) and `result`, the call's own answer. When the answer holds a credential, `result` is
@@ -9479,7 +9479,8 @@ paths:
         in `error.guards`, and the request keeps waiting).
 
         A workspace has no requests to approve: an agent token acts at once with the permissions it holds
-        and is refused without them. A workspace call answers 410 `agent_requests_removed`.
+        and is refused without them. Without the realm header, a signed-in person gets 410
+        `agent_requests_removed` and a workspace agent token gets 403 `person_only`.
       requestBody:
         required: false
         content:
@@ -9509,7 +9510,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '410':
-          description: A workspace session or token (no operator realm header). Agent requests were removed (`agent_requests_removed`).
+          description: A signed-in person's workspace call (no operator realm header). Agent requests were removed (`agent_requests_removed`).
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
   /api/v1/agent-requests/{id}/reject:
     parameters: [{$ref: '#/components/parameters/ID'}]
@@ -9518,8 +9519,9 @@ paths:
       x-permission: person
       description: >-
         Refuses an operator request; nothing runs, and it can never run later. It needs
-        `X-Colliedesk-Realm: operator`, an operator's browser session and `reauth_code`. A workspace call
-        answers 410 `agent_requests_removed`.
+        `X-Colliedesk-Realm: operator`, an operator's browser session and `reauth_code`. Without the
+        realm header, a signed-in person gets 410 `agent_requests_removed` and a workspace agent token gets
+        403 `person_only`.
       parameters:
         - {$ref: '#/components/parameters/OperatorRealm'}
       requestBody:
@@ -9530,7 +9532,7 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                reason: {type: string, maxLength: 1000, description: Shown to the agent that asked}
+                reason: {type: string, maxLength: 1000, description: Accepted but not stored or shown}
                 reauth_code: {type: string, maxLength: 12, description: 'Operator realm: the approver''s authenticator code'}
       responses:
         '200':
@@ -9543,7 +9545,7 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '410':
-          description: A workspace session or token (no operator realm header). Agent requests were removed (`agent_requests_removed`).
+          description: A signed-in person's workspace call (no operator realm header). Agent requests were removed (`agent_requests_removed`).
           content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
   /api/v1/agents/{id}/roles:
     parameters: [{$ref: '#/components/parameters/ID'}]
