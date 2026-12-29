@@ -41,7 +41,7 @@ https://design.hclabs.co, owner only). The site direction is "price ledger"; the
    Requests, Billing, the sign-in heading and promise) and the site's h1/h2. Empty-state and section headings
    in the app are sans (`brand-rules.test.mjs` fails on a serif h2 or h3). Every control, label and
    body line stays IBM Plex Sans. Weight 600 is for the conversation title, sender names and the active tab;
-   row subjects, labels and buttons are 500 (the orange button 600, except on the sign-in panel), values and body 400. One Plex skeleton for serif, sans and mono (owner 22/10/2026): it
+   row subjects and labels are 500, values and body 400. A button is 500, or 600 where it has to stand out (the orange key, a deletion). One Plex skeleton for serif, sans and mono (owner 22/10/2026): it
    replaced Instrument Serif, whose narrow high-contrast cut spoke in a different voice from the
    Plex Sans wordmark.
 4. **Rings, not borders.** Cards, the composer and our replies sit on a 1px shadow ring (`--shadow-1`,
@@ -51,8 +51,8 @@ https://design.hclabs.co, owner only). The site direction is "price ledger"; the
    chrome of the rail and the 40 px identity band. On colliedesk.com a pressable is a key: a face with a 1.5 px rim
    on a solid base. Static cards there keep their rings.
 5. **Links are underlined** inside running text (`a:not([class])`); colour alone never marks a link. In the app they
-   take the brand's text colour (`--accent-text`); on colliedesk.com they are ink; in a customer's help center they are
-   ink until the team sets its own link colour.
+   take the brand's text colour (`--accent-text`); on colliedesk.com they are ink; a customer's
+   help center follows its own theme.
 6. **One product, one look.** Product pictures on colliedesk.com are screenshots of this app; when the app
    changes, the site's screenshots are retaken.
 7. **What you press is a key, the way out is words** (owner 17/11/2026 for the site, 30/12/2026 for the app). A
@@ -66,10 +66,9 @@ sinks on press. A key whose state is on stays at press depth (a held key). Field
 blur is only for floating layers. Hover is instant and the press takes 100 ms. The values are in the site's README
 (Design), in colliedesk/colliedesk.com.
 
-The app takes the key for its buttons, at the site's small size (2 px at rest, 3 under the mouse, 1 pressed),
-because a work screen holds many more of them. Its rows, fields and cards stay flat, and a tab keeps its own mark. A key
-that stays on rests at press depth; a grey face (`--surface-3`) is added only where the choice itself is the answer, as
-in the Yes and No of the test chat. The operator console and the customer's help center do not use keys.
+The app takes the key for its buttons, at the site's small size (2 px at rest, 3 under the mouse, 1 pressed), because
+a work screen holds many more of them. Its rows, fields and cards stay flat, and a tab keeps its own mark. The
+operator console and the customer's help center do not use keys.
 
 ## Direction
 
@@ -257,7 +256,7 @@ in the HC Labs workspace (it writes the favicon, `.ico`, apple-touch icon and bo
   ink `#171717`). Notices the server sends itself (import ended, workspace deletion, billing alerts) are plain
   text with no styling. Replies a team sends its own customers are white-label: no Colliedesk mark or colour.
 - **Help center** (`server/internal/helpcenter/static/site.css`): the customer's public site, white-label ink
-  and paper (neutral greys, ink links and buttons, no orange). `web/scripts/brand-rules.test.mjs` fails when
+  and paper (neutral greys, ink links and buttons, no orange) until the team sets its own theme. `web/scripts/brand-rules.test.mjs` fails when
   one of its palette tokens carries a hue.
 - **Wordmark** (`LogoWordmark` reads `web/public/wordmark-on-dark.svg`, kept out of the JS bundle; the
   site uses `public/logo-wordmark.svg`): outlined IBM Plex Sans,
