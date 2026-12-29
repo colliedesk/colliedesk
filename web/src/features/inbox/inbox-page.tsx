@@ -441,7 +441,7 @@ export function InboxPage({ hosted = false, workspaceId, conversations = [], sel
       <div className="conversation-center panel">
         {starting && startWith ? (startChunk.status === 'ready' ? <startChunk.module.InboxStart {...startWith} onTestMessage={onTestMessage} /> : <PartUnavailable />)
         : <TimelinePanel currentAgentId={currentAgentId} noticesFailed={noticesFailed} canManageChannels={canManageChannels} conversation={selected} channelLabel={selected && channelLabel?.(selected)} helpCenterLabel={helpCenterLabel} items={timeline} rules={timelineRules} onBack={threadOpen ? onBack : undefined}
-          afterFirstCustomerMessage={aiTriage && selected ? <AITriageSlot placement="timeline" conversationId={selected.id} tags={tags} agents={agents} onApplied={() => onTriageApplied?.()}
+          afterFirstCustomerMessage={aiTriage && selected ? <AITriageSlot placement="timeline" conversationId={selected.id} assigneeId={selected.assignee_id ?? null} tags={tags} agents={agents} onApplied={() => onTriageApplied?.()}
             currentAgentId={currentAgentId} timezone={timezone} canManage={canManage} /> : undefined} loading={timelineLoading} loadFailed={conversationFailed} onRetryLoad={onRetryConversation} onRetryTimeline={onRetryTimeline} emptyText={emptyText} timezone={timezone} onRetryDelivery={onRetryDelivery} agentNames={agentNames}
           before={selected && <Part part={messageMovesPart} render={(part) => <part.MessageMovesLog key={selected.id} conversation={selected} timeline={timeline}
             timezone={timezone} currentAgentId={currentAgentId} agentNames={agentNames} />} />}

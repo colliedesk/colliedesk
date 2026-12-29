@@ -368,12 +368,14 @@ A teammate a [rule](rules.md) chose is different: a rule matches words, not what
 asks for something else, the suggestion can name another teammate beside the rule's. The rule's assignee stays until
 someone accepts, also when suggestions apply by themselves.
 
-**What the customer needs** is a list of up to 5 short lines, in the customer's language. An AI agent reads it with the
-conversation ([MCP](mcp.md), `colliedesk_conversation_get`), with who should take the ticket and the next step. The card in
-the app does not show it yet. Colliedesk does not track which needs are done.
+The card starts with **what the customer asks for**: up to 5 short lines, in the customer's language. They stay after
+someone takes the ticket, for the person who answers it. An AI agent reads them with the
+conversation ([MCP](mcp.md), `colliedesk_conversation_get`), with who should take the ticket and the next step.
+Colliedesk does not track which needs are done.
 
-Nothing changes until someone accepts. Each part (tags, priority, assignee) has **Accept**; **Accept
-all** (or **Accept the rest**) takes what is left, and **Dismiss** drops it. Tags are added, never
+Nothing changes until someone accepts. **Assign** gives the ticket to the suggested teammate; when a rule chose who has
+it now, the card names the rule. Tags and priority each have **Accept**; **Accept
+all** (or **Accept the rest**) takes everything that is left, and **Dismiss** drops it. Tags are added, never
 removed, and anything accepted is changed back like any other change. **Suggest again** asks by
 hand. When the automatic limit below is reached, the card says automatic suggestions are paused
 until the next midnight UTC (shown in your timezone) and **Suggest now** still asks for one. A

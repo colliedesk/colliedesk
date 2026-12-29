@@ -176,7 +176,7 @@ export function DetailsPanel({ conversation, agents, tags, onUpdate, onAddTag, o
       onKeyDown={(event) => { if (event.key === 'Escape' && onClose && !(event.target instanceof HTMLSelectElement)) onClose(); }}>
       {onClose && <button type="button" className="drawer-close" onClick={onClose} autoFocus>{messages.hideDetails}</button>}
       {autofix && conversation && <AutofixDetails conversationId={conversation.id} customerName={conversation.contact_name} timezone={timezone} />}
-      {aiTriage && conversation && <AITriageSlot conversationId={conversation.id} tags={tags} agents={agents} onApplied={() => onTriageApplied?.()}
+      {aiTriage && conversation && <AITriageSlot conversationId={conversation.id} assigneeId={conversation.assignee_id ?? null} tags={tags} agents={agents} onApplied={() => onTriageApplied?.()}
         currentAgentId={currentAgentId} timezone={timezone} canManage={canManage} onWaiting={onTriageWaiting} />}
       <section className="details-section">
         <h2 className="sr-only">{messages.properties}</h2>

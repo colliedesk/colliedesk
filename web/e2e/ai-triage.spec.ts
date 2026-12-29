@@ -8,8 +8,8 @@ import { createWorkspaceWithSlug } from './support/workspace';
 const baseURL = servers.main;
 const headers = { Origin: baseURL };
 
-// triageModel stands in for an OpenAI-compatible provider: it suggests the tag "hardware", a tag the
-// team does not have, urgent, and Sam.
+// triageModel stands in for an OpenAI-compatible provider: it names two things the customer
+// asks for and suggests the tag "hardware", a tag the team does not have, urgent, and Sam.
 async function triageModel() {
   const prompts: string[] = [];
   const server = createServer((request, response) => {
@@ -18,7 +18,7 @@ async function triageModel() {
     request.on('end', () => {
       const chat = JSON.parse(body || '{}') as { messages?: Array<{ role: string; content: string }> };
       prompts.push(chat.messages?.map((message) => message.content).join('\n') ?? '');
-      const content = JSON.stringify({ tags: ['hardware', 'made-up'], priority: 'urgent', assignee: 'Sam Rivera', reason: 'The whole office cannot print.' });
+      const content = JSON.stringify({ needs: ['Fix the office printer', 'Say when it prints again'], tags: ['hardware', 'made-up'], priority: 'urgent', assignee: 'Sam Rivera', reason: 'The whole office cannot print.' });
       response.setHeader('Content-Type', 'application/json');
       response.end(JSON.stringify({ id: 'fake', model: 'llama-4-scout', choices: [{ message: { content }, finish_reason: 'stop' }], usage: { prompt_tokens: 300, completion_tokens: 30 } }));
     });
@@ -57,6 +57,8 @@ test('a new ticket by email gets an AI triage suggestion that changes nothing un
     await page.goto(`${baseURL}/conversations/${conversation}`);
     const card = page.getByRole('region', { name: 'Suggested by AI' });
     await expect(card.getByRole('button', { name: 'Accept tags hardware' })).toBeVisible({ timeout: 30_000 });
+    await expect(card.getByRole('list', { name: 'The customer asks for 2 things' }).getByRole('listitem')).toHaveText(['Fix the office printer', 'Say when it prints again']);
+    await expect(card.getByRole('listitem').first()).toHaveCSS('list-style-type', 'decimal');
     await expect(card.getByRole('group', { name: 'Priority' })).toContainText('Urgent');
     await expect(card.getByRole('group', { name: 'Assignee' })).toContainText('Sam Rivera');
     await expect(card.getByText('made-up')).toHaveCount(0);
@@ -82,7 +84,7 @@ test('a new ticket by email gets an AI triage suggestion that changes nothing un
     // Asked again by hand, on a phone: the details hide behind a toggle that says a suggestion waits, and
     // the suggestion is on the timeline, its buttons on screen.
     await card.getByRole('button', { name: 'Suggest again' }).click();
-    await expect(card.getByRole('button', { name: 'Accept assignee Sam Rivera' })).toBeVisible({ timeout: 30_000 });
+    await expect(card.getByRole('button', { name: 'Assign to Sam Rivera' })).toBeVisible({ timeout: 30_000 });
     await page.setViewportSize({ width: 390, height: 844 });
     const toggle = page.getByRole('button', { name: 'Show details, AI suggestion' });
     await expect(toggle).toBeVisible();
@@ -92,8 +94,8 @@ test('a new ticket by email gets an AI triage suggestion that changes nothing un
     expect(await page.getByRole('region', { name: 'Timeline' }).evaluate((element) => element.getBoundingClientRect().right)).toBeLessThanOrEqual(390);
     // The timeline opens at its newest message; the suggestion sits under the customer's first one.
     await card.scrollIntoViewIfNeeded();
-    await expect(card.getByRole('button', { name: 'Accept all' })).toBeInViewport();
-    await card.getByRole('button', { name: 'Accept all' }).click();
+    await expect(card.getByRole('button', { name: 'Assign to Sam Rivera' })).toBeInViewport();
+    await card.getByRole('button', { name: 'Assign to Sam Rivera' }).click();
     await expect(card.getByText(/Accepted by you, .* Change a field below to undo\./)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   } finally {

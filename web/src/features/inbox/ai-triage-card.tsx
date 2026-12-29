@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Tag, TeamMember } from '../../api/schemas';
@@ -48,7 +48,10 @@ const text = {
   accept: 'Accept',
   acceptTags: (names: string) => `Accept tags ${names}`,
   acceptPriority: (value: string) => `Accept priority ${value}`,
-  acceptAssignee: (name: string) => `Accept assignee ${name}`,
+  assign: 'Assign',
+  assignTo: (name: string) => `Assign to ${name}`,
+  byRule: (rule: string) => `The rule “${rule}” chose who has it now.`,
+  needs: (count: number) => count === 1 ? 'The customer asks for' : `The customer asks for ${count} things`,
   added: 'Added',
   set: 'Set',
   assigned: 'Assigned',
@@ -95,6 +98,8 @@ const failures: Record<string, string> = {
 
 interface AITriageCardProps {
   conversationId: string;
+  // Who has the conversation now: when it changes, the suggestion is read again.
+  assigneeId: string | null;
   tags: Tag[];
   agents: TeamMember[];
   // The signed-in agent, so an accepted suggestion says "you"; and the timezone its time is shown in.
@@ -141,10 +146,10 @@ function hasOpenPart(suggestion: AITriage) {
 // conversationsReadAfterAI are the applied suggestions whose conversation was read again since.
 const conversationsReadAfterAI = new Set<string>();
 
-// AITriageCard shows the conversation's newest AI triage suggestion: tags, priority and assignee, each
-// with Accept, then Accept all or Dismiss, its reason and its sources. A new ticket gets one by itself;
-// a person can ask again. Nothing changes on the conversation until someone accepts.
-export function AITriageCard({ conversationId, tags, agents, currentAgentId, timezone = 'UTC', canManage = false, onApplied, onWaiting, placement = 'details' }: AITriageCardProps) {
+// AITriageCard shows the conversation's newest AI triage suggestion: what the customer asks for, who should
+// take it with Assign, tags and priority with Accept, then Accept all or Dismiss, its reason and its sources.
+// A new ticket gets one by itself; a person can ask again. Nothing changes on the conversation until someone accepts.
+export function AITriageCard({ conversationId, assigneeId, tags, agents, currentAgentId, timezone = 'UTC', canManage = false, onApplied, onWaiting, placement = 'details' }: AITriageCardProps) {
   const client = useQueryClient();
   const key = ['ai-triage', conversationId];
   // While it is written the card reads it again every 3 s; a failed read stops that (Try again is the query's own).
@@ -166,6 +171,14 @@ export function AITriageCard({ conversationId, tags, agents, currentAgentId, tim
       onApplied();
     }
   }, [appliedId, onApplied]);
+  // The suggestion says when a rule chose who has the conversation. That ends when a person assigns it, here
+  // or in another browser, so a new assignee has the suggestion read again.
+  const readFor = useRef(assigneeId);
+  useEffect(() => {
+    if (readFor.current === assigneeId) return;
+    readFor.current = assigneeId;
+    void client.invalidateQueries({ queryKey: ['ai-triage', conversationId] });
+  }, [assigneeId, client, conversationId]);
   // The answer replaces the suggestion it is, which may be the newest one, the one AI applied, or both.
   const set = (next: AITriage) => client.setQueryData<{ suggestion: AITriage | null; auto_applied: AITriage | null }>(key, (current) => ({
     suggestion: !current?.suggestion || current.suggestion.id === next.id ? next : current.suggestion,
@@ -244,18 +257,21 @@ export function AITriageCard({ conversationId, tags, agents, currentAgentId, tim
         <span className="ai-triage-help">{text.fillsEmpty}</span></>;
     } else {
       const byAI = appliedByAI(suggestion);
+      // Assign, on the assignee's row, is the first thing to do and the whole of it when only a teammate is left.
+      const left = openParts(suggestion);
+      const acceptButton = (label: string) => (left.tags.length > 0 || left.priority) && <button type="button" className={left.assignee ? undefined : 'primary-action'}
+        disabled={busy} onClick={() => accept.mutate({ target: suggestion })}>{label}</button>;
       body = (
         <>
           <TriageRows suggestion={suggestion} tags={tags} agents={agents} open={open || byAI} busy={busy} onAccept={(pick) => accept.mutate({ target: suggestion, pick })}
             onUndo={(part) => undo.mutate({ target: suggestion, parts: [part] })} />
-          {suggestion.reason && <p className="ai-triage-reason">{suggestion.reason}</p>}
           <AISources sources={suggestion.sources} />
           {open && !byAI && <p className="muted-copy ai-triage-note">{text.generated}</p>}
         </>
       );
       if (byAI) {
         actions = <>
-          {hasOpenPart(suggestion) && <button type="button" className="primary-action" disabled={busy} onClick={() => accept.mutate({ target: suggestion })}>{text.acceptRest}</button>}
+          {acceptButton(text.acceptRest)}
           <button type="button" disabled={busy} onClick={() => undo.mutate({ target: suggestion })}>{text.undoAll}</button>
           <span className="ai-triage-help">{text.onlyFilled}</span>
         </>;
@@ -263,8 +279,7 @@ export function AITriageCard({ conversationId, tags, agents, currentAgentId, tim
         const some = suggestion.applied.tag_ids.length > 0 || suggestion.applied.priority || suggestion.applied.assignee_agent_id;
         actions = (
           <>
-            {hasOpenPart(suggestion) && <button type="button" className="primary-action" disabled={busy} onClick={() => accept.mutate({ target: suggestion })}>
-              {some || stale ? text.acceptRest : text.acceptAll}</button>}
+            {acceptButton(some || stale ? text.acceptRest : text.acceptAll)}
             <button type="button" className="ghost" disabled={busy} onClick={() => dismiss.mutate(suggestion)}>{text.dismiss}</button>
           </>
         );
@@ -279,6 +294,8 @@ export function AITriageCard({ conversationId, tags, agents, currentAgentId, tim
         actions = suggestion.outcome === 'accepted' ? null : askButton(text.again);
       }
     }
+    // They stay after someone took the ticket, for the person answering it; dismissed means they were wrong.
+    if (suggestion.outcome !== 'dismissed') body = <><Needs needs={suggestion.needs} />{body}</>;
   }
   // The time of what the heading says: when AI applied it (again), when it was undone, or when it came.
   const headingAt = !suggestion ? null : suggestion.status === 'ready' && undoneByAI(suggestion) ? suggestion.undone_at
@@ -302,7 +319,7 @@ export function AITriageCard({ conversationId, tags, agents, currentAgentId, tim
   // On the timeline: the whole suggestion only while there is one to act on, and a line for what AI
   // applied by itself (which a newer suggestion asked for by hand does not hide).
   const auto = latest.data?.auto_applied ?? null;
-  const named = suggestion !== null && (suggestion.tag_ids.length > 0 || suggestion.priority !== null || suggestion.assignee_agent_id !== null);
+  const named = suggestion !== null && (suggestion.needs.length > 0 || suggestion.tag_ids.length > 0 || suggestion.priority !== null || suggestion.assignee_agent_id !== null);
   const showCard = suggestion !== null && (writing(suggestion) || (suggestion.status === 'ready' && (named || undoneByAI(suggestion))
     && !['dismissed', 'superseded', 'expired'].includes(suggestion.outcome ?? '')));
   return <>
@@ -310,6 +327,16 @@ export function AITriageCard({ conversationId, tags, agents, currentAgentId, tim
       onUndo={() => undo.mutate({ target: auto })} onApplyAgain={() => accept.mutate({ target: auto })} />}
     {showCard && card}
   </>;
+}
+
+// Needs is what the customer asks for, in their language.
+function Needs({ needs }: { needs: string[] }) {
+  const id = useId();
+  if (needs.length === 0) return null;
+  return <div className="ai-triage-needs">
+    <h3 id={id}>{text.needs(needs.length)}</h3>
+    <ol aria-labelledby={id}>{needs.map((need) => <li key={need} dir="auto">{need}</li>)}</ol>
+  </div>;
 }
 
 function summary(set: AITriage['applied'], tags: Tag[], agents: TeamMember[]) {
@@ -393,6 +420,8 @@ function TriageRows({ suggestion, tags, agents, open, busy, onAccept, onUndo }: 
     </div>
   );
   const button = (name: string, pick: TriagePick) => open && <button type="button" aria-label={name} disabled={busy} onClick={() => onAccept(pick)}>{text.accept}</button>;
+  const assignButton = (name: string, id: string) => open && <button type="button" className="primary-action" aria-label={text.assignTo(name)} disabled={busy}
+    onClick={() => onAccept({ assignee_agent_id: id })}>{text.assign}</button>;
   // A part AI applied by itself says so and has its own Undo.
   const undoButton = (part: TriagePart, value: string) => <button type="button" aria-label={text.undoPart(part, value)} disabled={busy} onClick={() => onUndo(part)}>{text.undo}</button>;
   const skipped = (part: 'priority' | 'assignee') => {
@@ -403,9 +432,18 @@ function TriageRows({ suggestion, tags, agents, open, busy, onAccept, onUndo }: 
     return row(label, text.skippedWhy[skip.reason](shown), null, true);
   };
   const autoTags = auto.tag_ids.map(tagName).filter((name): name is string => Boolean(name));
+  const why = suggestion.reason && <p className="ai-triage-reason">{suggestion.reason}</p>;
   const personTags = tagNames.filter((name) => !autoTags.includes(name));
   return (
     <div className="ai-triage-rows">
+      {auto.assignee_agent_id ? row(text.assignee, agentName(auto.assignee_agent_id), undoButton('assignee', agentName(auto.assignee_agent_id)), false, `${text.assignee} · ${text.setLower}`)
+        : suggestion.assignee_agent_id && row(text.assignee, <>{agentName(suggestion.assignee_agent_id)}
+          {parts.assignee && open && suggestion.assigned_by_rule && <span className="ai-triage-by-rule">{text.byRule(suggestion.assigned_by_rule)}</span>}</>,
+          parts.assignee ? assignButton(agentName(suggestion.assignee_agent_id), suggestion.assignee_agent_id) : done(text.assigned))}
+      {skipped('assignee')}
+      {suggestion.stale.assignee_agent_id && row(text.assignee, text.staleAssignee(agentName(suggestion.stale.assignee_agent_id)), null, true)}
+      {/* Why, right after who; without a teammate suggested it closes the rows. */}
+      {suggestion.assignee_agent_id && why}
       {autoTags.length > 0 && row(text.tags, autoTags.map((name) => <span key={name} className="ai-triage-tag">{name}</span>), undoButton('tags', autoTags.join(', ')), false,
         `${text.tags} · ${text.addedLower}`)}
       {personTags.length > 0 && row(text.tags, personTags.map((name) => <span key={name} className="ai-triage-tag">{name}</span>),
@@ -416,11 +454,7 @@ function TriageRows({ suggestion, tags, agents, open, busy, onAccept, onUndo }: 
           parts.priority ? button(text.acceptPriority(messages.priorities[suggestion.priority]), { priority: suggestion.priority }) : done(text.set))}
       {skipped('priority')}
       {suggestion.stale.priority && row(text.priority, text.stalePriority(messages.priorities[suggestion.stale.priority]), null, true)}
-      {auto.assignee_agent_id ? row(text.assignee, agentName(auto.assignee_agent_id), undoButton('assignee', agentName(auto.assignee_agent_id)), false, `${text.assignee} · ${text.setLower}`)
-        : suggestion.assignee_agent_id && row(text.assignee, agentName(suggestion.assignee_agent_id),
-          parts.assignee ? button(text.acceptAssignee(agentName(suggestion.assignee_agent_id)), { assignee_agent_id: suggestion.assignee_agent_id }) : done(text.assigned))}
-      {skipped('assignee')}
-      {suggestion.stale.assignee_agent_id && row(text.assignee, text.staleAssignee(agentName(suggestion.stale.assignee_agent_id)), null, true)}
+      {!suggestion.assignee_agent_id && why}
     </div>
   );
 }

@@ -37,7 +37,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const show = (onApplied = vi.fn(), canManage = false, onWaiting?: (waiting: boolean) => void, placement: 'details' | 'timeline' = 'details') => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <AITriageCard conversationId={conversation} tags={tags} agents={agents} onApplied={onApplied} currentAgentId={me} timezone="UTC" canManage={canManage} onWaiting={onWaiting}
+    <AITriageCard conversationId={conversation} assigneeId={null} tags={tags} agents={agents} onApplied={onApplied} currentAgentId={me} timezone="UTC" canManage={canManage} onWaiting={onWaiting}
       placement={placement} />
   </QueryClientProvider>);
 
@@ -49,10 +49,112 @@ test('a ready suggestion has a row with Accept for each part, its reason and its
   expect(within(tagsRow).getByText('office')).toBeInTheDocument();
   expect(within(screen.getByRole('group', { name: 'Priority' })).getByText('Urgent')).toBeInTheDocument();
   expect(within(screen.getByRole('group', { name: 'Assignee' })).getByText('Sam Rivera')).toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: /^Accept (tags|priority|assignee) / })).toHaveLength(3);
+  expect(screen.getAllByRole('button', { name: /^Accept (tags|priority) / })).toHaveLength(2);
+  expect(screen.getByRole('button', { name: 'Assign to Sam Rivera' })).toBeInTheDocument();
   expect(screen.getByText('The printer is down for the whole office.')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /Printer paper jams/ })).toHaveAttribute('href', `/knowledge/articles/${article}`);
   expect(screen.getByRole('button', { name: 'Accept all' })).toBeInTheDocument();
+});
+
+const twoNeeds = ['Fix the office printer', 'Say when the toner arrives'];
+
+test('the card starts with what the customer asks for, then who should take it', async () => {
+  serve(() => ({ suggestion: suggestion({ needs: twoNeeds }), auto_applied: null }));
+  show();
+  const list = await screen.findByRole('list', { name: 'The customer asks for 2 things' });
+  expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual(twoNeeds);
+  const assignee = screen.getByRole('group', { name: 'Assignee' });
+  expect(list.compareDocumentPosition(assignee) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // Why comes right after who, before the tags.
+  const why = screen.getByText('The printer is down for the whole office.');
+  expect(assignee.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(why.compareDocumentPosition(screen.getByRole('group', { name: 'Tags' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('Assign gives the ticket to the suggested teammate only, and what the customer asks for stays for them', async () => {
+  const fetch = serve((url) => (url.endsWith('/accept')
+    ? suggestion({ needs: twoNeeds, tag_ids: [], priority: null, outcome: 'accepted', applied: { ...nothingApplied, assignee_agent_id: sam }, decided_at: '2026-10-22T10:42:00Z', decided_by_agent_id: me })
+    : { suggestion: suggestion({ needs: twoNeeds, tag_ids: [], priority: null }), auto_applied: null }));
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: 'Assign to Sam Rivera' }));
+  expect(await screen.findByText(/^Accepted by you/)).toBeInTheDocument();
+  expect(within(screen.getByRole('group', { name: 'Assignee' })).getByText('Assigned')).toBeInTheDocument();
+  const accept = fetch.mock.calls.find(([url]) => String(url).endsWith('/accept'));
+  expect(JSON.parse(String(accept?.[1]?.body))).toEqual({ assignee_agent_id: sam });
+  expect(screen.getByRole('list', { name: 'The customer asks for 2 things' })).toBeInTheDocument();
+});
+
+test('with only a teammate suggested, Assign is the one way to accept', async () => {
+  serve(() => ({ suggestion: suggestion({ tag_ids: [], priority: null }), auto_applied: null }));
+  show();
+  expect(await screen.findByRole('button', { name: 'Assign to Sam Rivera' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /^Accept/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+});
+
+test('a teammate suggested over a rule’s choice names the rule, until someone assigns', async () => {
+  let current = suggestion({ assigned_by_rule: 'Invoices to Kim' });
+  serve((url) => (url.endsWith('/accept') ? (current = suggestion({ applied: { ...nothingApplied, assignee_agent_id: sam } })) : { suggestion: current, auto_applied: null }));
+  show();
+  expect(await within(await screen.findByRole('group', { name: 'Assignee' })).findByText('The rule “Invoices to Kim” chose who has it now.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Assign to Sam Rivera' }));
+  await within(screen.getByRole('group', { name: 'Assignee' })).findByText('Assigned');
+  expect(screen.queryByText(/Invoices to Kim/)).not.toBeInTheDocument();
+});
+
+test('once a person changed the assignee, the card reads again who chose it and drops the rule', async () => {
+  let rule: string | null = 'Invoices to Kim';
+  serve(() => ({ suggestion: suggestion({ assigned_by_rule: rule }), auto_applied: null }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const card = (assigneeId: string) => <QueryClientProvider client={client}>
+    <AITriageCard conversationId={conversation} assigneeId={assigneeId} tags={tags} agents={agents} onApplied={vi.fn()} currentAgentId={me} timezone="UTC" /></QueryClientProvider>;
+  const { rerender } = render(card(article));
+  expect(await screen.findByText('The rule “Invoices to Kim” chose who has it now.')).toBeInTheDocument();
+  // The server names no rule once a person assigned.
+  rule = null;
+  rerender(card(me));
+  await waitFor(() => expect(screen.queryByText(/Invoices to Kim/)).not.toBeInTheDocument());
+});
+
+test('one thing asked for shows too when someone took the ticket first or no field needs a change', async () => {
+  serve(() => ({ suggestion: suggestion({ ...empty, stale: { priority: null, assignee_agent_id: sam } }), auto_applied: null }));
+  const { unmount } = show();
+  expect(within(await screen.findByRole('list', { name: 'The customer asks for' })).getByText('Fix the office printer')).toBeInTheDocument();
+  unmount();
+  serve(() => ({ suggestion: suggestion(empty), auto_applied: null }));
+  show();
+  expect(within(await screen.findByRole('list', { name: 'The customer asks for' })).getByText('Fix the office printer')).toBeInTheDocument();
+});
+
+test('on a phone, one thing asked for shows too when someone took the ticket first', async () => {
+  serve(() => ({ suggestion: suggestion({ ...empty, stale: { priority: null, assignee_agent_id: sam } }), auto_applied: null }));
+  show(vi.fn(), false, undefined, 'timeline');
+  expect(within(await screen.findByRole('list', { name: 'The customer asks for' })).getByText('Fix the office printer')).toBeInTheDocument();
+});
+
+test('a teammate left over from what AI applied by itself is assigned with one button', async () => {
+  const left = appliedByAI({ assignee_agent_id: sam, skipped: {} });
+  serve(() => ({ suggestion: left, auto_applied: left }));
+  show();
+  expect(await screen.findByRole('button', { name: 'Assign to Sam Rivera' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Accept the rest' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Undo all' })).toBeInTheDocument();
+});
+
+test('several things asked for show even when no field needs a change, also on a phone', async () => {
+  serve(() => ({ suggestion: suggestion({ ...empty, needs: twoNeeds }), auto_applied: null }));
+  const { unmount } = show();
+  expect(await screen.findByRole('list', { name: 'The customer asks for 2 things' })).toBeInTheDocument();
+  unmount();
+  show(vi.fn(), false, undefined, 'timeline');
+  expect(await screen.findByRole('list', { name: 'The customer asks for 2 things' })).toBeInTheDocument();
+});
+
+test('a dismissed suggestion no longer says what the customer asks for', async () => {
+  serve(() => ({ suggestion: suggestion({ needs: twoNeeds, outcome: 'dismissed', decided_at: '2026-10-22T10:01:00Z' }), auto_applied: null }));
+  show();
+  expect(await screen.findByText('Dismissed.')).toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: /The customer asks/ })).not.toBeInTheDocument();
 });
 
 test('accepting one part sends only it and leaves the rest open', async () => {
