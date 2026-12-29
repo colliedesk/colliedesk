@@ -62,8 +62,7 @@ func (a *API) requireGitHub(response http.ResponseWriter) bool {
 	return false
 }
 
-// actorOf is who makes a change: the person (the approver, for an approved agent request), or the agent
-// token's owner.
+// actorOf is who makes a change: the person, or the agent token's owner.
 func actorOf(who auth.Principal) autofix.Actor {
 	name := who.Agent.DisplayName
 	if name == "" {

@@ -24326,7 +24326,7 @@ components:
         sent_notes: {type: boolean, description: Internal notes went with it.}
         created_by_kind: {type: string, enum: [person, token]}
         created_by_agent_id: {type: [string, 'null'], format: uuid}
-        created_by_name: {type: string, description: 'Who sent it; for an agent token, the person who approved the request.'}
+        created_by_name: {type: string, description: 'Who sent it; for an agent token, the person who made the token.'}
         approved_request_id: {type: [string, 'null'], format: uuid}
         github_login: {type: [string, 'null'], description: The GitHub account that created the issue.}
         copilot_assignment: {type: [string, 'null'], enum: [assigned, on_github, null], description: 'Copilot only: assigned to Copilot through the API, or waiting for a person to assign it on GitHub (Assign to Copilot on GitHub); null for the other agents and before the issue exists.'}

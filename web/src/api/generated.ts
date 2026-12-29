@@ -17194,7 +17194,7 @@ export interface components {
             created_by_kind: "person" | "token";
             /** Format: uuid */
             created_by_agent_id: string | null;
-            /** @description Who sent it; for an agent token, the person who approved the request. */
+            /** @description Who sent it; for an agent token, the person who made the token. */
             created_by_name: string;
             /** Format: uuid */
             approved_request_id: string | null;
