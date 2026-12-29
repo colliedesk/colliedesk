@@ -167,6 +167,8 @@ for (const { viewport, touch, height } of [
         await page.getByRole('textbox', { name: 'Email address' }).fill(value);
         await submit.click();
         await expect(page.locator('#signin-email-error'), name).toHaveText(words);
+        // A key rises a pixel under the mouse; the form is measured with the mouse away from it.
+        await page.mouse.move(0, 0);
         expect(await boxes(), name).toEqual(before);
       }
       expect(await sidewaysScroll(page)).toBe(0);

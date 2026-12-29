@@ -1,12 +1,12 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { servers } from './support/cli';
 import { redeemLink } from './support/browser';
 import { createWorkspaceWithSlug } from './support/workspace';
 
 // docs/internals/design.md (Rules): a button with a face is a key: one edge on a solid base, that rises under the
 // mouse and sinks when pressed. A button without a face (Dismiss, Spam, an icon) has no base and does not move.
-// One area has at most one filled button. Run on the main pages, light and dark, wide and on a phone.
+// One area has at most one filled button. Run on the main pages, wide and on a phone.
 const pages = ['/', '/knowledge', '/knowledge/media', '/knowledge/templates', '/knowledge/settings', '/results', '/mentions', '/review',
   '/settings/account', '/settings/general', '/settings/members', '/settings/roles', '/settings/rules', '/settings/fields', '/settings/tags', '/settings/targets',
   '/settings/saved-replies', '/settings/webhooks', '/settings/data', '/settings/help-chat', '/settings/ai', '/settings/channels/type/email'];
@@ -44,6 +44,14 @@ function scan(page: Page): Promise<Scan> {
     return { keys, problems: [...problems] };
   });
 }
+
+// reach is how far the hovered button's own layer goes past its face, over the 2 px its movement needs.
+const reach = (button: Locator) => button.evaluate((element) => {
+  const layer = getComputedStyle(element, '::before');
+  const box = element.getBoundingClientRect();
+  if (layer.content === 'none' || layer.content === 'normal') return { over: 0 };
+  return { over: Math.max(0, parseFloat(layer.height) - box.height - 4, parseFloat(layer.width) - box.width) };
+});
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   test(`a button is a key or plain words, on every main page (${viewport.width}px)`, async ({ page }) => {
@@ -85,5 +93,30 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await spam.hover();
     await expect(spam).toHaveCSS('translate', 'none');
     await expect(spam).toHaveCSS('box-shadow', 'none');
+
+    // Whatever a key does under the mouse, it takes no room but its own, also while its menu or panel is open: the click
+    // on the button beside it belongs to that button.
+    for (const path of ['/knowledge/templates', '/settings/saved-replies', '/settings/rules']) {
+      await page.goto(`${servers.main}${path}`, { waitUntil: 'networkidle' });
+      const opener = page.locator('main button[aria-expanded]:not(.icon-button, .help-tip-button)').first();
+      await opener.click();
+      expect(await reach(opener), path).toEqual({ over: 0 });
+    }
+    await page.goto(`${servers.main}/knowledge/templates`);
+    await page.getByRole('button', { name: 'Template trash' }).click();
+    await page.getByRole('button', { name: 'New template' }).click();
+    await expect(page.locator('main form').getByRole('button', { name: 'Cancel' })).toBeVisible();
+
+    // Resolve beside its menu is a key in two parts, on a channel that tells its customer.
+    expect((await page.request.patch(`${servers.main}/api/v1/conversations/${id}`, { headers, data: { status: 'resolved' } })).status()).toBe(200);
+    await page.route(new RegExp(`/api/v1/conversations/${id}(\\?.*)?$`), async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer, json: { ...await answer.json() as object, may_tell_customer: true, status_notices: ['open'], chat_notices: ['open'] } });
+    });
+    await page.goto(`${servers.main}/conversations/${id}`);
+    const tell = page.locator('.status-split > .status-button');
+    await expect(tell).toHaveText('Reopen and tell');
+    await tell.hover();
+    expect(await reach(tell)).toEqual({ over: 0 });
   });
 }
