@@ -19,13 +19,24 @@ type conversationNow struct {
 	assignee *string
 	channel  string
 	tagIDs   []string
+	// byRule: a rule chose the assignee and nobody has changed it since.
+	byRule bool
 }
+
+// assignedByRule is the name of the rule that gave conversation cv its assignee, while no person or
+// suggestion has assigned it since; null otherwise. A rule assigns as no one, as AI does, so its run says
+// which of the two it was.
+const assignedByRule = `(SELECT r.rule_name FROM conversation_rule_runs r WHERE r.workspace_id=cv.workspace_id AND r.conversation_id=cv.id
+	AND cv.assignee_id IS NOT NULL AND cv.assigned_by_agent_id IS NULL AND r.outcome='applied'
+	AND r.applied @> jsonb_build_array(jsonb_build_object('action','assign','agent',jsonb_build_object('id',cv.assignee_id::text)))
+	ORDER BY r.ran_at DESC,r.id LIMIT 1)`
 
 func lockConversation(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string) (conversationNow, error) {
 	var c conversationNow
 	err := tx.QueryRow(ctx, `SELECT priority,assignee_id::text,channel,
-			COALESCE((SELECT array_agg(tag_id::text) FROM conversation_tags ct WHERE ct.workspace_id=cv.workspace_id AND ct.conversation_id=cv.id),'{}')
-		FROM conversations cv WHERE workspace_id=$1 AND id=$2 FOR NO KEY UPDATE`, workspaceID, conversationID).Scan(&c.priority, &c.assignee, &c.channel, &c.tagIDs)
+			COALESCE((SELECT array_agg(tag_id::text) FROM conversation_tags ct WHERE ct.workspace_id=cv.workspace_id AND ct.conversation_id=cv.id),'{}'),
+			`+assignedByRule+` IS NOT NULL
+		FROM conversations cv WHERE workspace_id=$1 AND id=$2 FOR NO KEY UPDATE`, workspaceID, conversationID).Scan(&c.priority, &c.assignee, &c.channel, &c.tagIDs, &c.byRule)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrConversationNotFound
 	}
@@ -402,7 +413,9 @@ func (s *Service) autoApply(ctx context.Context, tx pgx.Tx, workspaceID, convers
 		}
 	}
 	if slices.Contains(parts, "assignee") && set.AssigneeAgentID != nil {
-		if now.assignee != nil {
+		if now.byRule {
+			// A rule's choice is never overturned by AI alone; the other teammate waits to be accepted.
+		} else if now.assignee != nil {
 			skipped["assignee"] = TriageSkip{Reason: "already_assigned", Value: now.assignee}
 		} else {
 			applied.AssigneeAgentID = set.AssigneeAgentID

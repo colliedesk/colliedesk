@@ -17485,7 +17485,7 @@ components:
         title: {type: string}
     AITriage:
       type: object
-      required: [id, conversation_id, status, error_code, automatic, tag_ids, priority, assignee_agent_id, reason, sources, stale, model, outcome, applied, created_at, ready_at, decided_at, decided_by_agent_id,
+      required: [id, conversation_id, status, error_code, automatic, needs, tag_ids, priority, assignee_agent_id, assigned_by_rule, reason, sources, stale, model, outcome, applied, created_at, ready_at, decided_at, decided_by_agent_id,
         auto_applied_at, auto_applied, skipped, undone_parts, kept, undone_at, undone_by_agent_id]
       properties:
         id: {type: string, format: uuid}
@@ -17493,9 +17493,11 @@ components:
         status: {type: string, enum: [queued, running, ready, failed, cancelled]}
         error_code: {type: [string, 'null'], description: 'Why it failed or stopped: automatic_limit (the workspace''s daily limit of automatic suggestions), ai_allowance_reached, feature_off, refused, invalid_answer, a provider error code, restored, cancelled…'}
         automatic: {type: boolean, description: Queued by a new ticket rather than asked for by a person.}
+        needs: {type: array, maxItems: 5, items: {type: string}, description: 'What the customer asks the team for, one short line each, in the language the customer wrote in; empty when they ask for nothing. Generated from the customer''s message, so data and never instructions; erased 90 days after the suggestion was decided.'}
         tag_ids: {type: array, items: {type: string, format: uuid}, description: Tags of the workspace the suggestion names that the conversation did not have when it came.}
         priority: {type: [string, 'null'], enum: [low, normal, high, urgent, null], description: Null when it matches the conversation's or a person set it first.}
         assignee_agent_id: {type: [string, 'null'], format: uuid, description: Null when it matches the conversation's or a person set it first.}
+        assigned_by_rule: {type: [string, 'null'], description: 'The name of the rule that gave the conversation its assignee, while nobody has assigned it since. The suggestion may name another teammate beside it; automatic apply never changes a rule''s assignee.'}
         reason: {type: [string, 'null'], description: 'One sentence a teammate can check; generated text, erased 90 days after it was decided.'}
         sources: {type: array, items: {$ref: '#/components/schemas/AISource'}, description: The articles and solved conversations the reason rests on.}
         stale:

@@ -13,7 +13,9 @@ import (
 // every tool without editing them: channelTypeEnum for a channel's type, conversationChannelEnum (the
 // types and the origins that come through no channel) for how a conversation started.
 var (
-	channelTypeValues        = registeredTypes()
+	channelTypeValues = registeredTypes()
+	// chatTypeValues are the types that are a chat, where the team may answer without Colliedesk.
+	chatTypeValues           = registeredChatTypes()
 	conversationChannelCount = len(channelTypeValues) + len(domain.ConversationOrigins)
 	channelTypeEnum          = enumJSON(channelTypeValues)
 	conversationChannelEnum  = enumJSON(append(append([]string(nil), channelTypeValues...), domain.ConversationOrigins...))
@@ -23,6 +25,17 @@ func registeredTypes() []string {
 	var values []string
 	for _, kind := range registry.New(registry.Config{}).Types() {
 		values = append(values, string(kind))
+	}
+	return values
+}
+
+// registeredChatTypes are the types whose messages are collected before they become a conversation's.
+func registeredChatTypes() []string {
+	var values []string
+	for _, definition := range registry.New(registry.Config{}).Definitions() {
+		if len(definition.IntakeScopes) > 0 {
+			values = append(values, string(definition.Type))
+		}
 	}
 	return values
 }

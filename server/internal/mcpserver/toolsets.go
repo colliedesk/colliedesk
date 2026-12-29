@@ -31,6 +31,8 @@ type Toolset struct {
 var toolsets = []Toolset{
 	{Name: DefaultToolset, Doc: "daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup", Tools: []string{
 		"colliedesk_whoami", "colliedesk_sandbox_open", "colliedesk_sandbox_reset", "colliedesk_inbox_search", "colliedesk_inbox_activity", "colliedesk_live_chats", "colliedesk_conversation_get",
+		// What a conversation's next_step names: a client that loads the default only must see them.
+		"colliedesk_conversation_chat_get", "colliedesk_ai_triage_decide",
 		"colliedesk_conversation_presence", "colliedesk_time_entries_list", "colliedesk_time_entry_save", "colliedesk_time_entry_delete", "colliedesk_time_entries_export", "colliedesk_attachment_get", "colliedesk_conversation_update",
 		"colliedesk_conversations_bulk_update", "colliedesk_conversations_spam", "colliedesk_note_add", "colliedesk_note_mention",
 		"colliedesk_mentions_list", "colliedesk_mentions_mark_read", "colliedesk_reply_send", "colliedesk_reply_retry", "colliedesk_reply_draft",
@@ -86,13 +88,13 @@ var toolsets = []Toolset{
 		"colliedesk_ai_auto_answer_readiness_get", "colliedesk_ai_auto_answer_replay_get", "colliedesk_ai_draft_auto_send_stop",
 		"colliedesk_ai_auto_answer_check_set", "colliedesk_ai_auto_answer_feedback_list", "colliedesk_ai_draft_create", "colliedesk_ai_draft_get",
 		"colliedesk_ai_drafts_list", "colliedesk_ai_draft_discard", "colliedesk_ai_triage_get", "colliedesk_ai_triage_create",
-		"colliedesk_ai_triage_decide", "colliedesk_ai_procedures_list", "colliedesk_ai_procedure_get", "colliedesk_ai_procedure_save",
+		"colliedesk_ai_procedures_list", "colliedesk_ai_procedure_get", "colliedesk_ai_procedure_save",
 		"colliedesk_ai_procedure_trash", "colliedesk_ai_procedure_version_restore", "colliedesk_ai_procedures_suggest",
 	}},
 	{Name: "channels", Doc: "channels and routing: chat and messaging channels and their intake queue, the web form, the help chat, rules, and disconnecting a mailbox", Tools: []string{
 		"colliedesk_channels_list", "colliedesk_channels_get", "colliedesk_channels_events", "colliedesk_channels_save",
 		"colliedesk_channels_check", "colliedesk_channels_held_replay", "colliedesk_channels_credentials_set", "colliedesk_channels_delete",
-		"colliedesk_channels_held_discard", "colliedesk_conversation_chat_get", "colliedesk_channel_threads_list", "colliedesk_channel_thread_items",
+		"colliedesk_channels_held_discard", "colliedesk_channel_threads_list", "colliedesk_channel_thread_items",
 		"colliedesk_channel_senders", "colliedesk_channel_unresolved_items", "colliedesk_intake_list", "colliedesk_intake_get",
 		"colliedesk_intake_decide", "colliedesk_intake_requeue", "colliedesk_intake_summary", "colliedesk_intake_stats",
 		"colliedesk_conversation_intake_get", "colliedesk_web_form_get", "colliedesk_web_form_update", "colliedesk_help_chat_get",

@@ -273,9 +273,9 @@ func (w *Worker) sweep(ctx context.Context) error {
 				WHERE d.workspace_id=c.workspace_id AND d.id=c.draft_id AND d.text_cleared_at IS NOT NULL)`, now, now.Add(-draftTextRetention)); err != nil {
 			return err
 		}
-		// A suggestion's reason, the only generated text it holds, goes 90 days after it ended too.
+		// A suggestion's generated text, its reason and the customer's needs, goes 90 days after it ended too.
 		// An open one has expired long before (one naming nothing never does, so it goes by its age).
-		if _, err := tx.Exec(ctx, `UPDATE ai_triage_suggestions SET reason=NULL WHERE reason IS NOT NULL AND COALESCE(decided_at,created_at)<$1`,
+		if _, err := tx.Exec(ctx, `UPDATE ai_triage_suggestions SET reason=NULL,needs='[]' WHERE (reason IS NOT NULL OR needs<>'[]') AND COALESCE(decided_at,created_at)<$1`,
 			now.Add(-draftTextRetention)); err != nil {
 			return err
 		}

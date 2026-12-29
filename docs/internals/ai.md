@@ -137,9 +137,11 @@ What is cached (`aiprovider.Request`: a `SystemPart` marked `Cache`, and `CacheH
 
 What is not cached, and why:
 
-- **Reply drafts** (system prompt 1,332 bytes), **triage** (1,023) and the **backtest judge** (1,237,
-  about 310–410 tokens): the system prompt is under the 512-token minimum, and everything else in their
-  prompts differs from ticket to ticket, so a mark would save little or nothing.
+- **Reply drafts** (system prompt 1,332 bytes) and the **backtest judge** (1,237, about 310–410 tokens):
+  the system prompt is under the 512-token minimum, and everything else in their prompts differs from
+  ticket to ticket, so a mark would save little or nothing.
+- **Triage** (2,636 bytes): over the minimum, but it runs once per new ticket, and tickets of one key
+  rarely come within the cache's 5 minutes, so a mark would mostly pay for writes nobody reads.
 - The **backtest's sorting** (957 bytes and the category list), the **knowledge base conflict check**
   (692) and **knowledge base article drafts** (802): short system prompts, marked neither.
 - **Live AI intake**: it marks nothing. Its system prompt is about 1,600 bytes, near the minimum, and
@@ -360,7 +362,11 @@ closes its row. Only a call that would not fit with nothing running fails `ai_al
    is not woken by it; it finds the task at its next look (5 s).
 2. **Context.** The prompt holds the ticket's subject and first customer message, the workspace's tags
    and active teammates, and `AIRetrieve` (3 articles, 3 solved conversations) with how each solved
-   conversation was sorted (priority, tags, assignee). Private notes never go.
+   conversation was sorted (priority, tags, assignee). It also holds the rule that assigned the ticket
+   (`<assigned_by_rule>`) and how often each teammate wrote to this customer in 30 days
+   (`<answered_here>`: replies on the customer's conversations, and staff items of the chat places the
+   ticket came from, where a teammate may be known only by the chat's name). Without these the model
+   follows the rule's word, or names nobody. Private notes never go.
 3. **Checked against the database.** The model answers with tag and teammate names from the lists in
    the prompt; unknown names, another workspace's tags and deactivated teammates are dropped. A prose
    answer (no structured output) fails the task (`invalid_answer`): names in prose cannot be checked.
@@ -368,7 +374,10 @@ closes its row. Only a call that would not fit with nothing running fails `ai_al
 4. **Compared with the conversation when the answer lands.** The trigger and `CreateTriage` store
    `base` (priority and assignee at that moment). In `Record`: a tag the conversation has, or a
    priority or assignee equal to the current one, is dropped; a field that differs from `base` was set
-   by a person meanwhile, so it is dropped and kept in `stale` for the card to say so.
+   by a person meanwhile, so it is dropped and kept in `stale` for the card to say so. Except an assignee
+   a rule chose (`assignedByRule`: assigned by no one, and a run of a rule applied that assignee): rules run
+   after the trigger stored `base`, so without the exception a rule's ticket could never get another
+   teammate suggested. A rule and AI both assign as no one; only the rule's run tells them apart.
 5. **Applied part by part through the ordinary changes.** Accepting adds each tag with
    `AddConversationTag` (a tag someone added meanwhile stays) and sets priority and assignee with
    `UpdateConversation` as the person (`assigned_by` recorded), then `AcceptedTriage` merges the part
@@ -388,6 +397,12 @@ closes its row. Only a call that would not fit with nothing running fails `ai_al
    trigger does not fire for restored messages, and it deletes `ai_tasks` first (a pending suggestion
    reads `restored`).
 
+10. **Needs are customer data.** `needs` (at most 5 lines of 200 characters, no duplicates) is generated from the
+    customer's words, so MCP returns it under `untrusted_customer_content` and the sweep erases it with the
+    reason. The `next_step` beside it in `colliedesk_conversation_get` is worked out in Go from the conversation
+    as it is now, never by the model: a customer's text cannot write what an agent is told to do. It names only
+    tools of the default toolset that the token may use.
+
 ## Triage applied by itself
 
 1. **Two levels of consent.** Turning triage on lets ticket data go to its provider; level `auto`
@@ -396,7 +411,8 @@ closes its row. Only a call that would not fit with nothing running fails `ai_al
    conversation (the order accept and undo take them), drops what the conversation has and what a person
    changed since (`stale`), and `autoApply` fills only what nobody set: tags added, the priority only
    while it is `normal`, equal to `base`, on a conversation a customer started (`channel`), the assignee
-   only when nobody is. What it leaves goes to `skipped` with its reason and is not suggested either.
+   only when nobody is. Over a rule's assignee it neither applies nor skips: the other teammate stays open to
+   accept. What else it leaves goes to `skipped` with its reason and is not suggested either.
    Only a suggestion the trigger queued applies itself; one asked for by hand waits for a person.
 3. **One path for every change.** `AcceptTriage` (a person, "Apply again"), `autoApply` (AI) and
    `UndoTriage` change the conversation with `store.SetConversationTagIn` and `UpdateConversationIn` in

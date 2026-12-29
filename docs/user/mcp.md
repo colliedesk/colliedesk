@@ -135,11 +135,11 @@ https://<your-colliedesk>/mcp?toolsets=kb,help_center
 <!-- generated:toolsets -->
 | Toolset | Tools | For |
 |---|---|---|
-| `inbox` (default) | 64 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
+| `inbox` (default) | 66 | Daily inbox work: conversations, replies, notes, drafts, customers, tags, saved replies to use, reading the knowledge base, and the first-run setup |
 | `kb` | 72 | Writing the knowledge base: articles, drafts, reviews, collections, templates, translations, images, files and videos, knowledge gaps and article statistics |
 | `help_center` | 19 | The public help centers: create, address and domain, languages, theme, analytics and Search Console |
-| `ai` | 50 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
-| `channels` | 32 | Channels and routing: chat and messaging channels and their intake queue, the web form, the help chat, rules, and disconnecting a mailbox |
+| `ai` | 49 | Colliedesk's own AI: providers and models, AI drafts and triage, automatic answers and their checks, backtests, the help chat AI and its usage |
+| `channels` | 31 | Channels and routing: chat and messaging channels and their intake queue, the web form, the help chat, rules, and disconnecting a mailbox |
 | `library` | 8 | Keeping saved replies, saved views and conversation fields: write, change, delete, restore and their history |
 | `imports` | 12 | Moving data in from another helpdesk: preview, run, report and undo an import |
 | `autofix` | 19 | Autofix: fixes a coding agent writes from conversations, the GitHub repositories and coding agents they use |
@@ -177,7 +177,7 @@ which toolset a task needs.
 | `colliedesk_inbox_search` | inbox | Lists conversations in pages by any [inbox filter](inbox.md#filter-and-sort) or a saved view, in any of the inbox orders | `contacts:read`, `conversations:read`, `saved_views:read`, `tags:read`, `team:read` |
 | `colliedesk_inbox_activity` | inbox | Lists what changed since the last call: new conversations, conversations assigned to you, conversations that changed | `conversations:read`, `team:read` |
 | `colliedesk_live_chats` | inbox | Lists website visitors who are waiting for a person or chatting live, with their newest lines; pass `wait_seconds` (up to 20) to wait for the next line or the next waiting visitor. Answer one with `colliedesk_reply_send` using `latest_reply_number` from here | `conversations:read` |
-| `colliedesk_conversation_get` | inbox | Reads one conversation with its messages, attachment ids and customer, and who else has it open | `contacts:read`, `conversations:read`, `messages:read`, `team:read` |
+| `colliedesk_conversation_get` | inbox | Reads one conversation with its messages, attachment ids and customer, who else has it open, and, when [AI triage](ai.md#triage-suggestions) read it, what the customer needs, who should take it and the next step | `contacts:read`, `conversations:read`, `messages:read`, `team:read` |
 | `colliedesk_conversation_presence` | inbox | Shows the team that the agent is working on a conversation (as "your name via the token label", for 2 minutes), lists who else has it open and warns when someone has a reply not sent yet; `leave` takes it off the list | `conversations:read` |
 | `colliedesk_time_entries_list` | inbox | Lists the time logged on a conversation, with the total | `conversations:read`, `team:read` |
 | `colliedesk_time_entry_save` | inbox | Logs time on a conversation, or changes an entry | `conversations:read`, `conversations:update`, `team:read` |
@@ -422,7 +422,7 @@ which toolset a task needs.
 | `colliedesk_ai_draft_auto_send_stop` | ai | Stops a reply AI is about to send by itself; the draft stays for a person | `messages:send` |
 | `colliedesk_ai_auto_answer_check_set` | ai | Marks a reply AI sent by itself right or wrong, or clears the check; a wrong one starts its articles over | `messages:send` |
 | `colliedesk_ai_auto_answer_feedback_list` | ai | Lists what customers answered under replies AI sent by itself, with the conversation and the articles cited | `messages:read` |
-| `colliedesk_conversation_chat_get` | channels | Reads what was said in the chat places a conversation came from, and which messages are its own | `messages:read` |
+| `colliedesk_conversation_chat_get` | inbox | Reads what was said in the chat places a conversation came from, and which messages are its own | `messages:read` |
 | `colliedesk_channel_threads_list` | channels | Lists a chat channel's one-to-one chats and groups | `messages:read` |
 | `colliedesk_channel_thread_items` | channels | Reads everything said in one chat place | `messages:read` |
 | `colliedesk_channel_senders` | channels | Lists everyone who wrote in a chat channel's places, each once, most recent first | `messages:read` |
@@ -441,9 +441,9 @@ which toolset a task needs.
 | `colliedesk_ai_draft_get` | ai | Shows an AI draft, waiting up to 20 seconds while it is written | `ai_assist:read` |
 | `colliedesk_ai_drafts_list` | ai | Lists a conversation's drafts in pages (`before`, `limit`), the AI's and the written ones, with their files; earlier written ones can be restored | `ai_assist:read` |
 | `colliedesk_ai_draft_discard` | ai | Stops an AI draft being written or discards a ready one | `ai_assist:create` |
-| `colliedesk_ai_triage_get` | ai | Shows a conversation's newest [AI triage suggestion](ai.md#triage-suggestions): tags, priority, assignee and a reason | `ai_assist:read` |
+| `colliedesk_ai_triage_get` | ai | Shows a conversation's newest [AI triage suggestion](ai.md#triage-suggestions): what the customer needs, tags, priority, assignee and a reason | `ai_assist:read` |
 | `colliedesk_ai_triage_create` | ai | Asks for a triage suggestion again | `ai_assist:create` |
-| `colliedesk_ai_triage_decide` | ai | Applies a triage suggestion or parts of it, dismisses it, or takes back what AI applied by itself | `ai_assist:create`, `conversations:update` |
+| `colliedesk_ai_triage_decide` | inbox | Applies a triage suggestion or parts of it, dismisses it, or takes back what AI applied by itself | `ai_assist:create`, `conversations:update` |
 | `colliedesk_results_get` | workspace | Shows the [results page](results.md): your numbers for the last 30 and 7 days next to the history you imported | `results:read` |
 | `colliedesk_results_report` | workspace | Shows the [team report](results.md#team-report): conversations created and resolved, first response and resolve times per team member and tag for the days you choose, or as CSV | `results:read` |
 | `colliedesk_results_share_link_get` | workspace | Shows whether the results page has an active share link, who made it and when it was last opened; never the link itself | `results:share` |
