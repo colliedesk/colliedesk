@@ -5,9 +5,16 @@
 .ai-triage h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .ai-triage-time { margin-left: auto; color: var(--text-3); font-size: var(--fs-label); font-weight: 400; }
 .ai-triage p { margin: 0; }
+.ai-triage-needs { display: grid; gap: var(--space-1); }
+.ai-triage-needs h3 { margin: 0; font-size: var(--fs-small); font-weight: 600; }
+.ai-triage-needs ol { display: grid; gap: var(--space-1); list-style: decimal; margin: 0; padding-inline-start: var(--space-5); font-size: var(--fs-small); line-height: 1.45; }
+.ai-triage-needs li { overflow-wrap: anywhere; }
+.ai-triage-by-rule { flex-basis: 100%; color: var(--text-2); font-size: var(--fs-label); font-weight: 400; }
 .ai-triage-rows { display: grid; grid-template-columns: minmax(0, 1fr); }
 .ai-triage-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; padding: var(--space-1) 0; }
-.ai-triage-row + .ai-triage-row { border-top: 1px solid var(--line); }
+/* The reason, between who and the tags or last. */
+.ai-triage-rows > .ai-triage-reason { padding: var(--space-1) 0 var(--space-2); }
+.ai-triage-row + .ai-triage-row, .ai-triage-reason + .ai-triage-row { border-top: 1px solid var(--line); }
 .ai-triage-key { color: var(--text-3); font-size: var(--fs-label); }
 .ai-triage-value { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; min-width: 0; font-size: var(--fs-small); font-weight: 500; overflow-wrap: anywhere; }
 .ai-triage-row.stale .ai-triage-value { color: var(--text-3); font-weight: 400; }
