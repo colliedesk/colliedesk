@@ -616,7 +616,7 @@ feature does by itself: `off`, `suggest`, `auto`.
    Another model of the same provider changes no consent and nothing else, intake included: its gate
    counts labels of any model (decided 2026-11-08; before, it lowered intake's `auto` with
    `model_changed`, which older histories still show). A call that could never run (a scope the channel lacks, intake
-   on email) is refused before a token's request is filed (`CheckChannelLevel`).
+   on email) is refused before anything is saved (`CheckChannelLevel`).
    Deleting a provider sets the slot off; channel rows stay and read `workspace_off`. A restore lowers
    both the same way.
 6. **Two histories.** A change writes `ai_settings_events(channel_level_changed)` and

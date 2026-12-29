@@ -69,7 +69,7 @@ This line stays in your server log. It is not telemetry: the server sends it now
 | `workspace` | The workspace id. Empty on `/mcp/operator`. |
 | `tool` | The tool name, for example `colliedesk_inbox_search`. |
 | `token` | `oauth` (an AI app connected with OAuth, for example the Claude connector), `agent_token` (a token a person made in Settings → External AI agents) or `operator`. |
-| `outcome` | `ok`; `agent_request` (filed for a person to approve, nothing ran yet); `refused` (a planned refusal the AI app reads, for example a missing permission); `error` (an unexpected failure). |
+| `outcome` | `ok`; `agent_request` (an operator token's change, filed for a person to approve; nothing ran yet); `refused` (a planned refusal the AI app reads, for example a missing permission); `error` (an unexpected failure). |
 | `error_type` | Empty when `outcome` is `ok` or `agent_request`. Otherwise one of `no_bearer`, `invalid_arguments`, `permission_missing`, `person_only`, `token_invalid`, `workspace_locked`, `plan_refused`, `forbidden`, `not_found`, `conflict`, `rejected`, `rate_limited`, `unavailable`, `too_large`, `refused` (another planned refusal), `internal`, `panic`. |
 | `duration_ms` | How long the call took. |
 | `request_id` | The `X-Request-Id` of the MCP request (see [request ids](../user/problem-reports.md#request-ids)). |

@@ -37,7 +37,7 @@ docker compose exec server /app/collie intake-eval \
 4. `--record` keeps the counts for the scope, the model and this server's prompt version. A newer run of
    the same dataset replaces the older one. A run keeps counting when intake moves to another model, and
    counts for nothing once the server moves to another prompt version. The same is
-   `POST /api/v1/channels/{id}/ai/intake/evaluations` (an agent token's record waits for a person).
+   `POST /api/v1/channels/{id}/ai/intake/evaluations` (needs `ai_settings:update`).
 
 ## The dataset
 
