@@ -62,6 +62,16 @@ test('a new ticket by email gets an AI triage suggestion that changes nothing un
     await expect(card.getByRole('group', { name: 'Priority' })).toContainText('Urgent');
     await expect(card.getByRole('group', { name: 'Assignee' })).toContainText('Sam Rivera');
     await expect(card.getByText('made-up')).toHaveCount(0);
+    // Accept reads as the thing to press: it is orange, unlike Dismiss.
+    const colour = (name: string) => card.getByRole('button', { name, exact: true }).evaluate((element) => getComputedStyle(element).color);
+    const dismiss = await colour('Dismiss');
+    for (const name of ['Accept tags hardware', 'Accept priority Urgent', 'Accept all']) expect(await colour(name), name).not.toBe(dismiss);
+    // Also under the mouse, where a plain button's outline turns grey.
+    const accept = card.getByRole('button', { name: 'Accept priority Urgent' });
+    await expect(accept).toHaveCSS('border-color', 'rgb(194, 65, 12)');
+    await accept.hover();
+    await expect(accept).toHaveCSS('background-color', 'rgb(244, 244, 244)');
+    await expect(accept).toHaveCSS('border-color', 'rgb(194, 65, 12)');
     expect(model.prompts.at(-1)).toContain('The office printer is down for everyone.');
     // Nothing applied yet.
     let shown = await (await page.request.get(`${baseURL}/api/v1/conversations/${conversation}`)).json() as { priority: string; assignee_id: string | null; tags: unknown[] };
