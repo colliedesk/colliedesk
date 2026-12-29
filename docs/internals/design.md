@@ -41,7 +41,7 @@ https://design.hclabs.co, owner only). The site direction is "price ledger"; the
    Requests, Billing, the sign-in heading and promise) and the site's h1/h2. Empty-state and section headings
    in the app are sans (`brand-rules.test.mjs` fails on a serif h2 or h3). Every control, label and
    body line stays IBM Plex Sans. Weight 600 is for the conversation title, sender names and the active tab;
-   row subjects, labels and buttons are 500 (the orange button 600), values and body 400. One Plex skeleton for serif, sans and mono (owner 22/10/2026): it
+   row subjects, labels and buttons are 500 (the orange button 600, except on the sign-in panel), values and body 400. One Plex skeleton for serif, sans and mono (owner 22/10/2026): it
    replaced Instrument Serif, whose narrow high-contrast cut spoke in a different voice from the
    Plex Sans wordmark.
 4. **Rings, not borders.** Cards, the composer and our replies sit on a 1px shadow ring (`--shadow-1`,
@@ -51,7 +51,8 @@ https://design.hclabs.co, owner only). The site direction is "price ledger"; the
    chrome of the rail and the 40 px identity band. On colliedesk.com a pressable is a key: a face with a 1.5 px rim
    on a solid base. Static cards there keep their rings.
 5. **Links are underlined** inside running text (`a:not([class])`); colour alone never marks a link. In the app they
-   take the darker orange (`--accent-text`); on colliedesk.com and in a customer's help center they are ink.
+   take the brand's text colour (`--accent-text`); on colliedesk.com they are ink; in a customer's help center they are
+   ink until the team sets its own link colour.
 6. **One product, one look.** Product pictures on colliedesk.com are screenshots of this app; when the app
    changes, the site's screenshots are retaken.
 7. **What you press is a key, the way out is words** (owner 17/11/2026 for the site, 30/12/2026 for the app). A
@@ -66,8 +67,9 @@ blur is only for floating layers. Hover is instant and the press takes 100 ms. T
 (Design), in colliedesk/colliedesk.com.
 
 The app takes the key for its buttons, at the site's small size (2 px at rest, 3 under the mouse, 1 pressed),
-because a work screen holds many more of them. Its rows, fields and cards stay flat, and a chosen tab or option keeps
-its own mark instead of the site's grey held face. The operator console and the customer's help center do not use keys.
+because a work screen holds many more of them. Its rows, fields and cards stay flat, and a tab keeps its own mark. A key
+that stays on rests at press depth; a grey face (`--surface-3`) is added only where the choice itself is the answer, as
+in the Yes and No of the test chat. The operator console and the customer's help center do not use keys.
 
 ## Direction
 
@@ -178,7 +180,7 @@ its own mark instead of the site's grey held face. The operator console and the 
   screen on `--surface-1` without the rail, one centred column of 36 rem. It is the one exception to "no narrow
   centred column", because a single focused task is all the screen holds. A sticky header keeps the mark, the
   identity ("Signed in as") and **Exit setup**; then segments with "Step N of M", the step's serif title and
-  lead, the step's own Settings form, and **Back**, **I'll do this later** and **Continue** (the only ink
+  lead, the step's own Settings form, and **Back**, **I'll do this later** and **Continue** (the only orange
   action of the flow itself) in a "Setup flow" navigation. The forms it embeds keep their own buttons.
 
 ## Themes
