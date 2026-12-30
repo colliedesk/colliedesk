@@ -88,9 +88,13 @@ func TestARefusedMemberNameChangesNoRole(t *testing.T) {
 		return ""
 	}
 	before := member()
-	e.fails(admin, "colliedesk_team_member_update", map[string]any{"member": "agent@whole-member.example.com", "add_roles": []string{"Admin"}, "active": false, "reassign_to": "nobody@whole-member.example.com"})
-	if after := member(); after != before {
-		t.Fatalf("reassign_to was refused, but the member is now %s, want %s", after, before)
+	joinTeam(t, e, w, "gone@whole-member.example.com")
+	e.ok(admin, "colliedesk_team_member_update", map[string]any{"member": "gone@whole-member.example.com", "active": false})
+	for _, target := range []string{"nobody@whole-member.example.com", "gone@whole-member.example.com", "agent@whole-member.example.com"} {
+		message := e.fails(admin, "colliedesk_team_member_update", map[string]any{"member": "agent@whole-member.example.com", "add_roles": []string{"Admin"}, "active": false, "reassign_to": target})
+		if after := member(); after != before {
+			t.Errorf("reassign_to %s was refused (%s), but the member is now %s, want %s", target, message, after, before)
+		}
 	}
 	for field, value := range map[string]string{"first_name": "Line\nbreak", "last_name": "Line\nbreak", "display_name": "Line\nbreak", "public_name": "a@b.example"} {
 		message := e.fails(admin, "colliedesk_team_member_update", map[string]any{"member": "agent@whole-member.example.com", "add_roles": []string{"Admin"}, field: value})

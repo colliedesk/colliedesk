@@ -356,6 +356,9 @@ func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if target.DeactivatedAt != nil || target.ID == member.ID {
+			return nil, &toolError{"reassign_to must be another active member of this workspace. List them with colliedesk_agents_list."}
+		}
 		body["reassign_to"] = target.ID
 	}
 	if withRoles {
