@@ -71,6 +71,47 @@ func TestARefusedNameOrTimezoneStoresNothing(t *testing.T) {
 	}
 }
 
+// A name that is refused must not leave a role given or taken by the same call.
+func TestARefusedMemberNameChangesNoRole(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Whole Member Desk", "admin@whole-member.example.com")
+	joinTeam(t, e, w, "agent@whole-member.example.com")
+	admin := e.connect(w.adminTier, "")
+	member := func() string {
+		found := e.ok(admin, "colliedesk_agents_list", nil)
+		for _, person := range found["agents"].([]any) {
+			if person := person.(map[string]any); person["email"] == "agent@whole-member.example.com" {
+				return stringify(map[string]any{"roles": person["roles"], "first": person["first_name"], "last": person["last_name"], "display": person["display_name"]})
+			}
+		}
+		t.Fatal("the member is not listed")
+		return ""
+	}
+	before := member()
+	e.fails(admin, "colliedesk_team_member_update", map[string]any{"member": "agent@whole-member.example.com", "add_roles": []string{"Admin"}, "active": false, "reassign_to": "nobody@whole-member.example.com"})
+	if after := member(); after != before {
+		t.Fatalf("reassign_to was refused, but the member is now %s, want %s", after, before)
+	}
+	for field, value := range map[string]string{"first_name": "Line\nbreak", "last_name": "Line\nbreak", "display_name": "Line\nbreak", "public_name": "a@b.example"} {
+		message := e.fails(admin, "colliedesk_team_member_update", map[string]any{"member": "agent@whole-member.example.com", "add_roles": []string{"Admin"}, field: value})
+		if after := member(); after != before {
+			t.Fatalf("%s was refused (%s), but the member is now %s, want %s", field, message, after, before)
+		}
+	}
+}
+
+func TestARefusedTimezoneDoesNotRenameTheWorkspace(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Kept Desk", "admin@kept-desk.example.com")
+	admin := e.connect(w.adminTier, "")
+	for _, zone := range []string{"Mars/Olympus", "Local", ""} {
+		e.fails(admin, "colliedesk_workspace_settings_update", map[string]any{"name": "Renamed Desk", "timezone": zone})
+		if got := e.ok(admin, "colliedesk_workspace_settings_get", nil); at(t, got, "workspace", "name") != "Kept Desk" {
+			t.Fatalf("timezone %q was refused, but the workspace is now %v", zone, got["workspace"])
+		}
+	}
+}
+
 // The web app shows a teammate by first name, so a person tells their agent that name. Two teammates who
 // share it are never guessed between.
 func TestATeammateIsFoundByFirstName(t *testing.T) {

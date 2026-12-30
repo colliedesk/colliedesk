@@ -5,17 +5,17 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-	"time"
 	_ "time/tzdata"
 
 	"github.com/colliedesk/colliedesk/server/internal/auth"
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 )
 
 func (a *API) updateWorkspaceTimezone(response http.ResponseWriter, request *http.Request) {
 	var input struct {
 		Timezone string `json:"timezone"`
 	}
-	if err := decodeJSON(request, &input); err != nil || !validTimezone(input.Timezone) {
+	if err := decodeJSON(request, &input); err != nil || !domain.ValidTimezone(input.Timezone) {
 		writeError(response, http.StatusBadRequest, "invalid_request", "A valid IANA timezone is required.")
 		return
 	}
@@ -36,7 +36,7 @@ func (a *API) updateAgentTimezone(response http.ResponseWriter, request *http.Re
 		return
 	}
 	var timezone *string
-	if err := json.Unmarshal(input.Timezone, &timezone); err != nil || (timezone != nil && !validTimezone(*timezone)) {
+	if err := json.Unmarshal(input.Timezone, &timezone); err != nil || (timezone != nil && !domain.ValidTimezone(*timezone)) {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Timezone must be null or a valid IANA name.")
 		return
 	}
@@ -47,14 +47,6 @@ func (a *API) updateAgentTimezone(response http.ResponseWriter, request *http.Re
 		return
 	}
 	writeJSON(response, http.StatusOK, agent)
-}
-
-func validTimezone(value string) bool {
-	if value == "" || value == "Local" {
-		return false
-	}
-	_, err := time.LoadLocation(value)
-	return err == nil
 }
 
 // namesOfUTC are the IANA names of UTC itself (links of Etc/UTC and the zero-offset Etc zones): a browser
@@ -70,7 +62,7 @@ var namesOfUTC = map[string]bool{
 // workspace's at the first sign-in of the person who created it, while nobody chose one, otherwise the
 // agent's own. An unknown or missing zone changes nothing, and nothing here ever fails a sign-in.
 func (a *API) startOnBrowserTimezone(ctx context.Context, signedIn *auth.Redeemed, timezone string) {
-	if timezone == "" || namesOfUTC[timezone] || !validTimezone(timezone) {
+	if timezone == "" || namesOfUTC[timezone] || !domain.ValidTimezone(timezone) {
 		return
 	}
 	start, err := a.store.StartOnBrowserTimezone(ctx, signedIn.Workspace.ID, signedIn.Agent.ID, timezone)
