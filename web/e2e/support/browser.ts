@@ -14,11 +14,15 @@ export async function redeemLink(page: Page, url: string, firstName = 'Robin'): 
   await sayNotNow(page);
 }
 
-// sayNotNow answers What is your name? where the app asks it: the server says who is asked (ask_name).
+// sayNotNow answers What is your name? where the app asks it: the server says who is asked (ask_name). The question
+// leaves the page once the answer is stored; a test that opens another page before that is asked again there.
 export async function sayNotNow(page: Page): Promise<void> {
   await page.waitForURL((url) => url.pathname !== '/sign-in');
   const me = await page.request.get(`${new URL(page.url()).origin}/api/v1/auth/me`);
-  if (((await me.json()) as { ask_name: boolean }).ask_name) await page.getByRole('button', { name: 'Not now' }).click();
+  if (((await me.json()) as { ask_name: boolean }).ask_name) {
+    await page.getByRole('button', { name: 'Not now' }).click();
+    await expect(page.getByRole('heading', { name: 'What is your name?' })).toBeHidden();
+  }
 }
 
 // openQuickStart presses Quick start, beside the workspace name, and returns the checklist it opens under it.
