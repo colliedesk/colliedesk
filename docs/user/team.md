@@ -44,7 +44,8 @@ example. Once it is set, a new first or last name leaves it as it is.
 - **Your own name:** in **Settings → Account → Profile**, type it in **Display name**, then select **Save** on
   the bar.
 - **Someone else's name** (`team:manage_roles`): open **⋯** in their row, choose **Rename**, type the name in
-  **Display name**, then select **Save** on the bar. Use it to correct a typo or to name someone who has not signed in yet.
+  **Display name**, then select **Save** on the bar. Use it to correct a typo or to name someone who has not
+  signed in yet. Only the names you change are saved.
 
 Spaces at the start and end are removed. A name has at most 80 characters and no line breaks. To
 remove a name, clear the field and save. A cleared display name becomes the first and last name again; without a

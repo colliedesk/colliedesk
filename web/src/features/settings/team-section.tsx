@@ -8,6 +8,7 @@ import { roleMessages } from './roles-messages';
 import { formatDate } from '../../lib/format-date';
 import { fullName } from '../../lib/full-name';
 import { displayNameMaxLength } from '../../lib/name-limits';
+import { composing } from '../../lib/typing-target';
 import { messages } from '../../messages';
 import { HelpTip } from '../../ui/help-tip';
 import { useConfirmDrop, useDraftIds, useDropDrafts, useSaveChanges, useSettingsDraft } from './settings-edits';
@@ -27,7 +28,7 @@ interface TeamSectionProps {
   error?: string;
   // The whole list of a member's roles.
   onSetRoles?: (id: string, roleIds: string[]) => Promise<unknown>;
-  // Every name is trimmed. An empty display name becomes the first and last name again, or the email without them; a null public name clears it
+  // Only the names that were changed, trimmed: one the teammate set meanwhile stays. An empty display name becomes the first and last name again, or the email without them; a null public name clears it
   // and the display name shows on the member's help center articles.
   // onRename resolves once the server took the names and rejects with its reason; the form stays open until then.
   onRename?: (id: string, names: RenameNames) => Promise<unknown> | void;
@@ -36,7 +37,7 @@ interface TeamSectionProps {
   onReactivate?: (id: string) => void;
 }
 
-export interface RenameNames { first_name: string; last_name: string; display_name: string; public_name: string | null }
+export type RenameNames = Partial<Pick<TeamMember, 'first_name' | 'last_name' | 'display_name' | 'public_name'>>;
 
 const nameOf = (member: TeamMember) => member.display_name || member.email;
 
@@ -233,28 +234,34 @@ function RenameForm({ member, onCancel, onSave }: { member: TeamMember; onCancel
   const [failed, setFailed] = useState<string>();
   const saved = { first_name: member.first_name, last_name: member.last_name, display_name: member.display_name, public_name: member.public_name ?? '' };
   // The typed names are one unsaved change of the page: the bar names it, it survives a tab switch, and leaving the page
-  // asks first. One draft holds them all (draft ids after "rename:" are member ids). The form stays open with the names and
-  // the server's words until the server took them.
-  const [draft, setDraft] = useSettingsDraft(`rename:${member.id}`, saved, { label: settingsMessages.teamRenameName(nameOf(member)), save: async (typed) => {
+  // asks first. The draft (draft ids after "rename:" are member ids) holds only the names that were changed, so the
+  // others stay what the server has. The form stays open with the names and the server's words until the server took them.
+  const [typed, setTyped] = useSettingsDraft<Partial<typeof saved>>(`rename:${member.id}`, {}, { label: settingsMessages.teamRenameName(nameOf(member)), save: async ({ public_name, ...names }) => {
     setFailed(undefined);
-    try { await onSave({ first_name: typed.first_name.trim(), last_name: typed.last_name.trim(), display_name: typed.display_name.trim(), public_name: typed.public_name.trim() || null }); } catch (error) {
+    const trimmed = Object.fromEntries(Object.entries(names).map(([key, value]) => [key, value.trim()]));
+    try { await onSave({ ...trimmed, ...(public_name === undefined ? {} : { public_name: public_name.trim() || null }) }); } catch (error) {
       setFailed(error instanceof InvalidRequestError || error instanceof PlanLimitError ? error.message : messages.settingsActionFailed);
       throw error;
     }
   } });
+  const draft = { ...saved, ...typed };
   const saveChanges = useSaveChanges();
-  const change = (next: Partial<typeof saved>) => { setFailed(undefined); setDraft({ ...draft, ...next }); };
+  const change = (next: Partial<typeof saved>) => {
+    setFailed(undefined);
+    setTyped(Object.fromEntries(Object.entries({ ...typed, ...next }).filter(([key, value]) => value !== saved[key as keyof typeof saved])));
+  };
   // A display name that still reads as the first and last name follows them, so a typo is corrected once; one written
   // another way (family name first) stays.
   const changePart = (next: Partial<Pick<typeof saved, 'first_name' | 'last_name'>>) => {
     const now = { ...draft, ...next };
     change(draft.display_name.trim() === fullName(draft.first_name, draft.last_name) ? { ...next, display_name: fullName(now.first_name, now.last_name) } : next);
   };
-  const cancel = () => { setDraft(saved); onCancel(); };
+  const cancel = () => { setTyped({}); onCancel(); };
   // A browser sends a form of several fields on Enter only through a submit button, and Save is on the page's bar.
   const keys = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (composing(event.nativeEvent)) return;
     if (event.key === 'Escape') cancel();
-    if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void saveChanges(); }
+    if (event.key === 'Enter') { event.preventDefault(); void saveChanges(); }
   };
   const name = nameOf(member);
   const fallback = publicNameShown(draft.display_name);

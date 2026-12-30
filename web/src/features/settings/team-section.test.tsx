@@ -244,7 +244,7 @@ test('an admin renames a member from their row, and saving an empty name clears 
   expect(screen.getByRole('textbox', { name: 'First name of Bob Builder' })).toHaveFocus();
   fireEvent.change(input, { target: { value: '  Robert  ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  expect(onRename).toHaveBeenLastCalledWith(bob.id, { first_name: '', last_name: '', display_name: 'Robert', public_name: null });
+  expect(onRename).toHaveBeenLastCalledWith(bob.id, { display_name: 'Robert' });
   // The form closes once the server has taken the name.
   await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Display name of Bob Builder' })).not.toBeInTheDocument());
 
@@ -252,7 +252,7 @@ test('an admin renames a member from their row, and saving an empty name clears 
   fireEvent.change(screen.getByRole('textbox', { name: 'Display name of Bob Builder' }), { target: { value: '' } });
   // The bar says Saving… until the first save is answered.
   fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
-  expect(onRename).toHaveBeenLastCalledWith(bob.id, { first_name: '', last_name: '', display_name: '', public_name: null });
+  expect(onRename).toHaveBeenLastCalledWith(bob.id, { display_name: '' });
 });
 
 test('a member without a name is renamed from an empty field that shows the email, and cancel changes nothing', () => {
@@ -270,7 +270,7 @@ test('a member without a name is renamed from an empty field that shows the emai
 });
 
 
-test('the rename form holds the display name and the public name, each with a visible label, and Save sends every name in one change', async () => {
+test('the rename form holds the display name and the public name, each with a visible label, and Save sends what changed', async () => {
   const onRename = vi.fn();
   const jane = member({ id: '55555555-5555-4555-8555-555555555555', email: 'jane@example.com', display_name: 'Jane Doe', public_name: 'Jane from Acme' });
   render(<TeamSection members={[admin, jane]} currentAgentId={admin.id} canManage timezone="UTC" onRename={onRename} />);
@@ -289,7 +289,7 @@ test('the rename form holds the display name and the public name, each with a vi
   // The bar names one change for both fields: they are one draft.
   expect(screen.getByRole('region', { name: 'Unsaved changes' })).toHaveTextContent('Rename Jane Doe');
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  expect(onRename).toHaveBeenLastCalledWith(jane.id, { first_name: '', last_name: '', display_name: 'Jane Doe', public_name: 'Jane D.' });
+  expect(onRename).toHaveBeenLastCalledWith(jane.id, { public_name: 'Jane D.' });
   expect(onRename).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(screen.queryByRole('group', { name: 'Rename Jane Doe' })).not.toBeInTheDocument());
 });
@@ -318,7 +318,7 @@ test('an admin corrects a first name once: the display name that reads as first 
   expect(box('Display name')).toHaveValue('Sam');
   type('Last name', 'Okafor ');
   save();
-  expect(onRename).toHaveBeenLastCalledWith(sma.id, { first_name: 'Sam', last_name: 'Okafor', display_name: 'Sam Okafor', public_name: null });
+  expect(onRename).toHaveBeenLastCalledWith(sma.id, { first_name: 'Sam', last_name: 'Okafor', display_name: 'Sam Okafor' });
   await waitFor(() => expect(screen.queryByRole('group', { name: 'Rename Sma Okafor' })).not.toBeInTheDocument());
 });
 
@@ -344,9 +344,36 @@ test('Enter in any name saves them all, but not the Enter that ends a word of an
   const { onRename, box, type } = renameSma(sma);
   type('First name', 'Sam');
   fireEvent.keyDown(box('First name'), { key: 'Enter', isComposing: true });
+  // Safari ends the word first: the key arrives with isComposing false and key code 229.
+  fireEvent.keyDown(box('First name'), { key: 'Enter', keyCode: 229 });
   expect(onRename).not.toHaveBeenCalled();
   fireEvent.keyDown(box('First name'), { key: 'Enter' });
-  expect(onRename).toHaveBeenLastCalledWith(sma.id, { first_name: 'Sam', last_name: 'Okafor', display_name: 'Sam Okafor', public_name: null });
+  expect(onRename).toHaveBeenLastCalledWith(sma.id, { first_name: 'Sam', display_name: 'Sam Okafor' });
+});
+
+test('saving one name leaves the names the teammate set meanwhile, and the form shows them', () => {
+  const onRename = vi.fn();
+  const team = (person: TeamMember) => <TeamSection members={[admin, person]} currentAgentId={admin.id} canManage timezone="UTC" onRename={onRename} />;
+  const nameless = { ...sma, first_name: '', last_name: '', display_name: '' };
+  const { rerender } = render(team(nameless));
+  openMenu('sam@example.com'); fireEvent.click(screen.getByRole('menuitem', { name: 'Rename sam@example.com' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Public name of sam@example.com' }), { target: { value: 'Sam O.' } });
+  // Sam answers "What is your name?" before the admin saves, and the team list loads again.
+  rerender(team({ ...nameless, first_name: 'Sam', last_name: 'Okafor', display_name: 'Sam Okafor' }));
+  expect(screen.getByRole('textbox', { name: 'First name of Sam Okafor' })).toHaveValue('Sam');
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(onRename).toHaveBeenLastCalledWith(sma.id, { public_name: 'Sam O.' });
+});
+
+test('a name typed back to what it was is no change', () => {
+  const { box, type } = renameSma(sma);
+  type('First name', 'Sam');
+  type('First name', 'Sam ');
+  expect(box('First name')).toHaveValue('Sam ');
+  expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeInTheDocument();
+  type('First name', 'Sma');
+  expect(box('Display name')).toHaveValue('Sma Okafor');
+  expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument();
 });
 
 test('a cleared display name says it becomes the first and last name again', () => {
