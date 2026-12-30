@@ -26,7 +26,7 @@ export function MembersRoute({ tab, onTab }: { tab?: MembersTab; onTab?: (tab: M
   // A team change also moves seats, sessions and assignments, so every view that shows them reloads.
   const afterTeamChange = () => { for (const key of ['agents', 'sessions', 'invites', 'billing', 'conversations', 'me', 'roles']) void refresh(key); };
   const updateAgent = useMutation({
-    mutationFn: ({ id, ...change }: { id: string; display_name?: string; public_name?: string | null; active?: boolean; reassign_to?: string | null }) => api.updateAgent(id, change),
+    mutationFn: ({ id, ...change }: { id: string; first_name?: string; last_name?: string; display_name?: string; public_name?: string | null; active?: boolean; reassign_to?: string | null }) => api.updateAgent(id, change),
     // A rename also shows in the account menu when it is your own row.
     onSuccess: afterTeamChange,
   });
