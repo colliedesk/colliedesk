@@ -119,25 +119,6 @@ func (f limitsFixture) upgrade(t *testing.T, workspace, subscriptionID string) {
 	f.billing.mustDeliver(t, "evt_"+subscriptionID, activeTeam(workspace, subscriptionID, f.clock.Now()).event("subscription.active"))
 }
 
-func (f limitsFixture) inboxSubjects(t *testing.T, token, query string) []string {
-	t.Helper()
-	response := request(t, f.api, http.MethodGet, "/api/v1/conversations?page_size=100"+query, nil, token, nil)
-	if response.Code != http.StatusOK {
-		t.Fatalf("list status=%d body=%s", response.Code, response.Body.String())
-	}
-	var page struct {
-		Items []struct {
-			Subject string `json:"subject"`
-		} `json:"items"`
-	}
-	decode(t, response, &page)
-	subjects := make([]string, 0, len(page.Items))
-	for _, item := range page.Items {
-		subjects = append(subjects, item.Subject)
-	}
-	return subjects
-}
-
 func (f limitsFixture) usage(t *testing.T, token string) planUsageView {
 	t.Helper()
 	response := request(t, f.api, http.MethodGet, "/api/v1/billing", nil, token, nil)

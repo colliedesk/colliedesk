@@ -31,10 +31,6 @@ type GateQuery struct {
 	Overrides                                    []string
 }
 
-type closedGate struct{}
-
-func (closedGate) Open(context.Context, GateQuery) bool { return false }
-
 type openGate struct{}
 
 func (openGate) Open(context.Context, GateQuery) bool { return true }

@@ -84,11 +84,6 @@ func notifyLive(ctx context.Context, tx pgx.Tx, workspaceID, conversationID stri
 	return nil
 }
 
-// NotifyLiveIn tells a conversation's live chat waiters when tx commits.
-func NotifyLiveIn(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string) error {
-	return notifyLive(ctx, tx, workspaceID, conversationID)
-}
-
 // NotifyDraftIn tells the request waiting for an AI draft when tx commits. It wakes nothing else:
 // the hub keeps a draft: payload away from the workspace's live chat list.
 func NotifyDraftIn(ctx context.Context, tx pgx.Tx, workspaceID, draftID string) error {

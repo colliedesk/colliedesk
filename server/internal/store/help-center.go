@@ -558,12 +558,6 @@ func ChatKBArticleIDOf(ctx context.Context, tx pgx.Tx, workspaceID string, numbe
 	return id, err
 }
 
-// ChatKBArticleByID reads one article of ChatKBArticles, with its body; found is false for one the
-// help center does not show or that is kept away from AI.
-func ChatKBArticleByID(ctx context.Context, tx pgx.Tx, workspaceID, id string) (ChatKBArticle, bool, error) {
-	return ChatKBArticleByIDIn(ctx, tx, workspaceID, id, "")
-}
-
 // ChatKBArticlesByIDIn reads the articles ids in language locale (chatKBSelect) in one query, by
 // id; an id the help center does not show is left out.
 func ChatKBArticlesByIDIn(ctx context.Context, tx pgx.Tx, workspaceID string, ids []string, locale string) (map[string]ChatKBArticle, error) {
@@ -592,7 +586,8 @@ func ChatKBArticlesByIDIn(ctx context.Context, tx pgx.Tx, workspaceID string, id
 	return found, nil
 }
 
-// ChatKBArticleByIDIn is ChatKBArticleByID in language locale (chatKBSelect).
+// ChatKBArticleByIDIn reads one article of ChatKBArticles, with its body, in language locale
+// (chatKBSelect); found is false for one the help center does not show or that is kept away from AI.
 func ChatKBArticleByIDIn(ctx context.Context, tx pgx.Tx, workspaceID, id, locale string) (ChatKBArticle, bool, error) {
 	var a ChatKBArticle
 	err := tx.QueryRow(ctx, chatKBSelect(`COALESCE(t.body_md,a.body_md)`)+` WHERE a.workspace_id=$1 AND NOT a.ai_excluded AND a.id::text=$3`, workspaceID, locale, id).

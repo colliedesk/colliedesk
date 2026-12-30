@@ -167,17 +167,6 @@ func FeatureStates(snap Snapshot) []FeatureState {
 // what it holds (connections, subscriptions, queued replies) waits for it to be on again.
 func FeatureOff(snap Snapshot, name string) bool { return requested(snap, name) == "off" }
 
-// SwitchedOff lists the features switched off, for the API (httpapi.Config.SwitchedOff).
-func SwitchedOff(snap Snapshot) map[string]bool {
-	off := map[string]bool{}
-	for _, feature := range features {
-		if FeatureOff(snap, feature.Name) {
-			off[feature.Name] = true
-		}
-	}
-	return off
-}
-
 // SwitchError refuses a change that turns a feature on while it misses settings; Fields maps each switch
 // to what it misses, and Said to the same with its code (configerr).
 type SwitchError struct {

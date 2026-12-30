@@ -8,6 +8,7 @@ test:
 	sh tests/install-test.sh
 	test -z "$$(gofmt -l server docs)" || { gofmt -l server docs; echo 'gofmt: format the files above' >&2; exit 1; }
 	cd server && go vet ./... ../docs/...
+	sh .github/scripts/dead-functions.sh
 	cd server && TEST_DATABASE_URL='$(TEST_DATABASE_URL)' go test ./...
 	cd web && corepack pnpm typecheck
 	cd web && corepack pnpm test

@@ -71,13 +71,6 @@ func KBVisibilityName(rank int) string {
 	return KBVisibleAgents
 }
 
-// KBVisibilityRaises reports whether moving from visibility from to visibility to lets someone see what
-// from kept from them: to drops a restriction from holds. Between signed_in and help_chat it is true
-// both ways.
-func KBVisibilityRaises(from, to string) bool {
-	return KBVisibilityRank(from)&^KBVisibilityRank(to) != 0
-}
-
 // KBNobodySignsIn is the visibility_warning of an article or a collection kept for signed-in customers
 // that no help center it is on lets anyone sign in to: Customer requests is off on each of them.
 // helpCenters are the names of those help centers.

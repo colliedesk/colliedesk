@@ -102,11 +102,3 @@ func markWords(text, query string, title bool) []Segment {
 	}
 	return segments
 }
-
-// plainSegments is a text with nothing matched.
-func plainSegments(text string) []Segment {
-	if text == "" {
-		return nil
-	}
-	return []Segment{{T: text}}
-}

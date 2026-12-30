@@ -114,9 +114,6 @@ func New(st *store.Store, sender Sender, options Options) *Worker {
 	return &Worker{store: st, sender: sender, options: options}
 }
 
-// Backoff is the wait after the given failed attempt: 30s, 1m, 2m, ... capped at one hour.
-func Backoff(attempt int) time.Duration { return outbox.Backoff(attempt) }
-
 // worker is the shared outbox worker that sends email through w.
 func (w *Worker) worker() *outbox.Worker {
 	return outbox.New(w.store, outbox.Options{Wake: w.options.Wake, Now: w.options.Now, MaxAttempts: w.options.MaxAttempts, Lease: w.options.Lease,

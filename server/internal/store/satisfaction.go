@@ -425,16 +425,6 @@ func (s *Store) sendSurvey(ctx context.Context, tx pgx.Tx, workspaceID, surveyID
 	return true, nil
 }
 
-// SurveyOfMessage is the request a message of the outbox carries; "" for any other message.
-func SurveyOfMessage(ctx context.Context, tx pgx.Tx, workspaceID, messageID string) (string, error) {
-	var id string
-	err := tx.QueryRow(ctx, `SELECT id::text FROM satisfaction_surveys WHERE workspace_id=$1 AND message_id=$2`, workspaceID, messageID).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	return id, err
-}
-
 // ErrSatisfactionLinkGone means the link no longer works: unknown, expired, or made with a replaced secret.
 // The page says the same for all of them and names no workspace.
 var ErrSatisfactionLinkGone = errors.New("this rating link no longer works")
