@@ -69,17 +69,9 @@ func writeSaid(response http.ResponseWriter, status int, code string, said *conf
 	writeJSON(response, status, map[string]any{"error": errorBody(response, saidBody(code, said, nil))})
 }
 
-// writeRefusedSaid is writeRefused with the codes of its message and fields.
+// writeRefusedSaid refuses a change with the codes of its message and fields.
 func writeRefusedSaid(response http.ResponseWriter, status int, code string, said *configerr.Error, fields map[string]*configerr.Error) {
 	writeJSON(response, status, map[string]any{"error": saidBody(code, said, fields)})
-}
-
-func writeRefused(response http.ResponseWriter, status int, code, message string, fields map[string]string) {
-	body := map[string]any{"code": code, "message": message}
-	if len(fields) > 0 {
-		body["fields"] = fields
-	}
-	writeJSON(response, status, map[string]any{"error": body})
 }
 
 // operatorCurrent loads the configuration every process should run.

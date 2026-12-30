@@ -131,17 +131,6 @@ func (s *Store) SurvivingConversation(ctx context.Context, workspaceID, conversa
 	})
 }
 
-// enqueueIntake queues AI's task for a gathering (a suggestion of what the rules decided), unless one
-// waits or runs for it already. The worker picks it up on its next round.
-func enqueueIntake(ctx context.Context, tx pgx.Tx, workspaceID, gatheringID string, now time.Time) error {
-	if _, err := tx.Exec(ctx, `INSERT INTO ai_tasks(workspace_id,kind,gathering_id,automatic,state,next_run_at,created_at)
-		VALUES($1,'intake',$2::uuid,true,'queued',$3,$3)
-		ON CONFLICT (workspace_id,gathering_id) WHERE kind='intake' AND state IN ('queued','running') DO NOTHING`, workspaceID, gatheringID, now); err != nil {
-		return fmt.Errorf("queue intake task: %w", err)
-	}
-	return nil
-}
-
 // enqueueAgain gives a card the customer added to its new turn with AI, whatever tasks it had before: it is
 // the oldest undecided card of its lane, so it goes as soon as no card of the lane has a task waiting or
 // running and none waits for a person; otherwise the lane's next turn gives it one (enqueueLaneTurn).

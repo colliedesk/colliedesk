@@ -526,17 +526,6 @@ func (a *API) articleIsPublished(request *http.Request, who auth.Principal) func
 	}
 }
 
-// keepBody reads the request body so a handler can both decode it and, when it must wait for a
-// person, file it as it came.
-func keepBody(request *http.Request) json.RawMessage {
-	if request.Body == nil {
-		return json.RawMessage{}
-	}
-	raw, _ := io.ReadAll(io.LimitReader(request.Body, 1<<20))
-	request.Body = io.NopCloser(bytes.NewReader(raw))
-	return raw
-}
-
 // kbArticleCollections reads collection_ids, the collections an article is listed in with its home
 // first, into the home and the others; collection_id, when sent too, must be that home. Without
 // collection_ids both stay as sent. A refusal says what to send.

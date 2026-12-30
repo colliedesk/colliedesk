@@ -136,7 +136,7 @@ jobs:
           exit "$status"
       # Once, after the tests of a regular shard: ending at 131 to 171 seconds, the Go jobs had time to
       # spare before the e2e shards, and the latency shards time their gates alone.
-      - name: go vet passes and the migrations are valid
+      - name: go vet passes, no function is dead and the migrations are valid
         if: ${{ !cancelled() && matrix.shard == 1 }}
         working-directory: server
         # On a pull request, --base refuses an edited applied migration unless --database proves it
@@ -146,6 +146,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           go vet ./... ../docs/...
+          sh ../.github/scripts/dead-functions.sh
           base=()
           if [ -n "$BASE_SHA" ]; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA"

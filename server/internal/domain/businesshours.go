@@ -163,6 +163,3 @@ func (c BusinessCalendar) Between(start, end time.Time) time.Duration {
 func (c BusinessCalendar) Open(from time.Time) bool {
 	return !c.Add(from, time.Minute).IsZero()
 }
-
-// Location is the calendar's timezone.
-func (c BusinessCalendar) Location() *time.Location { return c.location }
