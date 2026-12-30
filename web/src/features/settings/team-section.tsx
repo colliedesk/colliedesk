@@ -6,12 +6,16 @@ import { RoleCheckboxes } from './role-checkboxes';
 import { RowMenu } from './row-menu';
 import { roleMessages } from './roles-messages';
 import { formatDate } from '../../lib/format-date';
+import { fullName } from '../../lib/full-name';
+import { displayNameMaxLength } from '../../lib/name-limits';
+import { composing } from '../../lib/typing-target';
 import { messages } from '../../messages';
 import { HelpTip } from '../../ui/help-tip';
 import { useConfirmDrop, useDraftIds, useDropDrafts, useSaveChanges, useSettingsDraft } from './settings-edits';
 import { settingsMessages } from './settings-messages';
-import { displayNameMaxLength } from './names-field';
 import { publicNameLine, publicNameShown } from './public-name-field';
+import { changedNames, shownNames } from './renamed-names';
+import type { Names, RenameNames } from './renamed-names';
 import './role-pickers.css';
 
 interface TeamSectionProps {
@@ -26,7 +30,10 @@ interface TeamSectionProps {
   error?: string;
   // The whole list of a member's roles.
   onSetRoles?: (id: string, roleIds: string[]) => Promise<unknown>;
-  // Both names are trimmed. An empty display name clears it and the email is shown again; a null public name clears it
+  // memberNow is the member as last loaded, asked when a rename is saved: that can be from another tab, where this list
+  // is not drawn and members is what it was.
+  memberNow?: (id: string) => TeamMember | undefined;
+  // Only the names that were changed, trimmed. An empty display name becomes the first and last name again, or the email without them; a null public name clears it
   // and the display name shows on the member's help center articles.
   // onRename resolves once the server took the names and rejects with its reason; the form stays open until then.
   onRename?: (id: string, names: RenameNames) => Promise<unknown> | void;
@@ -35,11 +42,9 @@ interface TeamSectionProps {
   onReactivate?: (id: string) => void;
 }
 
-export interface RenameNames { display_name: string; public_name: string | null }
-
 const nameOf = (member: TeamMember) => member.display_name || member.email;
 
-export function TeamSection({ members, currentAgentId, canManage, roles = [], myPermissions = [], timezone, error, onSetRoles, onRename, onDeactivate, onReactivate }: TeamSectionProps) {
+export function TeamSection({ members, currentAgentId, canManage, roles = [], myPermissions = [], timezone, error, memberNow, onSetRoles, onRename, onDeactivate, onReactivate }: TeamSectionProps) {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [renamingNow, setRenaming] = useState<string | null>(null);
   // A name typed on a tab that was left is still the page's: the form opens again on that row.
@@ -110,7 +115,7 @@ export function TeamSection({ members, currentAgentId, canManage, roles = [], my
                 setStatus(roleMessages.nowHas(name, roles.filter((role) => roleIds.includes(role.id)).map((role) => role.name)));
                 setRefocus({ id: member.id, target: 'menu' });
               }} />}
-            {renaming === member.id && <RenameForm member={member}
+            {renaming === member.id && <RenameForm member={member} memberNow={() => memberNow?.(member.id) ?? member}
               onCancel={() => { setRenaming(null); setRefocus({ id: member.id, target: 'menu' }); }}
               onSave={async (next) => { await onRename?.(member.id, next); setRenaming(null); setRefocus({ id: member.id, target: 'row' }); }} />}
             {confirming === member.id && <DeactivateConfirm member={member} others={members.filter((other) => other.id !== member.id && other.deactivated_at === null)}
@@ -223,23 +228,39 @@ function ChangeRoles({ member, roles, myPermissions, lastAdmin, isSelf, onCancel
   );
 }
 
-function RenameForm({ member, onCancel, onSave }: { member: TeamMember; onCancel: () => void; onSave: (names: RenameNames) => Promise<unknown> | void }) {
+const parts = [
+  { key: 'first_name', label: settingsMessages.firstName, of: settingsMessages.teamFirstNameOf, hint: settingsMessages.firstNameHint },
+  { key: 'last_name', label: settingsMessages.lastName, of: settingsMessages.teamLastNameOf, hint: settingsMessages.lastNameHint },
+] as const;
+
+function RenameForm({ member, memberNow, onCancel, onSave }: { member: TeamMember; memberNow: () => TeamMember; onCancel: () => void; onSave: (names: RenameNames) => Promise<unknown> | void }) {
   const [failed, setFailed] = useState<string>();
-  const saved = { display_name: member.display_name, public_name: member.public_name ?? '' };
   // The typed names are one unsaved change of the page: the bar names it, it survives a tab switch, and leaving the page
-  // asks first. One draft holds both (draft ids after "rename:" are member ids). The form stays open with the names and
-  // the server's words until the server took them.
-  const [draft, setDraft] = useSettingsDraft(`rename:${member.id}`, saved, { label: settingsMessages.teamRenameName(nameOf(member)), save: async (typed) => {
+  // asks first. The draft (draft ids after "rename:" are member ids) holds only the names typed: the others, and a
+  // display name that follows, are worked out from the member, when drawn and again when saved. The form stays open with
+  // the names and the server's words until the server took them.
+  const [typed, setTyped] = useSettingsDraft<Partial<Names>>(`rename:${member.id}`, {}, { label: settingsMessages.teamRenameName(nameOf(member)), save: async (names) => {
     setFailed(undefined);
-    try { await onSave({ display_name: typed.display_name.trim(), public_name: typed.public_name.trim() || null }); } catch (error) {
+    try { await onSave(changedNames(memberNow(), names)); } catch (error) {
       setFailed(error instanceof InvalidRequestError || error instanceof PlanLimitError ? error.message : messages.settingsActionFailed);
       throw error;
     }
   } });
+  const draft = shownNames(member, typed);
   const saveChanges = useSaveChanges();
-  const change = (next: Partial<typeof saved>) => { setFailed(undefined); setDraft({ ...draft, ...next }); };
-  const cancel = () => { setDraft(saved); onCancel(); };
-  const escape = (event: KeyboardEvent<HTMLInputElement>) => { if (event.key === 'Escape') cancel(); };
+  // A name typed back to what it would be without typing is no change.
+  const change = (key: keyof Names, value: string) => {
+    setFailed(undefined);
+    const { [key]: _, ...others } = typed;
+    setTyped(shownNames(member, others)[key] === value ? others : { ...others, [key]: value });
+  };
+  const cancel = () => { setTyped({}); onCancel(); };
+  // A browser sends a form of several fields on Enter only through a submit button, and Save is on the page's bar.
+  const keys = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (composing(event.nativeEvent)) return;
+    if (event.key === 'Escape') cancel();
+    if (event.key === 'Enter') { event.preventDefault(); void saveChanges(); }
+  };
   const name = nameOf(member);
   const fallback = publicNameShown(draft.display_name);
   const line = publicNameLine({ draft: draft.public_name, fallback, hint: settingsMessages.teamPublicNameHint, none: settingsMessages.teamPublicNameNone });
@@ -247,14 +268,23 @@ function RenameForm({ member, onCancel, onSave }: { member: TeamMember; onCancel
   const publicId = `team-public-name-${member.id}`;
   return (
     <form className="team-rename team-rename-names" role="group" aria-label={settingsMessages.teamRenameName(name)} onSubmit={(event) => { event.preventDefault(); void saveChanges(); }}>
+      {/* The form opens because the person asked for it, so its first field takes focus at once. */}
+      {parts.map(({ key, label, of, hint }, index) => {
+        const id = `team-${key}-${member.id}`;
+        return <div key={key} className="field"><label htmlFor={id}>{label}</label>
+          <input id={id} aria-label={of(name)} value={draft[key]} maxLength={displayNameMaxLength} autoComplete="off" autoFocus={index === 0} aria-describedby={`${id}-hint`}
+            onChange={(event) => change(key, event.target.value)} onKeyDown={keys} />
+          <small id={`${id}-hint`}>{hint}</small></div>;
+      })}
       <div className="field"><label htmlFor={displayId}>{settingsMessages.displayName}</label>
-        {/* The field opens because the person asked for it, so it takes focus at once. */}
-        <input id={displayId} aria-label={settingsMessages.teamDisplayNameOf(name)} value={draft.display_name} maxLength={displayNameMaxLength} placeholder={member.email} autoFocus
-          onChange={(event) => change({ display_name: event.target.value })} onKeyDown={escape} /></div>
+        <input id={displayId} aria-label={settingsMessages.teamDisplayNameOf(name)} value={draft.display_name} maxLength={displayNameMaxLength}
+          placeholder={fullName(draft.first_name, draft.last_name) || member.email} autoComplete="off" aria-describedby={`${displayId}-hint`}
+          onChange={(event) => change('display_name', event.target.value)} onKeyDown={keys} />
+        <small id={`${displayId}-hint`}>{settingsMessages.teamDisplayNameHint}</small></div>
       <div className="field"><label htmlFor={publicId}>{settingsMessages.publicName}</label>
         <input id={publicId} aria-label={settingsMessages.teamPublicNameOf(name)} value={draft.public_name} maxLength={displayNameMaxLength} placeholder={fallback} autoComplete="off"
           aria-describedby={`${publicId}-hint`} aria-invalid={line.kind === 'email' ? true : undefined}
-          onChange={(event) => change({ public_name: event.target.value })} onKeyDown={escape} />
+          onChange={(event) => change('public_name', event.target.value)} onKeyDown={keys} />
         {line.kind === 'email'
           ? <p id={`${publicId}-hint`} className="error-copy">{line.text}</p>
           : <small id={`${publicId}-hint`} data-quiet={line.kind === 'none' ? 'state' : undefined}>{line.text}</small>}</div>

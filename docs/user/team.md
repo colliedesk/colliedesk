@@ -26,6 +26,9 @@ the timeline, reports) a person shows by display name.
 - If you have no name yet, Colliedesk asks **What is your name?** once after you sign in. **Save and continue** and
   **Not now** both open the page you were going to, and neither device nor browser asks again.
 - Change them later in **Settings → Account → Profile**.
+- An admin corrects someone else's (`team:manage_roles`): open **⋯** in their row, choose **Rename**, change
+  **First name** or **Last name**, then select **Save** on the bar. A display name that still reads as the first and
+  last name follows while you type; one written another way stays.
 
 Colliedesk never works out a first name from a display name you already have. Each name has the limits of a display
 name, below.
@@ -41,7 +44,8 @@ example. Once it is set, a new first or last name leaves it as it is.
 - **Your own name:** in **Settings → Account → Profile**, type it in **Display name**, then select **Save** on
   the bar.
 - **Someone else's name** (`team:manage_roles`): open **⋯** in their row, choose **Rename**, type the name in
-  **Display name**, then select **Save**. Use it to correct a typo or to name someone who has not signed in yet.
+  **Display name**, then select **Save** on the bar. Use it to correct a typo or to name someone who has not
+  signed in yet. Only the names you change are saved.
 
 Spaces at the start and end are removed. A name has at most 80 characters and no line breaks. To
 remove a name, clear the field and save. A cleared display name becomes the first and last name again; without a
@@ -57,7 +61,7 @@ address.
 - **Your own:** in **Settings → Account → Profile**, type it in **Public name** (under **Display name**), then
   select **Save** on the bar. The field shows the name in use as its placeholder.
 - **Someone else's** (`team:manage_roles`): open **⋯** in their row and choose **Rename**: the form holds
-  **Display name** and **Public name**; select **Save** on the bar to save both. Use it for someone who has left:
+  **Public name** with the other names; select **Save** on the bar to save them. Use it for someone who has left:
   their articles keep the name after they are deactivated.
 
 A public name has at most 80 characters, no line breaks and no `@` (Colliedesk refuses an email address). To

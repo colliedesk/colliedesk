@@ -563,3 +563,20 @@ test('Undo on "Show the setup guide" puts the browser\'s skipped state back as i
   await waitFor(() => expect(readSkipped(SAM)).toBe(true));
   storeSkipped(SAM, false);
 });
+
+test('a first name typed in Rename and saved from the Invites tab keeps the display name the teammate set meanwhile', async () => {
+  const client = newClient();
+  const Tabs = () => { const [tab, setTab] = useState<MembersTab>('people'); return <MembersRoute tab={tab} onTab={setTab} />; };
+  show('admin', [], Tabs, client);
+  const sam = teammate(ANN, 'ann@example.com', { first_name: 'Sma', last_name: 'Okafor', display_name: 'Sma Okafor' });
+  api.agents.mockResolvedValue({ items: [teammate(SAM, 'sam@example.com', { roles: rolesOf('admin') }), sam] });
+  api.updateAgent.mockResolvedValue(sam);
+  fireEvent.click(await screen.findByRole('button', { name: 'Actions for Sma Okafor' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Rename Sma Okafor' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'First name of Sma Okafor' }), { target: { value: 'Sam' } });
+  fireEvent.click(screen.getByRole('tab', { name: /^Invites/ }));
+  expect(screen.queryByRole('textbox', { name: /^First name of / })).not.toBeInTheDocument();
+  client.setQueryData(['agents'], { items: [{ ...sam, display_name: 'Sammy O.' }] });
+  fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+  await waitFor(() => expect(api.updateAgent).toHaveBeenCalledWith(ANN, { first_name: 'Sam' }));
+});

@@ -1,12 +1,11 @@
 import { useEffect, useId, useState } from 'react';
 import type { Agent } from '../../api/schemas';
+import { fullName } from '../../lib/full-name';
+import { displayNameMaxLength } from '../../lib/name-limits';
 import { settingsMessages } from './settings-messages';
 import { useSaveFeedback } from './save-feedback';
 import type { SaveState } from './save-feedback';
 import { useSaveChanges, useSettingsEdit } from './settings-edits';
-
-// The server allows this many characters after trimming.
-export const displayNameMaxLength = 80;
 
 export type OwnNames = Pick<Agent, 'first_name' | 'last_name' | 'display_name'>;
 
@@ -42,7 +41,7 @@ export function NamesField({ value, email, save, onSave }: NamesFieldProps) {
     save: async () => { const saved = await onSave?.(Object.fromEntries(changed.map(({ key }) => [key, draft[key].trim()]))); if (saved) setDraft(saved); },
     discard: () => setDraft(value),
   });
-  const starts = draft.first_name.trim() ? `${draft.first_name.trim()} ${draft.last_name.trim()}`.trim() : email;
+  const starts = fullName(draft.first_name, draft.last_name) || email;
   return rows.map(({ key, label, hint, autoComplete }) => (
     <form key={key} className="form-row" onSubmit={(event) => { event.preventDefault(); if (!feedback.pending) void saveChanges(); }}>
       <div className="field">

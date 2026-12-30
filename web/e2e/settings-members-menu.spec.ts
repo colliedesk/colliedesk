@@ -49,12 +49,32 @@ test('a member row opens its menu with Enter or Space, arrows move, Esc closes i
   await expect(menu).toBeVisible();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
-  const name = page.getByRole('textbox', { name: `Display name of ${email}` });
+  const name = page.getByRole('textbox', { name: `First name of ${email}` });
   await expect(name).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(name).toBeHidden();
   await expect(trigger).toBeFocused();
   await expect(page).toHaveURL(`${baseURL}/settings/members`);
+});
+
+test('an admin corrects a first name in Rename: the display name follows, and Enter saves both', async ({ page }) => {
+  const { email } = await newDesk(page, 'E2E members names');
+  await page.goto(`${baseURL}/settings/members`);
+  const rename = async (shown: string) => {
+    await page.getByRole('button', { name: `Actions for ${shown}` }).click();
+    await page.getByRole('menuitem', { name: `Rename ${shown}` }).click();
+  };
+  await rename(email);
+  await page.getByRole('textbox', { name: `First name of ${email}` }).fill('Sma');
+  await page.getByRole('textbox', { name: `Last name of ${email}` }).fill('Okafor');
+  await page.keyboard.press('Enter');
+  await rename('Sma Okafor');
+  await page.getByRole('textbox', { name: 'First name of Sma Okafor' }).fill('Sam');
+  await expect(page.getByRole('textbox', { name: 'Display name of Sma Okafor' })).toHaveValue('Sam Okafor');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Actions for Sam Okafor' })).toBeVisible();
+  const team = (await (await page.request.get(`${baseURL}/api/v1/agents`)).json()) as { items: { first_name: string; last_name: string; display_name: string }[] };
+  expect(team.items).toEqual([expect.objectContaining({ first_name: 'Sam', last_name: 'Okafor', display_name: 'Sam Okafor' })]);
 });
 
 // The token of an invite link, and what the invite page would say of it.
