@@ -51,7 +51,12 @@ export const settingsMessages = {
   },
   profileDescription: 'Dates and times show in your timezone.',
   yourTimezone: 'Your timezone',
+  firstName: 'First name',
+  firstNameHint: 'Your team sees this in lists',
+  lastName: 'Last name',
+  lastNameHint: 'Optional',
   displayName: 'Display name',
+  displayNameHint: 'Your full name, as customers see it',
   // The public name: what customers see on the help center articles a member wrote (show_author). Never an email.
   publicName: 'Public name',
   publicNameWhy: 'Shown on help center articles you wrote, once an admin turns on Show the author on articles. Empty uses your display name.',

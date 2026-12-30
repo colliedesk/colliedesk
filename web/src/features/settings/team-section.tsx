@@ -10,7 +10,7 @@ import { messages } from '../../messages';
 import { HelpTip } from '../../ui/help-tip';
 import { useConfirmDrop, useDraftIds, useDropDrafts, useSaveChanges, useSettingsDraft } from './settings-edits';
 import { settingsMessages } from './settings-messages';
-import { displayNameMaxLength } from './display-name-field';
+import { displayNameMaxLength } from './names-field';
 import { publicNameLine, publicNameShown } from './public-name-field';
 import './role-pickers.css';
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { appNavigationWith } from './support/browser';
+import { appNavigationWith, sayNotNow } from './support/browser';
 import { createWorkspace, servers, uniqueSuffix } from './support/cli';
 import { IdentityProvider, identity, otherKey } from './support/identity-provider';
 
@@ -66,6 +66,7 @@ test('cloud sign-in: a verified identity of an existing agent gets a Colliedesk 
 
   // The Colliedesk session is an ordinary browser session: the inbox opens and the device is listed.
   await page.goto(baseURL);
+  await sayNotNow(page);
   await expect(appNavigationWith(page, `Cloud Desk ${suffix}`)).toHaveCount(1);
   await page.goto(`${baseURL}/settings`);
   // The cloud session carries this browser's user agent, so Settings names it and marks it as this device.

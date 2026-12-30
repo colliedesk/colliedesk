@@ -9,6 +9,11 @@ export function answerSignupQuestions(answers: { goal?: string; role?: string; s
   chooseSignupAnswer('Where did you hear about Colliedesk?', source);
 }
 
+// giveFirstName types the one name the sign-up and invite forms ask for.
+export function giveFirstName(name = 'Paul') {
+  fireEvent.change(screen.getByRole('textbox', { name: 'First name' }), { target: { value: name } });
+}
+
 // chooseSignupAnswer picks the option with these words in the drop-down with this label.
 export function chooseSignupAnswer(label: string, words: string) {
   const select = screen.getByRole('combobox', { name: label });

@@ -1,9 +1,12 @@
+import type { FormEvent } from 'react';
 import type { InvitePreview } from '../../api/schemas';
 import { browserTimeZone, formatDate, formatMonthDay } from '../../lib/format-date';
 import { messages } from '../../messages';
 import { signInMessages } from './sign-in-messages';
 import { LogoMark } from '../../ui/logo';
 import { inviteMessages as copy } from './invite-messages';
+import { useNameFields } from './name-fields';
+import type { PersonName } from './name-fields';
 import { SlowNote } from './slow-note';
 import './auth.css';
 
@@ -18,16 +21,24 @@ interface InvitePageProps {
   failed?: boolean;
   // notOpened: why Join did not go through although the link may still work; Join stays.
   notOpened?: string;
-  onJoin?: () => void;
+  // onJoin gets the name of the person who joins.
+  onJoin?: (name: PersonName | undefined) => void;
   // The person is not signed in yet, so dates read in the browser's own timezone.
   timeZone?: string;
   now?: Date;
 }
 
-// The invite page (Paper "05 Access"): A2-a joins a workspace, A2-b says it has no free seat, A2-c says why
+// The invite page (Paper "05 Access"): A2-a and A2-d join a workspace with the person's name, A2-b says it has no free seat, A2-c says why
 // the link no longer works. A pairing link, a hand-off and an unknown token keep RedeemPage.
 export function InvitePage({ preview, cloud, pending = false, planLimited = false, failed = false, notOpened, onJoin, timeZone = browserTimeZone(), now = new Date() }: InvitePageProps) {
   const workspace = preview.workspace_name;
+  const { fields, read } = useNameFields({ autoFocus: preview.state === 'pending' });
+  const join = (event: FormEvent) => {
+    event.preventDefault();
+    // Without a free seat the fields give way to why; the name typed before goes with the next try.
+    const name = read();
+    if (name || planLimited) onJoin?.(name);
+  };
   // null where the inviter was deactivated: nobody is named then.
   const named = preview.invited_by;
   const inviter = named || copy.anAdmin;
@@ -50,9 +61,10 @@ export function InvitePage({ preview, cloud, pending = false, planLimited = fals
             <li><span>{copy.expires}</span><span>{until}</span></li>
           </ul>}
           {notOpened && !planLimited && <p role="alert" className="error-copy">{notOpened}</p>}
-          <button className="primary-action" type="button" onClick={onJoin} disabled={pending}>
-            {pending ? copy.joining : planLimited ? copy.tryAgain : copy.join(workspace)}
-          </button>
+          <form className="name-form" onSubmit={join} noValidate>
+            {!planLimited && fields}
+            <button className="primary-action" type="submit" disabled={pending}>{pending ? copy.joining : planLimited ? copy.tryAgain : copy.join(workspace)}</button>
+          </form>
           <SlowNote waiting={pending} />
           {!planLimited && <p className="invite-footnote">{cloud ? copy.footnoteCloud(preview.email, short) : copy.footnoteLinks(short)}</p>}
         </> : <>

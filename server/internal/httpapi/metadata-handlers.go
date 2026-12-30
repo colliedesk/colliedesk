@@ -28,7 +28,7 @@ func callerOf(who auth.Principal) store.Caller {
 	return store.Caller{AgentID: who.Agent.ID, Permissions: who.Effective()}
 }
 
-// updateAgent changes the display name or the active state of a member; roles change with
+// updateAgent changes the names or the active state of a member; roles change with
 // PUT /api/v1/agents/{id}/roles. reassign_to only makes sense with active=false: it names the member
 // that takes over the open and pending conversations.
 func (a *API) updateAgent(response http.ResponseWriter, request *http.Request) {
@@ -38,6 +38,7 @@ func (a *API) updateAgent(response http.ResponseWriter, request *http.Request) {
 		Active      *bool           `json:"active,omitempty"`
 		ReassignTo  *string         `json:"reassign_to,omitempty"`
 		PublicName  json.RawMessage `json:"public_name,omitempty"`
+		personNameInput
 	}
 	if err := decodeJSON(request, &input); err != nil {
 		writeError(response, http.StatusBadRequest, "invalid_request", "Agent changes are invalid.")
@@ -55,22 +56,14 @@ func (a *API) updateAgent(response http.ResponseWriter, request *http.Request) {
 		writeStoreError(response, domain.ErrInvalidReassignTarget)
 		return
 	}
-	if input.DisplayName == nil && input.Active == nil && input.PublicName == nil {
-		writeError(response, http.StatusBadRequest, "invalid_request", "Send a display name, a public name or an active flag.")
+	if input.DisplayName == nil && input.Active == nil && input.PublicName == nil && input.FirstName == nil && input.LastName == nil {
+		writeError(response, http.StatusBadRequest, "invalid_request", "Send first_name, last_name, display_name, public_name or active.")
 		return
 	}
-	publicName, refusal := publicNameOf(input.PublicName)
+	names, refusal := agentNamesOf(input.personNameInput, input.DisplayName, input.PublicName)
 	if refusal != "" {
 		writeError(response, http.StatusBadRequest, "invalid_request", refusal)
 		return
-	}
-	if input.DisplayName != nil {
-		name, ok := normalizeDisplayName(*input.DisplayName)
-		if !ok {
-			writeError(response, http.StatusBadRequest, "invalid_request", displayNameInvalid)
-			return
-		}
-		input.DisplayName = &name
 	}
 	if input.ReassignTo != nil && (input.Active == nil || *input.Active) {
 		writeError(response, http.StatusBadRequest, "invalid_request", "reassign_to only applies when active is false.")
@@ -100,7 +93,7 @@ func (a *API) updateAgent(response http.ResponseWriter, request *http.Request) {
 		}
 	}
 	member, err := a.store.UpdateAgent(request.Context(), who.Workspace.ID, callerOf(who), agentID,
-		store.AgentUpdate{DisplayName: input.DisplayName, Active: input.Active, ReassignTo: input.ReassignTo, PublicName: publicName})
+		store.AgentUpdate{Names: names, Active: input.Active, ReassignTo: input.ReassignTo})
 	if err != nil {
 		writeStoreError(response, err)
 		return

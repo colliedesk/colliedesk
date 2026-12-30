@@ -11,19 +11,40 @@ the focus back on the button; Esc does not leave Settings while the menu is open
 [Roles and permissions](roles-and-permissions.md). The **Groups** tab next to **People** holds your
 [groups](groups.md). Deactivating a person keeps their place in their groups.
 
+## Set your first and last name
+
+Your team sees your **first name** where work is assigned: the **Assignee** list of a conversation, the
+**Assignee** filter and its chip, and **Assign to** on several conversations. Two teammates with the same first
+name show there by display name, and so does a first name that reads as another teammate's display name. Without
+a first name the display name shows, and without either the email address. Everywhere else (the team list, notes,
+the timeline, reports) a person shows by display name.
+
+- Colliedesk asks for your first and last name when you [create a workspace](sign-in.md#create-a-workspace-hosted-cloud)
+  or [join with an invite](invites.md#what-the-invited-person-sees). The first name is needed there, the last name
+  is optional.
+- If you have no name yet, Colliedesk asks **What is your name?** once after you sign in. **Save and continue** and
+  **Not now** both open the page you were going to, and neither device nor browser asks again.
+- Change them later in **Settings → Account → Profile**.
+
+Colliedesk never works out a first name from a display name you already have. Each name has the limits of a display
+name, below.
+
 ## Set a display name
 
-A display name is what the team sees instead of the email address: in the team list, the assignee
-lists, on notes, and in the account menu. The `{{agent.name}}` variable of a saved reply uses it too.
+A display name is your full name. The team sees it instead of the email address in the team list, on notes and
+in the account menu. The `{{agent.name}}` variable of a saved reply uses it too.
 
-- **Your own name:** in **Settings → Account → Profile**, type it in **Display name**, then select **Save
-  name**.
+It starts as your first and last name together, and you can change it, for a name written family name first for
+example. Once it is set, a new first or last name leaves it as it is.
+
+- **Your own name:** in **Settings → Account → Profile**, type it in **Display name**, then select **Save** on
+  the bar.
 - **Someone else's name** (`team:manage_roles`): open **⋯** in their row, choose **Rename**, type the name in
   **Display name**, then select **Save**. Use it to correct a typo or to name someone who has not signed in yet.
 
 Spaces at the start and end are removed. A name has at most 80 characters and no line breaks. To
-remove a name, clear the field and save: the email address is shown again. The email address stays
-visible next to the name in the team list.
+remove a name, clear the field and save. A cleared display name becomes the first and last name again; without a
+first name the email address is shown. The email address stays visible next to the name in the team list.
 
 ## Set a public name
 
@@ -97,10 +118,14 @@ refused with "reactivate them in the team list".
 
 ## For developers and AI agents
 
-- An AI agent sets the display name of the person its token acts as with the MCP tool
-  `colliedesk_my_settings_set` and `display_name` (`profile:update`).
-- `colliedesk_team_member_update` with `display_name` (`team:manage_roles`) renames anyone in the
-  workspace who does not hold more than the token's person.
+- An AI agent sets the names of the person its token acts as with the MCP tool `colliedesk_my_settings_set` and
+  `first_name`, `last_name` or `display_name` (`profile:update`). `ask_name` `false` is **Not now** for them.
+- `colliedesk_team_member_update` with `first_name`, `last_name` or `display_name` (`team:manage_roles`) renames
+  anyone in the workspace who does not hold more than the token's person.
+- `colliedesk_agents_list` gives each person's first and last name. Tools that take a team member by name also
+  take a first name; when two people share it, the answer lists their emails and nothing changes.
+- The API takes `first_name` and `last_name` in `PATCH /api/v1/agents/me/display-name`, `PATCH /api/v1/agents/{id}`,
+  `POST /api/v1/auth/redeem` (an invite) and the cloud sign-up. Both are optional there.
 - `colliedesk_team_member_update` with `roles`, `add_roles` or `remove_roles` (`team:manage_roles`) sets a
   person's roles, by name or id, under the same rules as **Change roles**.
 - Taking Admin from the last active admin, or deactivating them, is refused with `last_admin`.

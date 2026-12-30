@@ -1,3 +1,4 @@
+import { sayNotNow } from './support/browser';
 import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import { databaseURL, goEnv, servers } from './support/cli';
@@ -20,6 +21,7 @@ test('redeems a CLI pairing link and completes the inbox workflow', { tag: '@jou
   await page.goto(pairingURL);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${baseURL}/`);
+  await sayNotNow(page);
 
   const headers = { Origin: baseURL };
   const contactResponse = await page.request.post(`${baseURL}/api/v1/contacts`, {

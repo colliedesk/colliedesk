@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import { servers } from './support/cli';
 import { createWorkspaceWithSlug } from './support/workspace';
 
@@ -12,6 +13,7 @@ test('knowledge base list: tags set in the editor, a hidden column stays hidden 
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   const headers = { Origin: servers.main };
   const menu = (name: string) => page.locator('summary').filter({ hasText: new RegExp(`^${name}`) });
   const { id: billing } = await (await page.request.post(`${servers.main}/api/v1/kb/collections`, { headers, data: { name: 'Billing' } })).json() as { id: string };

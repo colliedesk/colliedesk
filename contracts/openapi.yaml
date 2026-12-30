@@ -732,6 +732,8 @@ paths:
         each is optional, is stored with the workspace and is counted with the trial. A value outside
         its list answers 400 `invalid_request` and creates nothing. `attribution` carries the post or ad
         the sign-in link came from; values the server does not accept are dropped instead.
+        `first_name` and `last_name` name the person, and are optional here (the web form requires the first
+        name). With a first name, `display_name` starts as both together.
       security:
         - bearerAuth: []
       x-permission: public
@@ -748,6 +750,8 @@ paths:
                 goal: {$ref: '#/components/schemas/OnboardingGoal'}
                 role: {$ref: '#/components/schemas/OnboardingRole'}
                 source: {$ref: '#/components/schemas/OnboardingSource'}
+                first_name: {$ref: '#/components/schemas/PersonNameInput'}
+                last_name: {$ref: '#/components/schemas/PersonNameInput'}
                 timezone: {$ref: '#/components/schemas/SignInTimezone'}
                 next: {$ref: '#/components/schemas/SignInNext'}
                 attribution: {$ref: '#/components/schemas/SignupAttribution'}
@@ -784,6 +788,9 @@ paths:
         401 `invalid_link` means the link itself does not sign in: unknown, used, expired, revoked, or not for
         this person, role or host, without saying which; the same call is refused again. A failure of the
         server is a 500, which says nothing about the link.
+        With an invite, `first_name` and `last_name` name the person who joins; both are optional here (the web
+        form requires the first name). With a first name, a person without a `display_name` gets both together
+        as one. A name that is not valid answers 400 and the link stays unused. Other links ignore both.
       requestBody:
         required: true
         content:
@@ -796,6 +803,8 @@ paths:
                 requested_role: {$ref: '#/components/schemas/SignInRole'}
                 label: {type: string}
                 session_type: {type: string, enum: [cookie, bearer], default: bearer}
+                first_name: {$ref: '#/components/schemas/PersonNameInput'}
+                last_name: {$ref: '#/components/schemas/PersonNameInput'}
                 timezone: {$ref: '#/components/schemas/SignInTimezone'}
                 next: {$ref: '#/components/schemas/SignInNext'}
       responses:
@@ -4833,8 +4842,9 @@ paths:
       operationId: updateAgent
       x-permission: team:manage_roles
       description: >
-        Change a member's display name, public name or active state; send at least one of `display_name`,
-        `public_name` and `active`.
+        Change a member's first name, last name, display name, public name or active state; send at least one
+        of `first_name`, `last_name`, `display_name`, `public_name` and `active`. The names follow the rules
+        of `PATCH /api/v1/agents/me/display-name`.
         Roles change with `PUT /api/v1/agents/{id}/roles` (a `role` here is refused with 400). The caller
         needs `team:manage_roles` and every permission the member holds (403 `member_outranks_you`), and the
         workspace keeps at least one active member with the Admin role (409 `last_admin`). Deactivating an
@@ -4855,6 +4865,8 @@ paths:
             schema:
               type: object
               properties:
+                first_name: {$ref: '#/components/schemas/PersonNameInput'}
+                last_name: {$ref: '#/components/schemas/PersonNameInput'}
                 display_name: {$ref: '#/components/schemas/DisplayNameInput'}
                 active: {type: boolean}
                 public_name: {$ref: '#/components/schemas/PublicNameInput'}
@@ -5134,12 +5146,18 @@ paths:
       operationId: updateAgentDisplayName
       x-permission: profile:update
       description: >
-        Set the display name of the agent signed in (or the person an agent token acts as). It is shown
-        instead of the email address in the team list, on assignments and on notes. An empty string
-        clears it, and the email address is shown again. `public_name` is the name customers see on the
+        Set the names of the agent signed in (or the person an agent token acts as). `first_name` is what
+        the team sees in the assignee list; two teammates who share it show by `display_name` there.
+        `display_name` is the full name shown instead of the email address in the team list and on notes.
+        When it is empty and there is a first name, it becomes the first and last name together (the first
+        name alone when both are longer than 80 characters); once set, a later change of the first or last
+        name leaves it as it is. An empty string clears a name; without a first name and a display name the
+        email address is shown. `ask_name: false` is the person's "Not now" when the web app asks for a name
+        (`ask_name` of `GET /api/v1/auth/me`): it does not ask again, on any device, until `true` is sent.
+        Sending any of the three names answers that question too. `public_name` is the name customers see on the
         help center articles you wrote, when a help center shows authors (`show_author`); null or an
         empty string clears it and `display_name` is shown; it is never an email address. Send at least
-        one of the two; a field left out stays as it is.
+        one of the fields; a field left out stays as it is.
       requestBody:
         required: true
         content:
@@ -5147,11 +5165,14 @@ paths:
             schema:
               type: object
               properties:
+                first_name: {$ref: '#/components/schemas/PersonNameInput'}
+                last_name: {$ref: '#/components/schemas/PersonNameInput'}
                 display_name: {$ref: '#/components/schemas/DisplayNameInput'}
                 public_name: {$ref: '#/components/schemas/PublicNameInput'}
+                ask_name: {type: boolean, description: 'False: the web app stops asking this person for a name. True: it may ask again.'}
       responses:
         '200':
-          description: The agent with the new display name
+          description: The agent with the new names
           content: {application/json: {schema: {$ref: '#/components/schemas/Agent'}}}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
@@ -18592,14 +18613,22 @@ components:
         median_first_reply_minutes: {type: [integer, 'null'], description: 'Wall-clock minutes from the customer''s first message to the first reply; null without history.'}
     Agent:
       type: object
-      required: [id, email, display_name, roles, timezone_override, public_name]
+      required: [id, email, first_name, last_name, display_name, roles, timezone_override, public_name]
       properties:
         id: {type: string, format: uuid}
         email: {type: string, format: email}
-        display_name: {type: string}
+        first_name: {type: string, description: 'What the team sees in the assignee list; empty until the person gives one.'}
+        last_name: {type: string, description: Empty when there is none.}
+        display_name: {type: string, description: 'The full name; empty until there is one, and then the email address is shown.'}
         roles: {type: array, items: {$ref: '#/components/schemas/RoleRef'}, description: 'The roles the person holds: Admin first, then Agent, then by name.'}
         timezone_override: {type: [string, 'null']}
         public_name: {$ref: '#/components/schemas/PublicName'}
+    PersonNameInput:
+      type: string
+      maxLength: 80
+      description: >
+        A person's first or last name. Leading and trailing spaces are removed; the rest may be at most 80
+        characters and may not hold control characters or text-direction overrides. An empty string clears it.
     DisplayNameInput:
       type: string
       maxLength: 80
@@ -18622,11 +18651,13 @@ components:
         an empty string clears it, and the display name is shown.
     TeamMember:
       type: object
-      required: [id, email, display_name, roles, manageable, timezone_override, deactivated_at, last_active_at, open_conversations, public_name]
+      required: [id, email, first_name, last_name, display_name, roles, manageable, timezone_override, deactivated_at, last_active_at, open_conversations, public_name]
       properties:
         id: {type: string, format: uuid}
         email: {type: string, format: email}
-        display_name: {type: string}
+        first_name: {type: string, description: 'What the team sees in the assignee list; empty until the person gives one.'}
+        last_name: {type: string, description: Empty when there is none.}
+        display_name: {type: string, description: 'The full name; empty until there is one, and then the email address is shown.'}
         roles: {type: array, items: {$ref: '#/components/schemas/RoleRef'}}
         manageable: {type: boolean, description: 'The caller may change this member (roles, names, active): holds team:manage_roles and every permission the member holds.'}
         timezone_override: {type: [string, 'null']}
@@ -18724,9 +18755,15 @@ components:
           description: When the browser first saw `ttclid` or `fbclid`. Missing, in the future or older than 7 days, the sign-up time stands in.
     Me:
       type: object
-      required: [agent, workspace, timezone, token, permissions, plan, onboarding_goal, ai_features, setup_guide_hidden, trial_emails, kb_list_columns, kb_editor]
+      required: [agent, workspace, timezone, token, permissions, plan, onboarding_goal, ai_features, setup_guide_hidden, ask_name, trial_emails, kb_list_columns, kb_editor]
       properties:
         setup_guide_hidden: {type: boolean, description: True when this agent hid the setup guide in the inbox.}
+        ask_name:
+          type: boolean
+          description: >-
+            True when the web app asks the person signed in for their name: they have neither a first name nor a
+            display name and were never asked. Always false for an agent token and in a sandbox. Saving a name, or
+            `ask_name: false` on `PATCH /api/v1/agents/me/display-name`, ends it for good.
         trial_emails: {type: boolean, description: 'False when this agent turned off the emails from Chinh about the trial (PUT /api/v1/agents/me/trial-emails).'}
         kb_list_columns: {$ref: '#/components/schemas/KBListColumns'}
         kb_editor:

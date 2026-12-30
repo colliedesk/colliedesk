@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import type { Locator, Page } from '@playwright/test';
 import { servers } from './support/cli';
 import { createWorkspaceWithSlug } from './support/workspace';
@@ -37,6 +38,7 @@ test('moving between settings pages never blanks the screen, and a link loads it
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${baseURL}/`);
+  await sayNotNow(page);
 
   await page.goto(`${baseURL}/settings`);
   const nav = page.getByRole('navigation', { name: 'Settings sections' });

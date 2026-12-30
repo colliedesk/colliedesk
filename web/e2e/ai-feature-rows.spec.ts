@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import { servers } from './support/cli';
 import { createWorkspaceWithSlug } from './support/workspace';
 
@@ -10,6 +11,7 @@ async function signedIn(page: import('@playwright/test').Page) {
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${baseURL}/`);
+  await sayNotNow(page);
 }
 
 test('ai features: each row reads in at most two lines on a wide screen, and the sheet opens beside the list', async ({ page }) => {

@@ -279,7 +279,7 @@ html[data-sidebar-resizing] iframe { pointer-events: none; }
 .redeem-panel > p { color: var(--text-2); }
 /* The Founding offer, in one line under the title: it is what the visitor is about to pay. */
 .redeem-panel > .signin-offer { margin: 0 0 var(--space-3); color: var(--text-1); font-weight: 600; }
-.redeem-panel > .primary-action { width: 100%; margin-top: var(--space-6); --control: 44px; font-size: var(--fs-ui); }
+.redeem-panel > .primary-action { width: 100%; margin-top: var(--space-6); font-size: var(--fs-ui); }
 .redeem-panel > .error-copy { margin-top: var(--space-4); }
 /* An AI app's consent page: its sentences and its two buttons keep the panel's spacing. */
 .oauth-consent > p { margin: var(--space-3) 0 0; }

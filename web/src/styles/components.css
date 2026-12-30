@@ -836,7 +836,6 @@ fieldset:disabled .tag-check { opacity: 0.5; cursor: not-allowed; }
 .export-action p { margin: 0; }
 .cloud-signup { display: grid; gap: var(--space-3); }
 .cloud-signup h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
-.cloud-signup .primary-action { --control: 44px; }
 /* The goal is a radio list; role and source are drop-downs side by side, so the button fits a laptop screen. */
 .signup-optional { display: grid; gap: var(--space-3); }
 .signup-optional > summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-small); font-weight: 500; }

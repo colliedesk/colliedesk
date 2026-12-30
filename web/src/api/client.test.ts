@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { api, ConflictError, InvalidRequestError, PlanLimitError, SeatPausedError, WorkspaceLockedError } from './client';
 import { AttachmentsTooLargeError, AttachmentStorageError } from './attachments-error';
-import { NotAnAgentError, SignupError } from './cloud-signup';
+import { exchangeCloudSession, NotAnAgentError, signUpCloud, SignupError } from './cloud-signup';
 import { ExportRefusedError } from './workspace-export';
 import { permissionsOf, rolesOf } from '../test-roles';
 import { OutboundRefusedError } from './outbound-error';
@@ -41,9 +41,9 @@ test('another 402 stays an ordinary plan limit', async () => {
 
 test('a verified identity that is nobody\'s agent is told apart from a refused origin', async () => {
   fetchMock.mockResolvedValueOnce(reply(403, apiError('forbidden')));
-  await expect(api.exchangeCloudSession('t')).rejects.toBeInstanceOf(NotAnAgentError);
+  await expect(exchangeCloudSession('t')).rejects.toBeInstanceOf(NotAnAgentError);
   fetchMock.mockResolvedValueOnce(reply(403, apiError('csrf_rejected')));
-  await expect(api.exchangeCloudSession('t')).rejects.not.toBeInstanceOf(NotAnAgentError);
+  await expect(exchangeCloudSession('t')).rejects.not.toBeInstanceOf(NotAnAgentError);
 });
 
 test.each([
@@ -56,7 +56,7 @@ test.each([
   [500, 'internal_error', 'unavailable'],
 ])('sign-up %i %s is reported as %s', async (status, code, reason) => {
   fetchMock.mockResolvedValue(reply(status, apiError(code, 'Words from the server.')));
-  const error = await api.signUpCloud('token', 'Acme').catch((caught: unknown) => caught);
+  const error = await signUpCloud('token', 'Acme').catch((caught: unknown) => caught);
   expect(error).toBeInstanceOf(SignupError);
   expect((error as SignupError).reason).toBe(reason);
 });
@@ -66,7 +66,7 @@ test('sign-up sends the onboarding answers with the workspace name', async () =>
     agent: { id: '11111111-1111-4111-8111-111111111111', email: 'ana@example.com', display_name: '', roles: rolesOf('admin'), timezone_override: null, public_name: null },
     workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'acme', name: 'Acme', timezone: 'UTC' },
   }));
-  await api.signUpCloud('jwt', 'Acme', { goal: 'shared_inbox', role: 'support_lead', source: 'github' });
+  await signUpCloud('jwt', 'Acme', { goal: 'shared_inbox', role: 'support_lead', source: 'github' });
   const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
   expect(JSON.parse(init.body as string)).toEqual({ workspace_name: 'Acme', goal: 'shared_inbox', role: 'support_lead', source: 'github', timezone: 'UTC' });
 });
@@ -76,7 +76,7 @@ test('sign-up sends the bearer token and the workspace name and returns the sess
     agent: { id: '11111111-1111-4111-8111-111111111111', email: 'ana@example.com', display_name: '', roles: rolesOf('admin'), timezone_override: null, public_name: null },
     workspace: { id: '22222222-2222-4222-8222-222222222222', slug: 'acme', name: 'Acme', timezone: 'UTC' },
   }));
-  const redeemed = await api.signUpCloud('jwt', 'Acme');
+  const redeemed = await signUpCloud('jwt', 'Acme');
   const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
   expect(url).toBe('/api/v1/auth/cloud/signup');
   expect((init.headers as Record<string, string>).Authorization).toBe('Bearer jwt');
@@ -196,7 +196,7 @@ test('a reply with files and copies sends one cc field per address, before the f
 
 test('the cloud exchange names this device by its user agent, like a pairing link', async () => {
   fetchMock.mockResolvedValueOnce(reply(403, apiError('forbidden')));
-  await api.exchangeCloudSession('t', 'acme').catch(() => {});
+  await exchangeCloudSession('t', 'acme').catch(() => {});
   expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({ label: navigator.userAgent, workspace_slug: 'acme', timezone: 'UTC' });
 });
 

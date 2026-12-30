@@ -1,6 +1,7 @@
 import { createServer, request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import type { Locator, Page } from '@playwright/test';
 import { servers } from './support/cli';
 import { setDNS } from './support/dns';
@@ -45,6 +46,7 @@ test('help center custom domain: an admin sets it in Settings, the DNS check mak
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   const headers = { Origin: servers.main };
   expect((await page.request.put(`${servers.main}/api/v1/help-center`, { headers, data: { enabled: true, title: 'Domain help', locale: 'en' } })).status()).toBe(200);
 

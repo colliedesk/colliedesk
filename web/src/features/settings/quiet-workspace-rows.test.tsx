@@ -40,7 +40,7 @@ test('the workspace name says where the team sees it, and the tip says what cust
 });
 
 const member = (overrides: Partial<TeamMember> & Pick<TeamMember, 'id' | 'email'>): TeamMember => ({
-  display_name: '', roles: rolesOf('agent'), manageable: true, timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0, ...overrides,
+  first_name: '', last_name: '', display_name: '', roles: rolesOf('agent'), manageable: true, timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0, ...overrides,
 });
 
 test('Team keeps one line about who is listed, and the tip says what a deactivated person is', () => {

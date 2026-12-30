@@ -88,12 +88,14 @@ export const foundingSlotsSchema = z.object({ slots: z.number().int(), taken: z.
 export const billingLinkSchema = z.object({ url: z.string().url() }) satisfies z.ZodType<JsonResponse<'createBillingPortal', 200>>;
 export const roleRefSchema = z.object({ id: z.string().uuid(), name: z.string(), system: z.enum(['admin', 'agent']).nullable() }) satisfies z.ZodType<Generated<'RoleRef'>>;
 export type RoleRef = z.infer<typeof roleRefSchema>;
+// A server from before first and last names sends neither.
+const personNames = { first_name: z.string().catch(''), last_name: z.string().catch('') };
 export const agentSchema = z.object({
-  id: z.string().uuid(), email: z.string(), display_name: z.string(),
+  id: z.string().uuid(), email: z.string(), ...personNames, display_name: z.string(),
   roles: z.array(roleRefSchema), timezone_override: z.string().nullable(), public_name: z.string().nullable(),
 }) satisfies z.ZodType<Generated<'Agent'>>;
 export const teamMemberSchema = z.object({
-  id: z.string().uuid(), email: z.string(), display_name: z.string(),
+  id: z.string().uuid(), email: z.string(), ...personNames, display_name: z.string(),
   roles: z.array(roleRefSchema), manageable: z.boolean(), timezone_override: z.string().nullable(),
   deactivated_at: z.string().datetime().nullable(), last_active_at: z.string().datetime().nullable(), open_conversations: z.number().int(), public_name: z.string().nullable(),
 }) satisfies z.ZodType<Generated<'TeamMember'>>;
@@ -444,6 +446,8 @@ export const meSchema = z.object({
   onboarding_goal: onboardingGoalSchema.nullable().catch(null),
   // An older server has no setup guide to hide.
   setup_guide_hidden: z.boolean().catch(false),
+  // Whether to ask this person for their name once (ask-name-page.tsx).
+  ask_name: z.boolean().catch(false),
   // Whether this person gets the emails from Chinh about the trial (#242).
   trial_emails: z.boolean().catch(true),
   // Null until the member chooses; the article editor then opens in visual mode.

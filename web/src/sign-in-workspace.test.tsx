@@ -8,7 +8,7 @@ import { createQueryClient } from './query-client';
 import { presenceViewPart } from './features/inbox/presence-part';
 import { autofixPart } from './features/autofix/autofix-part';
 import { leaveTo } from './lib/leave-to';
-import { answerSignupQuestions } from './features/auth/test-signup-answers';
+import { answerSignupQuestions, giveFirstName } from './features/auth/test-signup-answers';
 import { permissionsOf, rolesOf } from './test-roles';
 import { readPlanIntent } from './features/settings/plan-intent';
 
@@ -214,6 +214,7 @@ test('a new team that signs up without a plan lands on About your team', async (
   serve({ signedIn: false, config: config(false), exchange: json(403, { error: { code: 'forbidden', message: 'no' } }) });
   const router = open('/sign-in?intent=trial');
   fireEvent.change(await screen.findByLabelText(/workspace name/i), { target: { value: 'Beta Desk' } });
+  giveFirstName();
   answerSignupQuestions();
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
   expect(await screen.findByRole('heading', { level: 1, name: 'About your team' })).toBeInTheDocument();
@@ -236,6 +237,7 @@ test('a new team that signs up lands on the setup flow and stays there, though i
   });
   const router = open('/sign-in?intent=trial');
   fireEvent.change(await screen.findByLabelText(/workspace name/i), { target: { value: 'Beta Desk' } });
+  giveFirstName();
   const seen: string[] = [];
   router.subscribe('onResolved', ({ toLocation }) => { seen.push(toLocation.pathname); });
   answerSignupQuestions();
@@ -256,6 +258,7 @@ test('on a server with workspace hosts, a new team that signs up without a plan 
   serve({ signedIn: false, config: config(true), exchange: json(403, { error: { code: 'forbidden', message: 'no' } }) });
   open('/sign-in?intent=trial');
   fireEvent.change(await screen.findByLabelText(/workspace name/i), { target: { value: 'Beta Desk' } });
+  giveFirstName();
   answerSignupQuestions();
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
   await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(handoffURL));
@@ -268,6 +271,7 @@ test('on a server with workspace hosts, a new team that signs up with a plan ope
   serve({ signedIn: false, config: config(true), exchange: json(403, { error: { code: 'forbidden', message: 'no' } }) });
   open('/sign-in?intent=trial&plan=team25');
   fireEvent.change(await screen.findByLabelText(/workspace name/i), { target: { value: 'Beta Desk' } });
+  giveFirstName();
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
   await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(handoffURL));
   const [, init] = calls('/api/v1/auth/cloud/signup')[0];
@@ -279,6 +283,7 @@ test("a new team that signs up from an AI app's consent page goes back to that p
   serve({ signedIn: false, config: config(false), exchange: json(403, { error: { code: 'forbidden', message: 'no' } }) });
   const router = open('/sign-in?intent=trial&next=%2Foauth%2Fauthorize%3Fclient_id%3Dcdk_client_x%26state%3Ds1');
   fireEvent.change(await screen.findByLabelText(/workspace name/i), { target: { value: 'Beta Desk' } });
+  giveFirstName();
   answerSignupQuestions();
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/oauth/authorize'));
@@ -291,6 +296,7 @@ test("a new team that signs up from an AI app's consent page goes back to that p
 const notAnAgent = () => json(403, { error: { code: 'forbidden', message: 'no' } });
 async function submitSignup(button: string) {
   fireEvent.change(await screen.findByLabelText(/workspace name/i), { target: { value: 'Acme Support' } });
+  giveFirstName();
   fireEvent.click(screen.getByRole('button', { name: button }));
   await waitFor(() => expect(calls('/api/v1/auth/cloud/signup')).toHaveLength(1));
   return JSON.parse(String(calls('/api/v1/auth/cloud/signup')[0][1].body)) as Record<string, unknown>;
@@ -299,13 +305,13 @@ async function submitSignup(button: string) {
 test.each([
   ['a Founding buyer', '/sign-in?buy=founding', 'Create workspace and continue to payment'],
   ['a Team 25 trial visitor', '/sign-in?intent=trial&plan=team25', 'Start free trial'],
-])('%s signs up with the workspace name alone', async (_who, address, button) => {
+])('%s signs up with their first name and the workspace name alone', async (_who, address, button) => {
   clerk.signedIn = true;
   serve({ signedIn: false, config: config(false), exchange: notAnAgent() });
   open(address);
   expect(await screen.findByText('Tell us about your team (optional)')).toBeInTheDocument();
   const body = await submitSignup(button);
-  expect(body).toMatchObject({ workspace_name: 'Acme Support' });
+  expect(body).toMatchObject({ workspace_name: 'Acme Support', first_name: 'Paul' });
   for (const answer of ['goal', 'role', 'source']) expect(body).not.toHaveProperty(answer);
 });
 
@@ -339,6 +345,7 @@ test('a plain trial sign-up shows the three questions and goes on without them (
   serve({ signedIn: false, config: config(false), exchange: notAnAgent() });
   open('/sign-in?intent=trial');
   fireEvent.change(await screen.findByLabelText(/workspace name/i), { target: { value: 'Acme Support' } });
+  giveFirstName();
   expect(screen.queryByText(/\(optional\)/i)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
   await waitFor(() => expect(calls('/api/v1/auth/cloud/signup')).toHaveLength(1));

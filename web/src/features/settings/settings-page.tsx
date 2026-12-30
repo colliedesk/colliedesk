@@ -3,7 +3,8 @@ import type { Session } from '../../api/schemas';
 import { messages } from '../../messages';
 import { HelpTip } from '../../ui/help-tip';
 import { settingsMessages } from './settings-messages';
-import { DisplayNameField } from './display-name-field';
+import { NamesField } from './names-field';
+import type { OwnNames } from './names-field';
 import { PublicNameField } from './public-name-field';
 import { InvitesSection } from './invites-section';
 import type { InvitesSectionData } from './use-invites';
@@ -38,15 +39,15 @@ interface SettingsPageProps {
   workspaceNameSave?: SaveState;
   onSetWorkspaceName?: (name: string) => Promise<unknown> | void;
   timezoneOverride?: string | null;
-  // email and displayName are the person signed in; an empty name shows the email.
+  // email and names are the person signed in; without a name the email shows.
   email?: string;
-  displayName?: string;
-  onSetDisplayName?: (name: string) => Promise<unknown> | void;
+  names?: OwnNames;
+  onSetNames?: (names: Partial<OwnNames>) => Promise<OwnNames>;
   // The setup guide in the inbox is this agent's choice, saved with the profile.
   setupGuideHidden?: boolean;
   onSetSetupGuideHidden?: (hidden: boolean, undo?: boolean) => Promise<unknown> | void;
-  displayNameSave?: SaveState;
-  // publicName is the name customers see on the help center articles of the person signed in; null uses displayName.
+  namesSave?: SaveState;
+  // publicName is the name customers see on the help center articles of the person signed in; null uses the display name.
   publicName?: string | null;
   publicNameSave?: SaveState;
   onSetPublicName?: (name: string | null) => Promise<unknown> | void;
@@ -117,17 +118,19 @@ export function SettingsPage(props: SettingsPageProps) {
   );
 }
 
+const noNames: OwnNames = { first_name: '', last_name: '', display_name: '' };
+
 // Account: the profile, this browser's preferences, the devices signed in and the AI apps connected with OAuth.
 // The agent tokens and the sessions they opened are in AI & agents.
-function AccountSections({ sessions = [], timezone, displayName = '', email, displayNameSave, onSetDisplayName, publicName = null, publicNameSave, onSetPublicName, timezoneOverride = null, workspaceTimezone = 'UTC',
+function AccountSections({ sessions = [], timezone, names = noNames, email, namesSave, onSetNames, publicName = null, publicNameSave, onSetPublicName, timezoneOverride = null, workspaceTimezone = 'UTC',
   personalTimezoneSave, onSetAgentTimezone, setupGuideHidden = false, onSetSetupGuideHidden, onRevokeSession, mentionEmail, trialEmails, sandbox, mcpAddress = `${window.location.origin}/mcp` }: SettingsPageProps) {
   const choose = useInstantSave();
   return <>
     <section className="settings-card" aria-labelledby="profile-heading">
       <div className="section-heading"><h2 id="profile-heading">{messages.profile}</h2><p>{settingsMessages.profileDescription}</p></div>
       <div className="settings-body settings-rows">
-        <DisplayNameField value={displayName} email={email} save={displayNameSave} onSave={onSetDisplayName} />
-        <PublicNameField value={publicName} displayName={displayName} save={publicNameSave} onSave={onSetPublicName} />
+        <NamesField value={names} email={email} save={namesSave} onSave={onSetNames} />
+        <PublicNameField value={publicName} displayName={names.display_name} save={publicNameSave} onSave={onSetPublicName} />
         <TimezoneSelect label={settingsMessages.yourTimezone} value={timezoneOverride ?? ''} emptyOption={settingsMessages.sameAsWorkspace(workspaceTimezone)}
           save={personalTimezoneSave} onChange={(value) => void choose(onSetAgentTimezone ?? (() => undefined), value || null, timezoneOverride)} />
       </div>

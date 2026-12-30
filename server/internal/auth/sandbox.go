@@ -160,13 +160,13 @@ func (s *Service) Member(ctx context.Context, workspaceSlug, email string) (Prin
 	var who Principal
 	err = s.db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
 		var roles []roleRow
-		err := tx.QueryRow(ctx, `SELECT w.id::text,w.slug,w.name,w.sandbox_of IS NOT NULL,a.id::text,a.email,a.display_name,a.public_name,a.timezone_override,`+personRolesColumn+`
+		err := tx.QueryRow(ctx, `SELECT w.id::text,w.slug,w.name,w.sandbox_of IS NOT NULL,a.id::text,a.email,a.first_name,a.last_name,a.display_name,a.public_name,a.timezone_override,`+personRolesColumn+`
 			FROM agents a JOIN workspaces w ON w.id=a.workspace_id
 			WHERE a.workspace_id=$1 AND a.deactivated_at IS NULL AND (a.email=lower($2) OR ($2='' AND EXISTS (SELECT 1 FROM agent_roles ar
 				JOIN roles r ON r.id=ar.role_id WHERE ar.agent_id=a.id AND r.system=$3)))
 			ORDER BY a.created_at,a.id LIMIT 1`, workspaceID, strings.TrimSpace(email), domain.SystemRoleAdmin).
 			Scan(&who.Workspace.ID, &who.Workspace.Slug, &who.Workspace.Name, &who.Workspace.Sandbox, &who.Agent.ID, &who.Agent.Email,
-				&who.Agent.DisplayName, &who.Agent.PublicName, &who.Agent.TimezoneOverride, &roles)
+				&who.Agent.FirstName, &who.Agent.LastName, &who.Agent.DisplayName, &who.Agent.PublicName, &who.Agent.TimezoneOverride, &roles)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("no active agent %q in workspace %q", email, workspaceSlug)
 		}
@@ -189,11 +189,11 @@ func joinSandbox(ctx context.Context, tx pgx.Tx, sandboxID string, who Principal
 	}
 	var agentID, roleID string
 	var inserted bool
-	err := tx.QueryRow(ctx, `INSERT INTO agents(workspace_id,email,role,display_name,public_name,timezone_override)
-		VALUES($1,lower($2),$3,$4,$5,$6)
+	err := tx.QueryRow(ctx, `INSERT INTO agents(workspace_id,email,role,first_name,last_name,display_name,public_name,timezone_override)
+		VALUES($1,lower($2),$3,$4,$5,$6,$7,$8)
 		ON CONFLICT (workspace_id,email) DO UPDATE SET deactivated_at=NULL
 		RETURNING id::text,(xmax=0)`,
-		sandboxID, who.Agent.Email, system, who.Agent.DisplayName, who.Agent.PublicName, who.Agent.TimezoneOverride).Scan(&agentID, &inserted)
+		sandboxID, who.Agent.Email, system, who.Agent.FirstName, who.Agent.LastName, who.Agent.DisplayName, who.Agent.PublicName, who.Agent.TimezoneOverride).Scan(&agentID, &inserted)
 	if err != nil {
 		return "", fmt.Errorf("join sandbox: %w", err)
 	}

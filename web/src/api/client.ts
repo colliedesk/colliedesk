@@ -1,7 +1,6 @@
 import { routePermissions } from './route-permissions';
 import { z } from 'zod';
 import { AttachmentsTooLargeError, AttachmentStorageError } from './attachments-error';
-import { NotAnAgentError, signUpCloud } from './cloud-signup';
 import { OutboundRefusedError } from './outbound-error';
 import type { OutboundRefusalReason } from './outbound-error';
 import { requestExportLink } from './workspace-export';
@@ -10,13 +9,13 @@ import { browserTimeZone } from '../lib/format-date';
 import type { operations } from './generated';
 import {
   agentListSchema, agentSchema, contactListSchema, contactSchema, conversationPageSchema, conversationSchema, inboxActivitySchema,
-  cloudWorkspaceChoicesSchema, cloudWorkspacesSchema, consentLinkSchema, channelCountsSchema, emailChannelSettingsSchema, inboundSecretSchema, testMessageResultSchema, webFormSettingsSchema,
+  cloudWorkspacesSchema, consentLinkSchema, channelCountsSchema, emailChannelSettingsSchema, inboundSecretSchema, testMessageResultSchema, webFormSettingsSchema,
   invitePreviewSchema, markMentionsResultSchema, mentionEmailSchema, mentionListSchema, meSchema, oauthAllowedSchema, oauthClientSchema, setupGuideHiddenSchema, kbEditorChoiceSchema, setupProgressSchema, messageListSchema, messageSchema,
   agentTokenSchema, roleListSchema, roleSchema, billingLinkSchema, bulkUpdateResultSchema, spamResultSchema, billingSchema, foundingSlotsSchema, migrationRequestSchema, trialOfferSchema, trialOfferAcceptedSchema, publicConfigSchema, redeemedSchema, renamedWorkspaceSchema, savedReplyListSchema, savedReplySchema, savedReplyVersionListSchema, noContentSchema, trashedSavedReplyListSchema, sessionListSchema, tagListSchema, tagSchema, teamMemberSchema, workspaceSchema,
 } from './schemas';
 import { forgetSignOut, rememberSignOut } from '../lib/sign-out-intent';
 import { knowWorkspace, sessionFetch } from './session-fetch';
-import type { CloudWorkspaceChoices, Message } from './schemas';
+import type { Message } from './schemas';
 
 // UnauthorizedError means the browser has no valid session: never signed in, expired, or revoked.
 export class UnauthorizedError extends Error {
@@ -344,34 +343,6 @@ function messageForm(kind: string, body: string, files: File[], cc: string[], se
   return form;
 }
 
-// CloudWorkspaceChoiceError carries the verified email's workspaces when it has more than one and none was named, or
-// one and the person came to start a trial they can still have.
-export class CloudWorkspaceChoiceError extends Error {
-  readonly choices: CloudWorkspaceChoices;
-
-  constructor(choices: CloudWorkspaceChoices) {
-    super('Choose a workspace');
-    this.choices = choices;
-  }
-}
-
-async function exchangeCloudSession(token: string, workspaceSlug?: string, next?: string, startTrial?: true) {
-  // The user agent names this device in Settings → Sessions, as it does for a pairing link.
-  // The browser's timezone starts a first-time agent on their own clock instead of UTC.
-  const body: RequestBody<'exchangeCloudSession'> = { label: navigator.userAgent, workspace_slug: workspaceSlug || undefined, timezone: browserTimeZone(), next: next || undefined, start_trial: startTrial };
-  const response = await fetch('/api/v1/auth/cloud/exchange', {
-    method: 'POST', credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(body),
-  });
-  if (response.status === 409) {
-    throw new CloudWorkspaceChoiceError(cloudWorkspaceChoicesSchema.parse(await response.json()));
-  }
-  if (response.status === 403 && (await errorCode(response)) === 'forbidden') throw new NotAnAgentError();
-  if (!response.ok) throw new Error(`API ${response.status}`);
-  return redeemedSchema.parse(await response.json());
-}
-
 // The workspaces of the identity provider's verified email, for the account menu's switch. The token is the
 // only proof sent: the workspace's cookie stays home, since its agent's address is not proven.
 async function listCloudWorkspaces(token: string) {
@@ -387,7 +358,7 @@ async function noteRevoked(response: Response) {
   if (response.status === 401 && (await errorCode(response.clone())) === 'session_revoked') rememberSignOut();
 }
 
-async function errorCode(response: Response): Promise<unknown> {
+export async function errorCode(response: Response): Promise<unknown> {
   try {
     return ((await response.json()) as { error?: { code?: unknown } }).error?.code;
   } catch {
@@ -429,17 +400,16 @@ export const api = {
   // key names one press: a retry of it answers the same acceptance instead of "already accepted".
   acceptTrialOffer: (token: string, key: string) => trialOfferCall('/api/v1/trial-offer/accept', trialOfferAcceptedSchema,
     { method: 'POST', headers: { 'Idempotency-Key': key }, body: json<'acceptTrialOffer'>({ token }) }),
-  exchangeCloudSession,
-  signUpCloud,
   requestExportLink,
   listCloudWorkspaces,
   // Signing out or in changes the session: the workspace of the old one is not named.
   logout: () => { knowWorkspace(undefined); return requestNoContent('/api/v1/auth/logout', { method: 'POST' }).then(rememberSignOut); },
   // next is the page a sign-in on APP_ORIGIN opens on the workspace's own host (continue_url).
-  redeem: (token: string, label: string, next?: string) => {
+  // name is the first and last name of a person who joins with an invite.
+  redeem: (token: string, label: string, next?: string, name?: Pick<RequestBody<'redeemLink'>, 'first_name' | 'last_name'>) => {
     knowWorkspace(undefined);
     return request('/api/v1/auth/redeem', redeemedSchema, {
-      method: 'POST', body: json<'redeemLink'>({ token, label, session_type: 'cookie', timezone: browserTimeZone(), ...(next ? { next } : {}) }),
+      method: 'POST', body: json<'redeemLink'>({ token, label, session_type: 'cookie', timezone: browserTimeZone(), ...(next ? { next } : {}), ...name }),
     });
   },
   // What an invite link is, without using it; any other token answers 401 like an invalid link.
@@ -461,7 +431,6 @@ export const api = {
   updateWorkspaceSlug: (slug: RequestBody<'updateWorkspaceSlug'>['slug']) => request('/api/v1/workspace/slug', renamedWorkspaceSchema, {
     method: 'PATCH', body: json<'updateWorkspaceSlug'>({ slug, next: window.location.pathname + window.location.search }) }),
   updateAgentTimezone: (timezone: RequestBody<'updateAgentTimezone'>['timezone']) => request('/api/v1/agents/me/timezone', agentSchema, { method: 'PATCH', body: json<'updateAgentTimezone'>({ timezone }) }),
-  updateAgentDisplayName: (display_name: RequestBody<'updateAgentDisplayName'>['display_name']) => request('/api/v1/agents/me/display-name', agentSchema, { method: 'PATCH', body: json<'updateAgentDisplayName'>({ display_name }) }),
   updateAgent: (id: string, value: RequestBody<'updateAgent'>) => request(`/api/v1/agents/${id}`, teamMemberSchema, { method: 'PATCH', body: json<'updateAgent'>(value) }),
   // The whole list of a member's roles.
   setAgentRoles: (id: string, roleIds: string[]) => request(`/api/v1/agents/${id}/roles`, teamMemberSchema, { method: 'PUT', body: json<'setAgentRoles'>({ role_ids: roleIds }) }),

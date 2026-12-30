@@ -4,7 +4,8 @@ import type { ReactNode } from 'react';
 import { api } from '../../../api/client';
 import type { UpdateConversationRequest } from '../../../api/client';
 import { groupsQuery, inUse } from '../../../api/groups';
-import type { Conversation, TeamMember } from '../../../api/schemas';
+import type { Conversation } from '../../../api/schemas';
+import { assigneeNames } from '../../../lib/assignee-names';
 import { useHolds } from '../../../lib/permissions-context';
 import { messages } from '../../../messages';
 import { UsersIcon } from '../../../ui/icons';
@@ -34,7 +35,6 @@ type Field = 'group' | 'assignee';
 interface Said { text: string; group: string; assignee: string; undo?: { group: string | null; assignee: string } }
 
 const fieldName: Record<Field, string> = { group: m.group, assignee: messages.assignee };
-const personOf = (agent: TeamMember): Person => ({ id: agent.id, name: agent.display_name || agent.email, deactivated: Boolean(agent.deactivated_at) });
 
 function Rows({ conversation, onUpdate, assigneeRow }: GroupFieldsProps) {
   const id = useId();
@@ -44,6 +44,7 @@ function Rows({ conversation, onUpdate, assigneeRow }: GroupFieldsProps) {
   const groups = useQuery(groupsQuery).data?.items;
   const team = useQuery({ queryKey: ['agents'], queryFn: api.agents, enabled: readsTeam }).data?.items;
   const agents = team ?? [];
+  const names = assigneeNames(agents);
   const myId = useQuery({ queryKey: ['me'], queryFn: api.me, enabled: false }).data?.agent?.id;
   // The pick on its way shows at once; one the server refuses goes back, with a line that says so.
   const [pending, setPending] = useState<{ group?: string | null; assignee?: string | null }>({});
@@ -66,13 +67,12 @@ function Rows({ conversation, onUpdate, assigneeRow }: GroupFieldsProps) {
   const groupName = groupId === null ? m.noGroup : shownGroup?.name ?? current?.name ?? '';
   const archived = shownGroup ? Boolean(shownGroup.archived_at) : current?.archived;
   const groupText = groupId !== null && archived ? m.archived(groupName) : groupName;
-  const nameOf = (agentId: string) => (agentId === myId ? messages.assignToMe : agents.find((agent) => agent.id === agentId)?.display_name
-    || agents.find((agent) => agent.id === agentId)?.email || messages.anotherTeammate);
+  const nameOf = (agentId: string) => (agentId === myId ? messages.assignToMe : names.get(agentId) ?? messages.anotherTeammate);
   const who = (agentId: string) => (agentId === myId ? m.you : nameOf(agentId));
   const canChange = holds('conversations:update') && Boolean(onUpdate);
   // The group's people are read only with team:read; without it the Assignee row stays as it is.
   const within = canChange && team && shownGroup?.members ? shownGroup : undefined;
-  const holderPeople = agents.filter((agent) => !agent.deactivated_at || agent.id === conversation.assignee_id).map(personOf);
+  const holderPeople = agents.filter((agent) => !agent.deactivated_at || agent.id === conversation.assignee_id).map((agent): Person => ({ id: agent.id, name: names.get(agent.id)!, fullName: agent.display_name, deactivated: Boolean(agent.deactivated_at) }));
 
   const save = async (field: Field, value: string | null, changes: UpdateConversationRequest): Promise<Conversation | undefined> => {
     setFailed(undefined);

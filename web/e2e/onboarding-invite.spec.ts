@@ -46,10 +46,15 @@ test('invite teammate: admin invites, teammate joins with the Agent role, admin 
   const facts = teammate.getByRole('list', { name: 'Invite' });
   await expect(facts).toContainText(teammateEmail.toLowerCase());
   await expect(facts).toContainText('Agent');
+  // The page asks for a name, and Join waits for the first one.
+  await teammate.getByRole('button', { name: `Join Invite Desk ${suffix}` }).click();
+  await expect(teammate.getByText('Enter your first name.')).toBeVisible();
+  await teammate.getByRole('textbox', { name: 'First name' }).fill('Sam');
+  await teammate.getByRole('textbox', { name: 'Last name' }).fill('Rivera');
   await teammate.getByRole('button', { name: `Join Invite Desk ${suffix}` }).click();
   await expect(teammate).toHaveURL(`${baseURL}/`);
   await expect(appNavigationWith(teammate, teammateEmail.toLowerCase())).toHaveCount(1);
-  const me = await (await teammate.request.get(`${baseURL}/api/v1/auth/me`)).json() as { agent: { roles: { name: string }[]; email: string }; permissions: string[] };
+  const me = await (await teammate.request.get(`${baseURL}/api/v1/auth/me`)).json() as { agent: { id: string; roles: { name: string }[]; email: string }; permissions: string[] };
   expect(me.agent).toMatchObject({ roles: [{ name: 'Agent' }], email: teammateEmail.toLowerCase() });
   expect(me.permissions).not.toContain('team:invite');
 
@@ -104,15 +109,28 @@ test('invite teammate: admin invites, teammate joins with the Agent role, admin 
   const team = admin.getByRole('region', { name: 'Team' });
   const teammateRow = team.getByRole('article').filter({ hasText: teammateEmail.toLowerCase() });
   await expect(teammateRow).toContainText('Active');
-  await teammateRow.getByRole('button', { name: `Actions for ${teammateEmail.toLowerCase()}` }).click();
-  await teammateRow.getByRole('menuitem', { name: `Deactivate ${teammateEmail.toLowerCase()}` }).click();
+  await teammateRow.getByRole('button', { name: 'Actions for Sam Rivera' }).click();
+  await teammateRow.getByRole('menuitem', { name: 'Deactivate Sam Rivera' }).click();
   await team.getByRole('button', { name: 'Yes, deactivate' }).click();
   await expect(teammateRow).toContainText('Deactivated');
   expect((await admin.request.get(`${baseURL}/api/v1/agents`)).status()).toBe(200);
-  await teammateRow.getByRole('button', { name: `Actions for ${teammateEmail.toLowerCase()}` }).click();
-  await teammateRow.getByRole('menuitem', { name: `Reactivate ${teammateEmail.toLowerCase()}` }).click();
+  await teammateRow.getByRole('button', { name: 'Actions for Sam Rivera' }).click();
+  await teammateRow.getByRole('menuitem', { name: 'Reactivate Sam Rivera' }).click();
   await expect(teammateRow).toContainText('Active');
   await expect(teammateRow).not.toContainText('Deactivated');
+
+  // The admin's inbox offers the teammate by first name, in the conversation's Assignee list and in the filter.
+  const desk = await adminContext.newPage();
+  const contact = await (await admin.request.post(`${baseURL}/api/v1/contacts`, { headers, data: { name: 'Cleo Customer', email: `cleo-${suffix}@example.com` } })).json() as { id: string };
+  const opened = await (await admin.request.post(`${baseURL}/api/v1/conversations`, { headers, data: { contact_id: contact.id, subject: 'Who answers this' } })).json() as { id: string };
+  await desk.goto(`${baseURL}/conversations/${opened.id}`);
+  const assignee = desk.getByRole('combobox', { name: 'Assignee' });
+  await expect(assignee.getByRole('option')).toHaveText(['Me', 'Sam', 'Unassigned']);
+  await assignee.selectOption({ label: 'Sam' });
+  await expect.poll(async () => ((await (await admin.request.get(`${baseURL}/api/v1/conversations/${opened.id}`)).json()) as { assignee_id: string | null }).assignee_id).toBe(me.agent.id);
+  await desk.getByRole('search', { name: 'Inbox' }).locator('summary').filter({ hasText: 'Filter' }).click();
+  await expect(desk.getByRole('group', { name: 'Assignee' }).getByRole('checkbox', { name: 'Sam', exact: true })).toBeVisible();
+  await desk.close();
 
   // An unused invite can be revoked; its link then signs nobody in. Invites are their own tab.
   await admin.getByRole('tab', { name: /^Invites/ }).click();
@@ -168,6 +186,7 @@ test('invite five teammates by email: each gets a working link, one joins, one i
   const mateContext = await browser.newContext();
   const mate = await mateContext.newPage();
   await mate.goto(links[0]!);
+  await mate.getByRole('textbox', { name: 'First name' }).fill('Mattea');
   await mate.getByRole('button', { name: `Join Team Desk ${suffix}` }).click();
   await expect(mate).toHaveURL(`${cloud}/`);
 

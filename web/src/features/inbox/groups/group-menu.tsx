@@ -16,7 +16,8 @@ const manyPeople = 8;
 // As fields/field-messages does it; importing that one here splits its chunk and lists the new one in the first bundle.
 const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
-export interface Person { id: string; name: string; deactivated?: boolean }
+// name is what the list shows; fullName is searched too, where it says more.
+export interface Person { id: string; name: string; fullName?: string; deactivated?: boolean }
 
 // Whether every, some or none of what is picked is there: a tick, a dash or nothing, as the Tags menu has it.
 export type Held = boolean | 'mixed';
@@ -65,7 +66,7 @@ export function PeopleChoices({ group, people, holder, currentAgentId, onPick }:
   const first = (list: Person[]) => [...list].sort((a, b) => Number(b.id === currentAgentId) - Number(a.id === currentAgentId) || a.name.localeCompare(b.name));
   const listed = first(everyone ? people : people.filter((person) => inGroup.has(person.id)));
   const searching = everyone && people.length > manyPeople;
-  const shown = searching && find ? listed.filter((person) => plain(person.name).includes(plain(find))) : listed;
+  const shown = searching && find ? listed.filter((person) => [person.name, person.fullName ?? ''].some((name) => plain(name).includes(plain(find)))) : listed;
   const held = !everyone && holder && !inGroup.has(holder) ? people.find((person) => person.id === holder) : undefined;
   const item = (person: Person, small?: string) => <Choice key={person.id} on={person.id === holder} small={small} onPick={() => onPick(person.id)}
     label={person.id === currentAgentId ? messages.assignToMe : person.name} />;

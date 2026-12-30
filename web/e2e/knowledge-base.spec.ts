@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import { servers } from './support/cli';
 import { createWorkspaceWithSlug } from './support/workspace';
 import { writeInMarkdown } from './support/kb-editor';
@@ -16,6 +17,7 @@ test('knowledge base: a collection, an article written in the Markdown editor wi
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
 
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Knowledge base' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Knowledge base' })).toBeVisible();
@@ -90,6 +92,7 @@ test('knowledge base: an article opened and published untouched keeps its Markdo
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   const headers = { Origin: servers.main };
   const created = await page.request.post(`${servers.main}/api/v1/kb/collections`, { headers, data: { name: 'Guides' } });
   expect(created.status()).toBe(201);
@@ -135,6 +138,7 @@ test('knowledge base: Insert video puts a YouTube player in the article, which t
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   const headers = { Origin: servers.main };
   expect((await page.request.put(`${servers.main}/api/v1/help-center`, { headers, data: { enabled: true, title: 'Video help', locale: 'en' } })).status()).toBe(200);
   const created = await page.request.post(`${servers.main}/api/v1/kb/collections`, { headers, data: { name: 'Guides' } });
@@ -181,6 +185,7 @@ test('knowledge base: a WebM uploaded in the media library plays in a published 
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
 
   await page.goto(`${servers.main}/knowledge/media`);
   await expect(page.getByRole('heading', { level: 1, name: 'Media' })).toBeVisible();
@@ -239,6 +244,7 @@ test('knowledge base: an article moved with the keyboard keeps its new place on 
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   const headers = { Origin: servers.main };
   expect((await page.request.put(`${servers.main}/api/v1/help-center`, { headers, data: { enabled: true, title: 'Order help', locale: 'en' } })).status()).toBe(200);
   const created = await page.request.post(`${servers.main}/api/v1/kb/collections`, { headers, data: { name: 'Billing' } });
@@ -271,6 +277,7 @@ test('knowledge base: on a phone with no collection yet, Cancel closes the new c
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   await page.goto(`${servers.main}/knowledge`);
   const newCollection = page.getByRole('form', { name: 'New collection' });
   await newCollection.getByRole('button', { name: 'Cancel' }).click();
@@ -288,6 +295,7 @@ test('knowledge base: a new collection form that opened by itself is gone once c
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   const main = page.getByRole('navigation', { name: 'Main' });
   await main.getByRole('link', { name: 'Knowledge base' }).click();
   await expect(page.getByRole('form', { name: 'New collection' })).toBeVisible();
@@ -310,6 +318,7 @@ test('knowledge base: an article excluded from AI says since when and by whom, k
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Knowledge base' }).click();
   const newCollection = page.getByRole('form', { name: 'New collection' });
   await newCollection.getByRole('textbox', { name: 'Name' }).fill('Billing');
@@ -344,6 +353,7 @@ test('knowledge base: an article also listed in a second collection shows in bot
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   const headers = { Origin: servers.main };
   expect((await page.request.put(`${servers.main}/api/v1/help-center`, { headers, data: { enabled: true, title: 'Listed help', locale: 'en' } })).status()).toBe(200);
   const { id: billing } = await (await page.request.post(`${servers.main}/api/v1/kb/collections`, { headers, data: { name: 'Billing' } })).json() as { id: string };

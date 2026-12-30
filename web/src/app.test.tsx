@@ -13,6 +13,7 @@ import { permissionsOf, rolesOf } from './test-roles';
 import { settingsOf } from './features/autofix/autofix.test.fixture';
 import { autofixPart } from './features/autofix/autofix-part';
 import { kbPart } from './features/kb/kb-part';
+import { giveFirstName } from './features/auth/test-signup-answers';
 
 // Only PostHog's own wrapper calls are observed; the rest of the module is the real one.
 // Clerk draws its own sign-in form from the network; the page around it is what is under test here.
@@ -319,9 +320,12 @@ test('an invite link shows the workspace it joins before it is used, and joins w
   expect(screen.getByText('Mai Tran invited you to the support team.')).toBeInTheDocument();
   expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/v1/auth/invite-preview?token=invite-token')).toBe(true);
   expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/v1/auth/redeem')).toBe(false);
+  giveFirstName('Sam');
   fireEvent.click(screen.getByRole('button', { name: 'Join Beta Desk' }));
   await waitFor(() => expect(router.state.location.pathname).toBe('/'));
-  expect(fetchMock.mock.calls.filter(([url]) => String(url) === '/api/v1/auth/redeem')).toHaveLength(1);
+  const redeems = fetchMock.mock.calls.filter(([url]) => String(url) === '/api/v1/auth/redeem');
+  expect(redeems).toHaveLength(1);
+  expect(JSON.parse(String((redeems[0][1] as RequestInit).body))).toMatchObject({ token: 'invite-token', first_name: 'Sam' });
 });
 
 test('a link the invite preview does not describe (a pairing link, an unknown token) keeps the link page', async () => {

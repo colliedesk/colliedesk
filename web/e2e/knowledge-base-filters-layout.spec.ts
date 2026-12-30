@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import type { Page } from '@playwright/test';
 import { servers } from './support/cli';
 import { createWorkspaceWithSlug } from './support/workspace';
@@ -20,6 +21,7 @@ async function expectFiltersLaidOut(page: Page, viewport: { width: number; heigh
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   await page.goto(`${servers.main}/knowledge`);
   await page.locator('summary').filter({ hasText: /^Filters/ }).click();
   const menu = page.getByRole('group', { name: 'Filters' });

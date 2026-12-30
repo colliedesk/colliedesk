@@ -82,6 +82,8 @@ const lockedRoutePart = lazyPart(() => import('./features/shell/locked-route'));
 const trialOfferPart = lazyPart(() => import('./features/auth/trial-offer-page'));
 // The consent page carries help tips, so it loads with its own chunk, not with the first screen.
 const oauthConsentPart = lazyPart(() => import('./features/auth/oauth-consent'));
+// Few people are asked for their name after they signed in: the page that asks is a chunk of its own.
+const askNamePart = lazyPart(() => import('./features/auth/ask-name-page'));
 // The sign-in page (a pairing or invite link, the sign-in form, a hand-off) is a chunk of its own.
 const signInPart = lazyPart(() => import('./features/auth/sign-in-part'));
 
@@ -171,6 +173,10 @@ function AppLayout() {
     if (!inInbox) void navigate({ to: '/' });
     askInbox(intent);
   };
+  // A person without a name is asked for one once, in place of the page they are going to; both answers open it. A
+  // question that cannot load never stands between a person and their work.
+  const asking = me.data?.ask_name === true && !onSignIn && !signedOut && !locked;
+  const askName = askNamePart.use(asking);
   // Sign-in pages have nowhere to navigate to yet.
   if (onSignIn) return <div className="app-main"><Outlet /></div>;
   // Billing exists only on the hosted cloud and only admins manage it.
@@ -186,6 +192,7 @@ function AppLayout() {
   // hosts), keeps it: the page signs the person straight back in or asks which workspace.
   if (signedOut && config.data?.cloud_sign_in.enabled) return <Navigate to="/sign-in" search={signedOutByPerson() ? { signed_out: true } : {}} replace />;
   if (signedOut && config.isPending) return <div className="app-main" />;
+  if (asking && askName.status !== 'error') return <div className="app-main">{askName.status === 'ready' && <askName.module.AskNamePage me={me.data!} />}</div>;
   // Signed out or locked, the setup flow gets the same screens as any page, in the frame of every page.
   if (inSetup && !signedOut && !locked && !notFound) return sandbox ? <Navigate to="/" replace /> : <Outlet />;
   // Plan and billing is a page inside Settings, so Settings stays the current rail destination there.

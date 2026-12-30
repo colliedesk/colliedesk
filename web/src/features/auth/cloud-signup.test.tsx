@@ -2,9 +2,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { expect, test, vi } from 'vitest';
 import { SignupError } from '../../api/cloud-signup';
 import { CloudSignup } from './cloud-signup';
-import { answerSignupQuestions, chooseSignupAnswer } from './test-signup-answers';
+import { answerSignupQuestions, chooseSignupAnswer, giveFirstName } from './test-signup-answers';
 
 function fill(name: string) {
+  giveFirstName();
   fireEvent.change(screen.getByLabelText(/workspace name/i), { target: { value: name } });
   answerSignupQuestions();
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
@@ -14,18 +15,19 @@ test('submits the trimmed name and the three answers', async () => {
   const onCreate = vi.fn().mockResolvedValue(undefined);
   render(<CloudSignup onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
   fill('  Acme Support ');
-  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { goal: 'leave_helpdesk', role: 'founder', source: 'x' }));
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { first_name: 'Paul', goal: 'leave_helpdesk', role: 'founder', source: 'x' }));
 });
 
-// Every question can be skipped (#242): the workspace name is the one answer asked for, and what was answered goes along.
-test('the form is sent with only the name, or with the answers given, never asking for the rest', async () => {
+// Every question can be skipped (#242): a first name and the workspace name are asked for, and what was answered goes along.
+test('the form is sent with only the names, or with the answers given, never asking for the rest', async () => {
   const onCreate = vi.fn().mockResolvedValue(undefined);
   render(<CloudSignup onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
+  giveFirstName();
   fireEvent.change(screen.getByLabelText(/workspace name/i), { target: { value: 'Acme Support' } });
   chooseSignupAnswer('What is your role?', 'Developer or IT');
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { role: 'developer' }));
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { first_name: 'Paul', role: 'developer' }));
   expect(screen.getByRole('combobox', { name: 'Where did you hear about Colliedesk?' })).not.toBeRequired();
 });
 
@@ -82,15 +84,17 @@ test('a visitor who came to buy is told payment comes next, not a free trial', a
   render(<CloudSignup buying onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
   expect(screen.queryByText(/free trial/i)).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Start free trial' })).not.toBeInTheDocument();
+  giveFirstName();
   fireEvent.change(screen.getByLabelText(/workspace name/i), { target: { value: 'Acme Support' } });
   answerSignupQuestions();
   fireEvent.click(screen.getByRole('button', { name: 'Create workspace and continue to payment' }));
-  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { goal: 'leave_helpdesk', role: 'founder', source: 'x' }));
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { first_name: 'Paul', goal: 'leave_helpdesk', role: 'founder', source: 'x' }));
 });
 
 test('records Claude as the single selected acquisition source', async () => {
   const onCreate = vi.fn().mockResolvedValue(undefined);
   render(<CloudSignup onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
+  giveFirstName();
   fireEvent.change(screen.getByLabelText(/workspace name/i), { target: { value: 'Claude Team' } });
   answerSignupQuestions();
   const source = screen.getByRole('combobox', { name: 'Where did you hear about Colliedesk?' });
@@ -99,11 +103,11 @@ test('records Claude as the single selected acquisition source', async () => {
   expect(source).toHaveValue('ai_claude');
   expect(within(source).getAllByRole('option', { selected: true })).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
-  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Claude Team', { goal: 'leave_helpdesk', role: 'founder', source: 'ai_claude' }));
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Claude Team', { first_name: 'Paul', goal: 'leave_helpdesk', role: 'founder', source: 'ai_claude' }));
 });
 
-// A visitor who came to buy, or for a plan, has decided: the workspace name is the only required answer.
-test('a buyer is asked for the workspace name only, and the three questions wait collapsed under an optional heading', async () => {
+// A visitor who came to buy, or for a plan, has decided: their first name and the workspace name are the only required answers.
+test('a buyer is asked for the names only, and the three questions wait collapsed under an optional heading', async () => {
   const onCreate = vi.fn().mockResolvedValue(undefined);
   render(<CloudSignup buying optionalQuestions onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
   const section = screen.getByText('Tell us about your team (optional)').closest('details');
@@ -111,28 +115,31 @@ test('a buyer is asked for the workspace name only, and the three questions wait
   for (const question of ['What do you want Colliedesk to do for you first?', 'What is your role?', 'Where did you hear about Colliedesk?']) {
     expect(within(section as HTMLElement).getByText(question)).toBeInTheDocument();
   }
+  giveFirstName();
   fireEvent.change(screen.getByLabelText(/workspace name/i), { target: { value: ' Acme Support ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create workspace and continue to payment' }));
-  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', {}));
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { first_name: 'Paul' }));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 test('a buyer who answers some of the optional questions sends those answers and no others', async () => {
   const onCreate = vi.fn().mockResolvedValue(undefined);
   render(<CloudSignup buying optionalQuestions onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
+  giveFirstName();
   fireEvent.change(screen.getByLabelText(/workspace name/i), { target: { value: 'Acme Support' } });
   chooseSignupAnswer('Where did you hear about Colliedesk?', 'TikTok');
   fireEvent.click(screen.getByRole('button', { name: 'Create workspace and continue to payment' }));
-  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { source: 'tiktok' }));
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { first_name: 'Paul', source: 'tiktok' }));
 });
 
 test('a visitor who came for a plan keeps the trial wording and gets the same optional questions', async () => {
   const onCreate = vi.fn().mockResolvedValue(undefined);
   render(<CloudSignup optionalQuestions onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
   expect(screen.getByText('Tell us about your team (optional)')).toBeInTheDocument();
+  giveFirstName();
   fireEvent.change(screen.getByLabelText(/workspace name/i), { target: { value: 'Acme Support' } });
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
-  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', {}));
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Acme Support', { first_name: 'Paul' }));
 });
 
 test('a trial sign-up without an intent keeps the questions on the page, outside any optional section', () => {
@@ -184,4 +191,53 @@ test('a refusal from the server takes the focus, and the same refusal twice take
 test('the form has no title of its own: the page around it carries it', () => {
   render(<CloudSignup onCreate={vi.fn()} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
   expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+});
+
+test('the person is asked for their name first, and it is sent trimmed with the workspace', async () => {
+  const onCreate = vi.fn().mockResolvedValue(undefined);
+  render(<CloudSignup onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
+  expect(screen.getAllByRole('textbox').map((box) => (box as HTMLInputElement).labels?.[0]?.textContent)).toEqual(['First name', 'Last name', 'Workspace name']);
+  const [first, last] = [screen.getByRole('textbox', { name: 'First name' }), screen.getByRole('textbox', { name: 'Last name' })];
+  expect(first).toBeRequired();
+  expect(last).not.toBeRequired();
+  expect(first).toHaveAccessibleDescription('Your team sees your first name when they assign work.');
+  expect([first, last].map((box) => box.getAttribute('autocomplete'))).toEqual(['given-name', 'family-name']);
+  giveFirstName('  Paul ');
+  fireEvent.change(last, { target: { value: ' Loeb ' } });
+  fireEvent.change(screen.getByLabelText(/workspace name/i), { target: { value: 'Northwind Support' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Northwind Support', { first_name: 'Paul', last_name: 'Loeb' }));
+});
+
+test('without a first name nothing is sent, and the field that is missing says so and takes the focus', async () => {
+  const onCreate = vi.fn().mockResolvedValue(undefined);
+  render(<CloudSignup onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
+  giveFirstName('   ');
+  fireEvent.change(screen.getByLabelText(/workspace name/i), { target: { value: 'Northwind Support' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
+  const first = screen.getByRole('textbox', { name: 'First name' });
+  expect(onCreate).not.toHaveBeenCalled();
+  expect(first).toHaveFocus();
+  expect(first).toBeInvalid();
+  expect(first).toHaveAccessibleDescription('Enter your first name.');
+  giveFirstName('Paul');
+  expect(first).toBeValid();
+  fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
+  await waitFor(() => expect(onCreate).toHaveBeenCalledOnce());
+});
+
+test('names the sign-in provider knows are filled in and can be changed', async () => {
+  const onCreate = vi.fn().mockResolvedValue(undefined);
+  render(<CloudSignup known={{ first: 'Paul', last: 'Loeb' }} onCreate={onCreate} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
+  expect(screen.getByRole('textbox', { name: 'First name' })).toHaveValue('Paul');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Last name' }), { target: { value: '' } });
+  fireEvent.change(screen.getByLabelText(/workspace name/i), { target: { value: 'Northwind Support' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith('Northwind Support', { first_name: 'Paul' }));
+});
+
+test('a name the server refuses is said as a name, not as the workspace name', async () => {
+  render(<CloudSignup onCreate={vi.fn().mockRejectedValue(new SignupError('invalid_person_name'))} onSignIn={vi.fn()} onUseAnotherAccount={vi.fn()} />);
+  fill('Acme');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your first and last name can each be up to 80 characters, with no special control characters.');
 });

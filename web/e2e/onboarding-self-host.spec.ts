@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import { colliedesk, databaseURL, mustColliedesk, psql, startServer, stopServer, uniqueSuffix, withDatabase } from './support/cli';
 import { ports } from './support/checkout';
-import { appNavigationWith, expectReadablePage, openQuickStart, redeemLink } from './support/browser';
+import { appNavigationWith, expectReadablePage, openQuickStart } from './support/browser';
 
 // Journey 1: a self-hoster follows docs/self-host/README.md "From a clone" on an empty database.
 const port = ports.fresh;
@@ -35,7 +35,14 @@ test('self-host first run: fresh database, create-workspace, pairing link, empty
   const pairingURL = created.stdout.trim();
   expect(pairingURL).toMatch(new RegExp(`^${origin}/sign-in\\?token=[A-Za-z0-9_-]{32,}$`));
 
-  await redeemLink(page, pairingURL);
+  // The person who installed the server is asked for their name once, in place of the inbox; the answer opens it.
+  await page.goto(pairingURL);
+  await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'What is your name?' })).toBeVisible();
+  await expect(page.getByText(`Your team sees owner-${suffix}@example.com until you add one.`)).toBeVisible();
+  await page.getByRole('textbox', { name: 'First name' }).fill('Olive');
+  await page.getByRole('button', { name: 'Save and continue' }).click();
+  await expect(page).toHaveURL(`${origin}/`);
   await expect(appNavigationWith(page, 'Acme Support')).toHaveCount(1);
   await expect(appNavigationWith(page, `owner-${suffix}@example.com`)).toHaveCount(1);
   const me = await page.request.get(`${origin}/api/v1/auth/me`);

@@ -5,7 +5,7 @@ import { permissionsOf, rolesOf } from '../../test-roles';
 import { DetailsPanel } from './details-panel';
 import { PermissionsContext } from '../../lib/permissions-context';
 
-const active = { id: '22222222-2222-4222-8222-222222222222', email: 'ann@example.com', display_name: 'Ann', roles: rolesOf('agent'), manageable: true, timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0 };
+const active = { id: '22222222-2222-4222-8222-222222222222', email: 'ann@example.com', first_name: '', last_name: '', display_name: 'Ann', roles: rolesOf('agent'), manageable: true, timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0 };
 const gone = { ...active, id: '33333333-3333-4333-8333-333333333333', email: 'cy@example.com', display_name: 'Cy', deactivated_at: '2026-10-10T00:00:00Z' };
 // The signed-in agent.
 const tom = { ...active, id: '66666666-6666-4666-8666-666666666666', email: 'tom@example.com', display_name: 'Tom' };
@@ -328,4 +328,16 @@ test('a chat that tells and an email that asks say both', () => {
   const both = { ...conversation(null), status: 'open', channel_ref: zaloRef, status_notices: ['resolved', 'closed'], rating_on: ['resolved', 'closed'], chat_notices: ['resolved'] } as Conversation;
   render(<DetailsPanel conversation={both} agents={[]} tags={[]} onUpdate={vi.fn()} />);
   expect(within(screen.getByRole('group', { name: 'Status' })).getByText('Bếp Mây OA tells Resolved; Pending and Closed stay quiet. Resolved and Closed also ask for a rating by email.')).toBeInTheDocument();
+});
+
+test('the assignee picker names teammates by first name, and by display name the two who share one', () => {
+  const long = { ...active, id: '77777777-7777-4777-8777-777777777771', email: 'lp@example.com', first_name: 'Long', display_name: 'Phạm Long' };
+  const other = { ...active, id: '77777777-7777-4777-8777-777777777772', email: 'lt@example.com', first_name: 'long', display_name: 'Trần Long' };
+  const mai = { ...active, first_name: 'Mai', display_name: 'Mai Tran' };
+  const unnamed = { ...active, id: '77777777-7777-4777-8777-777777777773', email: 'new@example.com', display_name: '' };
+  const { rerender } = render(<DetailsPanel conversation={conversation(mai.id)} agents={[long, mai, unnamed]} tags={[]} />);
+  expect(options('Assignee')).toEqual(['Long', 'Mai', 'new@example.com', 'Unassigned']);
+  expect(screen.getByRole('combobox', { name: 'Assignee' })).toHaveAttribute('title', 'Mai');
+  rerender(<DetailsPanel conversation={conversation(mai.id)} agents={[long, other, mai]} tags={[]} />);
+  expect(options('Assignee')).toEqual(['Phạm Long', 'Trần Long', 'Mai', 'Unassigned']);
 });

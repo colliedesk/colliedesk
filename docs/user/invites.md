@@ -85,8 +85,9 @@ that, **Copy new link** and **Make links instead** still work. A self-hosted ser
 ## What the invited person sees
 
 Opening the link shows **Join** and the workspace's name, who invited them, the email the invite is
-for, its roles and when it expires, before anything is used. **Join <workspace>** signs that browser
-in for 30 days and opens the inbox. Next time, on the hosted cloud, they sign in with a code sent to
+for, its roles and when it expires, before anything is used. The person types their first name (the last name is
+optional): the team sees the [first name](team.md#set-your-first-and-last-name) when it assigns work. **Join <workspace>**
+saves the name and signs that browser in for 30 days and opens the inbox. Next time, on the hosted cloud, they sign in with a code sent to
 that email; on a server without cloud sign-in, they ask for a new link.
 
 When the link no longer works, the page says why and whom to ask:

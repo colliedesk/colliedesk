@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import type { Locator, Page } from '@playwright/test';
 import { servers } from './support/cli';
 import { createWorkspaceWithSlug } from './support/workspace';
@@ -84,6 +85,7 @@ async function seed(page: Page) {
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${base}/`);
+  await sayNotNow(page);
   const { id: billing } = await (await page.request.post(`${base}/api/v1/kb/collections`, { headers, data: { name: 'Billing and invoices' } })).json() as { id: string };
   for (const [title, status] of [['Refund rules', 'published'], ['Change your plan', 'draft']]) {
     expect((await page.request.post(`${base}/api/v1/kb/articles`, { headers,

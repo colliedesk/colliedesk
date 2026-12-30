@@ -47,6 +47,8 @@ type SignUp struct {
 	// Email is the address the identity provider verified.
 	Email string
 	Name  string
+	// Admin is the first and last name of the person, when they gave one.
+	Admin store.AgentNames
 	// ClientIP is the rate-limit key of the person's network, from the trusted proxy chain.
 	ClientIP string
 	// HostedMailDomain, when set, connects email at support@<slug>.<HostedMailDomain> in the same
@@ -106,7 +108,7 @@ func (s *Service) SignUpCloud(ctx context.Context, in SignUp) (domain.Workspace,
 		if err := checkSignupAllowed(ctx, tx, emailHash, ipHash, now); err != nil {
 			return err
 		}
-		if workspace, err = s.createUniqueWorkspaceTx(ctx, tx, name, in.Email, in.signedUpDetail()); err != nil {
+		if workspace, err = s.createUniqueWorkspaceTx(ctx, tx, name, in.Email, in.Admin, in.signedUpDetail()); err != nil {
 			return err
 		}
 		if err := connectHostedEmailTx(ctx, tx, workspace, in.HostedMailDomain); err != nil {
@@ -205,7 +207,7 @@ func (in SignUp) signedUpDetail() map[string]any {
 // createUniqueWorkspaceTx tries the plain slug of the name, then twice with a random suffix, and
 // gives up with ErrSlugUnavailable. A slug that cannot be a mail subdomain (reserved, too long
 // after cleaning) goes straight to the suffixed form.
-func (s *Service) createUniqueWorkspaceTx(ctx context.Context, tx pgx.Tx, name, adminEmail string, signedUp map[string]any) (domain.Workspace, error) {
+func (s *Service) createUniqueWorkspaceTx(ctx context.Context, tx pgx.Tx, name, adminEmail string, admin store.AgentNames, signedUp map[string]any) (domain.Workspace, error) {
 	base := slugify(name)
 	if len(base) > maxSlugBase {
 		base = strings.Trim(base[:maxSlugBase], "-")
@@ -231,7 +233,7 @@ func (s *Service) createUniqueWorkspaceTx(ctx context.Context, tx pgx.Tx, name, 
 		candidates = append(candidates, candidate)
 	}
 	for _, slug := range candidates {
-		workspace, _, created, err := s.insertWorkspaceTx(ctx, tx, slug, name, adminEmail, signedUp)
+		workspace, _, created, err := s.insertWorkspaceTx(ctx, tx, slug, name, adminEmail, admin, signedUp)
 		if err != nil {
 			return domain.Workspace{}, err
 		}

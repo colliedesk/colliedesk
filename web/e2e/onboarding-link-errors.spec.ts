@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { createWorkspace, psql, servers, uniqueSuffix } from './support/cli';
-import { appNavigationWith, expectReadablePage, redeemLink } from './support/browser';
+import { appNavigationWith, expectReadablePage, redeemLink, sayNotNow } from './support/browser';
 
 // Journey 6: the link problems a new customer actually hits, each answered with a sentence and a next step.
 const baseURL = servers.main;
@@ -65,6 +65,7 @@ test('link errors: expired, reused, revoked, mistyped, missing and another works
   await expect(alphaPage.getByRole('option', { name: 'Me', exact: true })).toHaveCount(1);
   await openAndContinue(alphaPage, createWorkspace(`Beta Desk ${suffix}`, `beta-${suffix}@example.com`));
   await expect(alphaPage).toHaveURL(`${baseURL}/`);
+  await sayNotNow(alphaPage);
   await expect(appNavigationWith(alphaPage, `Beta Desk ${suffix}`)).toHaveCount(1);
   await expect(appNavigationWith(alphaPage, `beta-${suffix}@example.com`)).toHaveCount(1);
   await expect(appNavigationWith(alphaPage, `Alpha Desk ${suffix}`)).toHaveCount(0);

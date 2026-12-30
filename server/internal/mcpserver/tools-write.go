@@ -157,7 +157,8 @@ func (c *call) resolveAssignee(who string) (*string, error) {
 	}
 	var matches []restAgent
 	for _, agent := range agents {
-		if strings.EqualFold(agent.ID, who) || strings.EqualFold(agent.Email, who) || strings.EqualFold(strings.TrimSpace(agent.DisplayName), who) {
+		if strings.EqualFold(agent.ID, who) || strings.EqualFold(agent.Email, who) || strings.EqualFold(strings.TrimSpace(agent.DisplayName), who) ||
+			(who != "" && strings.EqualFold(agent.FirstName, who)) {
 			matches = append(matches, agent)
 		}
 	}

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import type { Locator, Page } from '@playwright/test';
 import { servers } from './support/cli';
 import { writeInMarkdown } from './support/kb-editor';
@@ -31,6 +32,7 @@ async function expectSearchIconsInside(page: Page, viewport: { width: number; he
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   const headers = { Origin: servers.main };
   const { id: collection } = await (await page.request.post(`${servers.main}/api/v1/kb/collections`, { headers, data: { name: 'Guides' } })).json() as { id: string };
   const { id: article } = await (await page.request.post(`${servers.main}/api/v1/kb/articles`, { headers,
@@ -103,6 +105,7 @@ async function expectSearchDoesNotWiden(page: Page, viewport: { width: number; h
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   const headers = { Origin: servers.main };
   const { id: collection } = await (await page.request.post(`${servers.main}/api/v1/kb/collections`, { headers, data: { name: 'Guides' } })).json() as { id: string };
   expect((await page.request.post(`${servers.main}/api/v1/kb/articles`, { headers,

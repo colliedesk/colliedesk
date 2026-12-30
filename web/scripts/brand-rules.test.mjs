@@ -291,3 +291,12 @@ test('the main values in design.md are the values of the tokens', () => {
     for (const [name, hex] of said) expect(`${name} ${hex}`, theme).toBe(`${name} ${tokens[names[name]]}`);
   }
 });
+
+// The main button of the access forms (sign-up, an invite, the name asked once) is as tall as the fields above it
+// (owner 30/12/2026): --control, which is 44 px by touch and in a narrow window already.
+test('the main button of an access form takes the one control height, like its fields', () => {
+  for (const file of ['styles/components.css', 'styles/layout.css', 'features/auth/auth.css']) {
+    const own = read(file).split('\n').filter((line) => /(\.cloud-signup|\.redeem-panel|\.name-form)[^{,]*\.primary-action[^{]*\{[^}]*(--control|height):/.test(line));
+    expect(own, file).toEqual([]);
+  }
+});

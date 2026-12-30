@@ -41,6 +41,8 @@ type restPlan struct {
 type restAgent struct {
 	ID          string        `json:"id"`
 	Email       string        `json:"email"`
+	FirstName   string        `json:"first_name"`
+	LastName    string        `json:"last_name"`
 	DisplayName string        `json:"display_name"`
 	Roles       []restRoleRef `json:"roles"`
 	// TimezoneOverride is set only in the answer of /auth/me.
