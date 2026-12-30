@@ -20,6 +20,8 @@ export interface RefusedIdentity {
   leave: () => Promise<void>;
   getToken: () => Promise<string>;
   signOutFailed: boolean;
+  // known is the name the identity provider has for this person, empty where it has none.
+  known: { first: string; last: string };
 }
 
 // What a person chose on the page's own form (cloud-sign-in-start.tsx): their email and Continue, or Google.
@@ -178,7 +180,7 @@ export function ClerkSession({ copy, onSessionToken, isRefused, refused, endSess
     <p role="alert" className="error-copy">{copy.signOutFailed}</p>
     <button type="button" onClick={() => void endOpenSession()}>{copy.tryAgain}</button>
   </div> : <p>{copy.signingOut}</p>;
-  if (refusal) return refused({ leave, getToken: freshToken, signOutFailed });
+  if (refusal) return refused({ leave, getToken: freshToken, signOutFailed, known: { first: clerk.user?.firstName ?? '', last: clerk.user?.lastName ?? '' } });
   if (failed) return <button type="button" onClick={() => setFailed(false)}>{copy.retry}</button>;
   if (!isLoaded) return placeholder ?? <p>{copy.signingIn}</p>;
   if (isSignedIn) return <p>{copy.signingIn}</p>;

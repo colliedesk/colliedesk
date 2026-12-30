@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { BulkConversationChanges } from '../../api/client';
 import type { Conversation, TeamMember, Tag } from '../../api/schemas';
+import { assigneeNames } from '../../lib/assignee-names';
 import { messages } from '../../messages';
 import { bulkActionMessages } from './bulk-action-messages';
 import { BanIcon, CheckCircleIcon, CheckIcon, CircleDotIcon, MinusIcon, RotateCcwIcon, TagIcon, UserIcon, XIcon } from '../../ui/icons';
@@ -36,6 +37,7 @@ function tagState(selected: Conversation[], tagId: string): 'true' | 'mixed' | '
 }
 
 export function BulkActionBar({ selected, total, agents, tags, currentAgentId, busy, onApply, onSpam, onClear, ratings = false }: BulkActionBarProps) {
+  const names = assigneeNames(agents);
   const others = agents.filter((agent) => agent.id !== currentAgentId && !agent.deactivated_at);
   // Ticked again for each new selection: the bar is drawn afresh when rows are picked after none.
   const [tell, setTell] = useState(true);
@@ -69,7 +71,7 @@ export function BulkActionBar({ selected, total, agents, tags, currentAgentId, b
             {(apply) => <>
               {currentAgentId && <button type="button" onClick={() => apply({ assignee_id: currentAgentId })}>{messages.assignToMe}</button>}
               <button type="button" onClick={() => apply({ assignee_id: null })}>{messages.unassigned}</button>
-              {others.map((agent) => <button type="button" key={agent.id} onClick={() => apply({ assignee_id: agent.id })}>{agent.display_name || agent.email}</button>)}
+              {others.map((agent) => <button type="button" key={agent.id} onClick={() => apply({ assignee_id: agent.id })}>{names.get(agent.id)}</button>)}
             </>}
           </ActionMenu>
         </BulkAssign>

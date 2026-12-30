@@ -39,8 +39,24 @@ main.redeem-page .invite-facts li > :first-child { flex: none; width: 88px; colo
 main.redeem-page .invite-facts li > :last-child { min-width: 0; color: var(--text-1); overflow-wrap: anywhere; }
 main.redeem-page .redeem-panel > .invite-footnote { margin-top: var(--space-5); color: var(--text-3); font-size: var(--fs-small); line-height: 20px; }
 main.redeem-page .redeem-panel > a.primary-action, main.redeem-page .redeem-panel > a.secondary-action { display: flex; width: 100%; margin-top: var(--space-5); font-size: var(--fs-ui); font-weight: 500; }
-main.redeem-page .redeem-panel > a.primary-action { --control: var(--touch); border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+main.redeem-page .redeem-panel > a.primary-action { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 main.redeem-page .redeem-panel > a.secondary-action { background: var(--surface-1); }
+
+/* First and last name side by side, one line under them (sign-up, invite, the question asked once). The line says why
+   the name is asked, then what is missing, in the same place, so nothing moves. */
+main.redeem-page .name-fields { display: grid; gap: var(--space-2); }
+main.redeem-page .name-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+main.redeem-page .name-row .field { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+main.redeem-page .name-row input { width: 100%; min-width: 0; }
+main.redeem-page :is(.name-row, .cloud-signup) .field > span { color: var(--text-1); font-size: var(--fs-ui); line-height: 20px; }
+main.redeem-page .signup-question > legend { color: var(--text-1); font-size: var(--fs-ui); }
+main.redeem-page .name-line { margin: 0; color: var(--text-3); font-size: var(--fs-small); line-height: 16px; }
+main.redeem-page .name-line[data-missing] { color: var(--danger); }
+main.redeem-page .name-row input[aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+main.redeem-page .name-form { display: grid; gap: var(--space-5); margin-top: var(--space-5); }
+main.redeem-page .name-form > .primary-action { width: 100%; font-size: var(--fs-ui); font-weight: 500; }
+main.redeem-page .name-form > .link-button { justify-self: start; color: var(--text-3); font-size: var(--fs-small); font-weight: 400; text-decoration: none; }
+main.redeem-page .name-form > .link-button:is(:hover, :focus-visible) { color: var(--text-1); text-decoration: underline; }
 
 /* No free seat is a warning, not an error: the same tinted box in the warn colours (A2-b). */
 main.redeem-page .redeem-panel .warn-copy[role="status"] { position: relative; margin: var(--space-5) 0 0; border-radius: var(--radius-lg); background: var(--warn-soft);

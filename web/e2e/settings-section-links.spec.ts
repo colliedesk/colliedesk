@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import { servers } from './support/cli';
 import { createWorkspaceWithSlug } from './support/workspace';
 
@@ -15,6 +16,7 @@ test('a link to an old settings section opens the page that holds it now and lan
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${baseURL}/`);
+  await sayNotNow(page);
   await page.route('**/api/v1/**', (route) => setTimeout(() => void route.continue(), 400));
 
   // Data is longer than this window: the import's form comes first, Export all data after it.

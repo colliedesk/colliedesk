@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import { servers } from './support/cli';
 import { createWorkspaceWithSlug } from './support/workspace';
 
@@ -13,6 +14,7 @@ test('a plain link to a page of the app opens it without reloading the document'
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${baseURL}/`);
+  await sayNotNow(page);
 
   const markDocument = () => page.evaluate(() => { (window as unknown as { __inAppMarker?: number }).__inAppMarker = 1; });
   const documentMarker = () => page.evaluate(() => (window as unknown as { __inAppMarker?: number }).__inAppMarker);

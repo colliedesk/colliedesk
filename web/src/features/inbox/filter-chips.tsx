@@ -2,6 +2,7 @@ import { useContext, useEffect, useState } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import { resultsApi } from '../../api/results';
 import type { Results } from '../../api/results';
+import { assigneeNames } from '../../lib/assignee-names';
 import { messages } from '../../messages';
 import { XIcon } from '../../ui/icons';
 import { zonedDay } from '../../lib/zoned-day';
@@ -101,10 +102,8 @@ export function FilterChips(props: FilterPartProps) {
     const channel = channelList?.items.find((item) => item.id === id);
     return !channel ? messages.unknownChannel : channel.deleted_at ? text.removedChannel(channel.name) : channel.name;
   };
-  const agentName = (id: string) => {
-    const agent = agents.find((item) => item.id === id);
-    return agent ? agent.display_name || agent.email : text.unknownAgent;
-  };
+  const teammates = assigneeNames(agents);
+  const agentName = (id: string) => teammates.get(id) ?? text.unknownAgent;
   const assigneeLabel = (value: string) => (value === 'me' ? messages.assignToMe : value === 'unassigned' ? messages.unassigned : value === 'anyone' ? text.anyoneAssigned : agentName(value));
   const tagName = (id: string) => tags.find((tag) => tag.id === id)?.name ?? text.unknownTag;
   const fieldList = useFieldList(Boolean(query.field));

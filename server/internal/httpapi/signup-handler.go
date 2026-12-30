@@ -59,9 +59,15 @@ func (a *API) signUpCloud(response http.ResponseWriter, request *http.Request) {
 		Next          string  `json:"next"`
 		// Attribution is the sign-in link's utm_* keys and click IDs, as the sign-in page kept them.
 		Attribution map[string]string `json:"attribution"`
+		personNameInput
 	}
 	if err := decodeJSON(request, &input); err != nil {
 		writeError(response, http.StatusBadRequest, "invalid_request", "A workspace name is required.")
+		return
+	}
+	names, refusal := input.names()
+	if refusal != "" {
+		writeError(response, http.StatusBadRequest, "invalid_request", refusal)
 		return
 	}
 	onboarding := domain.Onboarding{Goal: input.Goal, Role: input.Role, Source: input.Source}
@@ -78,7 +84,7 @@ func (a *API) signUpCloud(response http.ResponseWriter, request *http.Request) {
 	if via == signupViaAIAppConnector {
 		app = a.signupApp(request.Context(), input.Next)
 	}
-	workspace, err := a.auth.SignUpCloud(request.Context(), auth.SignUp{Internal: internal, App: app, Email: verified, Name: input.WorkspaceName, ClientIP: ip, HostedMailDomain: a.hostedMailDomain(), Onboarding: onboarding, Attribution: attribution})
+	workspace, err := a.auth.SignUpCloud(request.Context(), auth.SignUp{Internal: internal, App: app, Email: verified, Name: input.WorkspaceName, Admin: names, ClientIP: ip, HostedMailDomain: a.hostedMailDomain(), Onboarding: onboarding, Attribution: attribution})
 	switch {
 	case errors.Is(err, auth.ErrInvalidEmail):
 		writeError(response, http.StatusBadRequest, "invalid_request", "The identity provider returned an email address this service cannot use.")

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import { servers } from './support/cli';
 import { createWorkspaceWithSlug } from './support/workspace';
 
@@ -14,6 +15,7 @@ test('knowledge base: a new article opens in the visual editor, a heading, bold 
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   const headers = { Origin: servers.main };
   const { id: collection } = await (await page.request.post(`${servers.main}/api/v1/kb/collections`, { headers, data: { name: 'Guides' } })).json() as { id: string };
   // Wide enough for every tool on the toolbar, Table among them, outside More formatting.

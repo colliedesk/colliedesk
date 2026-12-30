@@ -36,6 +36,8 @@ type AgentRole struct {
 type Agent struct {
 	ID               string    `json:"id"`
 	Email            string    `json:"email"`
+	FirstName        string    `json:"first_name"`
+	LastName         string    `json:"last_name"`
 	DisplayName      string    `json:"display_name"`
 	Role             string    `json:"role"`
 	TimezoneOverride *string   `json:"timezone_override"`

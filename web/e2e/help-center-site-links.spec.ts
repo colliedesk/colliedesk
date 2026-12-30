@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import type { Page } from '@playwright/test';
 import { servers } from './support/cli';
 import { createWorkspaceWithSlug } from './support/workspace';
@@ -26,6 +27,7 @@ async function helpCenter(page: Page) {
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   const headers = { Origin: servers.main };
   expect((await page.request.put(`${servers.main}/api/v1/help-center`, { headers, data: { enabled: true, title: 'Acme help', locale: 'en' } })).status()).toBe(200);
   expect((await page.request.put(`${servers.main}/api/v1/help-center/languages`, { headers, data: { languages: [{ locale: 'fr', visible: true }] } })).status()).toBe(200);

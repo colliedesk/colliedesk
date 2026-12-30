@@ -5,6 +5,7 @@ import type { SignupAnswers } from '../../api/cloud-signup';
 import { messages } from '../../messages';
 import { signInMessages } from './sign-in-messages';
 import { signupMessages } from './signup-messages';
+import { useNameFields } from './name-fields';
 
 interface CloudSignupProps {
   // onCreate rejects with a SignupError that says why the server refused.
@@ -16,8 +17,10 @@ interface CloudSignupProps {
   onBackToWorkspaces?: () => void;
   // buying is true when the visitor came to buy a plan: payment follows, not a free trial.
   buying?: boolean;
+  // known is the name the identity provider has for this person: the form starts from it.
+  known?: { first: string; last: string };
   // optionalQuestions is true for a visitor who came with a plan in mind (to buy it, or to try it): the three
-  // questions then wait, collapsed. Every question may be left out either way (#242): the name is the one answer asked for.
+  // questions then wait, collapsed. Every question may be left out either way (#242): a first name and the workspace name are asked for.
   optionalQuestions?: boolean;
 }
 
@@ -32,7 +35,8 @@ const answerLabels: { [Q in Question]: Record<SignupAnswers[Q], string> } = {
 
 // CloudSignup is shown when the identity provider vouched for an email that has no workspace yet, or whose person
 // chose to create one beside those it has.
-export function CloudSignup({ onCreate, onSignIn, onUseAnotherAccount, onBackToWorkspaces, buying = false, optionalQuestions = false }: CloudSignupProps) {
+export function CloudSignup({ onCreate, onSignIn, onUseAnotherAccount, onBackToWorkspaces, buying = false, optionalQuestions = false, known }: CloudSignupProps) {
+  const { fields: nameFields, read: readName } = useNameFields({ known });
   const [name, setName] = useState('');
   const [answers, setAnswers] = useState<Partial<SignupAnswers>>({});
   const [pending, setPending] = useState(false);
@@ -51,11 +55,13 @@ export function CloudSignup({ onCreate, onSignIn, onUseAnotherAccount, onBackToW
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (usedTrial) return;
+    const person = readName();
+    if (!person) { setProblem(undefined); return; }
     const trimmed = name.trim();
     if (trimmed.length < nameLength.min || trimmed.length > nameLength.max) { setProblem('invalid'); return; }
     setPending(true);
     setProblem(undefined);
-    onCreate(trimmed, answers).catch((error: unknown) => {
+    onCreate(trimmed, { ...person, ...answers }).catch((error: unknown) => {
       setProblem(error instanceof SignupError ? error.reason : 'unavailable');
       setRefusals((count) => count + 1);
     }).finally(() => setPending(false));
@@ -75,6 +81,7 @@ export function CloudSignup({ onCreate, onSignIn, onUseAnotherAccount, onBackToW
           answered any more: the form keeps only the refusal and the ways on. */}
       {!usedTrial && <>
         <p className="muted-copy">{!onBackToWorkspaces && `${signupMessages.noWorkspaceYet} `}{buying ? signupMessages.signupBuyingExplanation : signupMessages.signupExplanation}</p>
+        {nameFields}
         <label className="field"><span>{messages.workspaceName}</span>
           <input value={name} autoComplete="organization" maxLength={nameLength.max * 2} onChange={(event) => setName(event.target.value)} /></label>
         {optionalQuestions ? <details className="signup-optional"><summary>{signupMessages.signupOptional}</summary>{questionFields}</details> : questionFields}

@@ -6,7 +6,7 @@ package mcpserver
 // come back once, to the caller that made them.
 
 const (
-	memberProperty = `"member":{"type":"string","minLength":1,"maxLength":254,"description":"The team member's email, display name or id (see colliedesk_agents_list)."}`
+	memberProperty = `"member":{"type":"string","minLength":1,"maxLength":254,"description":"The team member's email, name or id (see colliedesk_agents_list)."}`
 
 	inviteSchema = `{"type":"object","required":["id","email","roles","state"],"properties":{"id":{"type":"string"},"email":{"type":"string"},` +
 		`"roles":{"type":"array","items":{"type":"string"},"description":"Names of the roles the person gets on joining."},` +
@@ -28,7 +28,7 @@ const (
 	emailChannelInput  = `{"type":"object","additionalProperties":false,"properties":{"channel_id":{"type":"string",` + uuid + `,"description":"One email channel of several, from colliedesk_channels_list. Leave out for the default one (is_default in colliedesk_channels_list)."}}}`
 	emailChannelChoice = `A workspace may have several email channels: give channel_id for one of them, or leave it out for the default one (is_default).`
 
-	memberSchema = `{"type":"object","required":["id","email","display_name","roles","active"],"properties":{"id":{"type":"string"},"email":{"type":"string"},"display_name":{"type":"string"},` +
+	memberSchema = `{"type":"object","required":["id","email","display_name","roles","active"],"properties":{"id":{"type":"string"},"email":{"type":"string"},"first_name":{"type":"string"},"last_name":{"type":"string"},"display_name":{"type":"string"},` +
 		`"roles":{"type":"array","items":{"type":"string"},"description":"Names of the roles they hold."},"active":{"type":"boolean"},` + publicNameAnswer + `}}`
 
 	webFormSchema = `{"type":"object","required":["enabled","allowed_origins","submit_path"],"properties":{"enabled":{"type":"boolean"},` +
@@ -104,7 +104,7 @@ func mySettingsSetSpec() Spec {
 		Title: "Change your own settings",
 		Description: `Change settings of the team member this token acts as; give any of them in one call, the others stay. ` +
 			`timezone: an IANA name, or null to follow the workspace timezone; it changes only how times are shown to them. ` +
-			`display_name: the name the team sees instead of the email address in the team list, on assignments and on notes; an empty string clears it (at most 80 characters, no line breaks). ` +
+			`first_name, last_name: the team sees the first name in the assignee list. display_name: the full name, shown instead of the email address in the team list and on notes; empty, it becomes first and last name together. An empty string clears a name (at most 80 characters, no line breaks). ` +
 			`public_name: the name customers see on help center articles they wrote when the help center shows authors; null or empty uses display_name; never an email address. ` +
 			`sla_alert_email: the reminder and overdue emails of response targets (colliedesk_response_targets_get shows my_alert_email). ` +
 			`mention_email: the email about each note mentioning them (on at first; off, mentions still reach colliedesk_mentions_list). ` +
@@ -115,14 +115,15 @@ func mySettingsSetSpec() Spec {
 		REST: []string{"PATCH /api/v1/agents/me/timezone", "PATCH /api/v1/agents/me/display-name", "PATCH /api/v1/agents/me/sla-alerts",
 			"PATCH /api/v1/agents/me/mention-email", "PATCH /api/v1/agents/me/results-email", "PUT /api/v1/agents/me/trial-emails"},
 		Input: `{"type":"object","additionalProperties":false,"properties":{"timezone":{"type":["string","null"],"maxLength":64,"description":"null follows the workspace timezone."},` +
-			displayNameProperty + `,` + publicNameProperty + `,"sla_alert_email":{"type":"boolean"},"mention_email":{"type":"boolean"},"results_email":{"type":"boolean"},"trial_emails":{"type":"boolean"}}}`,
-		Output: `{"type":"object","properties":{"your_timezone":{"type":["string","null"]},"your_display_name":{"type":"string","description":"Empty when cleared."},"your_public_name":{"type":["string","null"]},` +
+			displayNameProperty + `,` + publicNameProperty + `,"ask_name":{"type":"boolean","description":"false: the web app stops asking them for a name."},"sla_alert_email":{"type":"boolean"},"mention_email":{"type":"boolean"},"results_email":{"type":"boolean"},"trial_emails":{"type":"boolean"}}}`,
+		Output: `{"type":"object","properties":{"your_timezone":{"type":["string","null"]},"your_first_name":{"type":"string"},"your_last_name":{"type":"string"},"your_display_name":{"type":"string","description":"Empty when cleared."},"your_public_name":{"type":["string","null"]},"ask_name":{"type":"boolean"},` +
 			`"sla_alert_email":{"type":"boolean"},"mention_email":{"type":"boolean"},"results_email":{"type":"boolean"},"trial_emails":{"type":"boolean"}}}`,
 		run: mySettingsSet,
 	}
 }
 
-const displayNameProperty = `"display_name":{"type":"string","maxLength":80,"description":"Shown instead of the email address. Spaces at the ends are removed; an empty string clears it."}`
+// displayNameProperty is the three names a team member has: first, last and the full one.
+const displayNameProperty = `"first_name":{"type":"string","maxLength":80},"last_name":{"type":"string","maxLength":80},"display_name":{"type":"string","maxLength":80,"description":"Shown instead of the email address. Spaces at the ends are removed; an empty string clears it."}`
 
 // publicNameProperty is the name customers see on the help center articles a member wrote.
 const publicNameProperty = `"public_name":{"type":["string","null"],"maxLength":80,"description":"Shown to customers on articles they wrote when the help center shows authors. No @; null or an empty string uses display_name."}`
@@ -133,7 +134,7 @@ func teamMemberUpdateSpec() Spec {
 	return Spec{
 		Name:  "colliedesk_team_member_update",
 		Title: "Change a team member's name or access",
-		Description: `Change a team member's display name (an empty string clears it) or public name (public_name, what customers see on their articles; null clears it), deactivate or reactivate them, or set which roles they hold; any of them in one call. ` +
+		Description: `Change a team member's first, last or display name (an empty string clears one) or public name (public_name, what customers see on their articles; null clears it), deactivate or reactivate them, or set which roles they hold; any of them in one call. ` +
 			`Deactivating ends their sessions and tokens and moves their open and pending conversations to reassign_to, or leaves them unassigned; reactivating lets them sign in again ` +
 			`with a new link and gives back the roles they held. The last active member holding the Admin role cannot be deactivated, and you cannot change someone who holds a permission you lack. ` +
 			`Roles, by name: the whole list in roles, or add_roles and remove_roles to change only those. Everyone keeps at least one role. You may give or take only roles whose every permission ` +
@@ -141,7 +142,7 @@ func teamMemberUpdateSpec() Spec {
 		REST: []string{"PATCH /api/v1/agents/{id}", "PUT /api/v1/agents/{id}/roles", "GET /api/v1/agents"},
 		Input: `{"type":"object","additionalProperties":false,"required":["member"],"properties":{` + memberProperty + `,` + displayNameProperty + `,` + publicNameProperty + `,` +
 			`"active":{"type":"boolean"},` +
-			`"reassign_to":{"type":"string","maxLength":254,"description":"With active false: the email, display name or id of the member who takes over the open conversations."},` +
+			`"reassign_to":{"type":"string","maxLength":254,"description":"With active false: the email, name or id of the member who takes over the open conversations."},` +
 			`"roles":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string","minLength":1,"maxLength":60},"description":"The whole list of role names they should hold."},` +
 			`"add_roles":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string","minLength":1,"maxLength":60},"description":"Role names to give, keeping the others."},` +
 			`"remove_roles":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string","minLength":1,"maxLength":60},"description":"Role names to take away, keeping the others."}}}`,

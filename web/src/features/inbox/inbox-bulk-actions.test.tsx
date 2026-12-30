@@ -14,7 +14,7 @@ const alpha = row('11111111-1111-4111-8111-111111111111', 'Alpha request');
 const beta = row('33333333-3333-4333-8333-333333333333', 'Beta request');
 const gamma = row('55555555-5555-4555-8555-555555555555', 'Gamma request');
 const me = '66666666-6666-4666-8666-666666666666';
-const colleague = { id: '77777777-7777-4777-8777-777777777777', email: 'sam@example.com', display_name: 'Sam Teammate', roles: rolesOf('agent'), manageable: true, timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0 };
+const colleague = { id: '77777777-7777-4777-8777-777777777777', email: 'sam@example.com', first_name: '', last_name: '', display_name: 'Sam Teammate', roles: rolesOf('agent'), manageable: true, timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0 };
 const departed = { ...colleague, id: '99999999-9999-4999-8999-999999999990', email: 'gone@example.com', display_name: 'Gone Teammate', deactivated_at: '2026-10-10T00:00:00Z' };
 const billing = { id: '88888888-8888-4888-8888-888888888888', name: 'Billing', color: '#64748b' };
 
@@ -353,4 +353,12 @@ test('where the workspace asks for ratings, an email row offers Tell customers, 
   expect(tell.closest('label')).toHaveAttribute('data-tip', 'Customers are told in their chat, or asked for a rating by email an hour later');
   fireEvent.click(within(bar()).getByRole('button', { name: 'Resolve and tell customers' }));
   expect(await screen.findByText('1 conversation resolved; 1 customer will be told or asked for a rating.')).toBeInTheDocument();
+});
+
+test('Assign to names teammates by first name', async () => {
+  render(<InboxPage conversations={[alpha, beta]} agents={[{ ...colleague, first_name: 'Sam' }]} tags={[]} currentAgentId={me} onBulkUpdate={vi.fn()} />);
+  pick(/Alpha request/);
+  const assign = within(within(bar()).getByRole('group', { name: 'Assign to' }));
+  expect(assign.getByRole('button', { name: 'Sam' })).toBeInTheDocument();
+  expect(assign.queryByRole('button', { name: 'Sam Teammate' })).not.toBeInTheDocument();
 });

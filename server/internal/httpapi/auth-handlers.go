@@ -22,9 +22,15 @@ func (a *API) redeem(response http.ResponseWriter, request *http.Request) {
 		Timezone string `json:"timezone"`
 		// Next is the page a browser signing in on APP_ORIGIN opens on its workspace's host.
 		Next string `json:"next"`
+		personNameInput
 	}
 	if err := decodeJSON(request, &input); err != nil || input.Token == "" {
 		writeError(response, http.StatusBadRequest, "invalid_request", "A one-time token is required.")
+		return
+	}
+	names, refusal := input.names()
+	if refusal != "" {
+		writeError(response, http.StatusBadRequest, "invalid_request", refusal)
 		return
 	}
 	if input.SessionType == "" {
@@ -37,18 +43,13 @@ func (a *API) redeem(response http.ResponseWriter, request *http.Request) {
 	if a.tooManyRefusedLinks(response, request) {
 		return
 	}
-	var result auth.Redeemed
-	var err error
-	if input.SessionType == "cookie" {
+	redemption := auth.Redemption{Token: input.Token, RequestedRole: input.RequestedRole, Label: input.Label,
+		Cookie: input.SessionType == "cookie", Names: names}
+	if held, err := request.Cookie(sessionCookie); err == nil && redemption.Cookie {
 		// A link into a sandbox remembers the session this browser already holds, for the way back.
-		current := ""
-		if held, err := request.Cookie(sessionCookie); err == nil {
-			current = held.Value
-		}
-		result, err = a.auth.RedeemFromBrowser(request.Context(), input.Token, input.RequestedRole, input.Label, current)
-	} else {
-		result, err = a.auth.Redeem(request.Context(), input.Token, input.RequestedRole, input.Label, false)
+		redemption.Current = held.Value
 	}
+	result, err := a.auth.RedeemLink(request.Context(), redemption)
 	if writePlanLimit(response, err) {
 		return
 	}
@@ -152,7 +153,7 @@ func (a *API) me(response http.ResponseWriter, request *http.Request) {
 	// limited to that. token is what a token was given; null for a person's session.
 	writeJSON(response, http.StatusOK, map[string]any{
 		"agent": identity.Agent, "workspace": identity.Workspace, "timezone": effectiveTimezone, "token": identity.Token, "permissions": identity.Effective(), "plan": plan,
-		"onboarding_goal": goal, "ai_features": features, "setup_guide_hidden": identity.Agent.SetupGuideHidden, "trial_emails": !identity.Agent.TrialEmailsOff,
+		"onboarding_goal": goal, "ai_features": features, "setup_guide_hidden": identity.Agent.SetupGuideHidden, "ask_name": asksName(identity), "trial_emails": !identity.Agent.TrialEmailsOff,
 		"kb_list_columns": domain.EffectiveKBListColumns(identity.Agent.KBListColumns),
 		"kb_editor":       identity.Agent.KBEditor, "satisfaction": ratings,
 	})

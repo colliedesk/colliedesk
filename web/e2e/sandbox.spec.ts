@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import { createWorkspace, databaseFor, databaseURL, mustColliedesk, psql, servers, startServer, stopServer, uniqueSuffix, withDatabase } from './support/cli';
 import { ports } from './support/checkout';
 import { mailpit } from './support/mailpit';
@@ -74,6 +75,7 @@ async function tryTheSandbox(page: Page, name: string, workspaceOrigin: string, 
 async function signIn(page: Page, link: string) {
   await page.goto(link);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
+  await sayNotNow(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeAttached();
 }
 

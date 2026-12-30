@@ -133,17 +133,26 @@ func (s *Service) linkOf(ctx context.Context, token string) (string, string, err
 // cookie (true) or a bearer token the client keeps. A link that does not sign in is ErrLinkRefused, one the
 // plan holds back its own error (domain.PlanLimitError, domain.LockedError); any other error is a failure.
 func (s *Service) Redeem(ctx context.Context, token, requestedRole, label string, cookie bool) (Redeemed, error) {
-	return s.redeem(ctx, token, requestedRole, label, cookie, "")
+	return s.RedeemLink(ctx, Redemption{Token: token, RequestedRole: requestedRole, Label: label, Cookie: cookie})
 }
 
-// RedeemFromBrowser is Redeem for a cookie session in a browser that already holds the session cookie
-// current ("" for none). A link into a sandbox remembers the session of the workspace it was opened
-// from, so the same browser can go back.
-func (s *Service) RedeemFromBrowser(ctx context.Context, token, requestedRole, label, current string) (Redeemed, error) {
-	return s.redeem(ctx, token, requestedRole, label, true, current)
+// Redemption is what a client sends to spend a one-time link.
+type Redemption struct {
+	Token         string
+	RequestedRole string
+	Label         string
+	// Cookie tells whether the session will be a browser's cookie or a bearer token the client keeps.
+	Cookie bool
+	// Current is the session cookie the browser already holds, "" for none.
+	Current string
+	// Names are the first and last name of the person who joins with an invite; other links ignore them.
+	Names store.AgentNames
 }
 
-func (s *Service) redeem(ctx context.Context, token, requestedRole, label string, cookie bool, current string) (Redeemed, error) {
+// RedeemLink is Redeem with everything a client may send. A link into a sandbox remembers the session of
+// the workspace it was opened from (Current), so the same browser can go back.
+func (s *Service) RedeemLink(ctx context.Context, in Redemption) (Redeemed, error) {
+	token, requestedRole, label, cookie, current := in.Token, in.RequestedRole, in.Label, in.Cookie, in.Current
 	// The redemption itself, with its checks and the row lock, runs scoped to the link's workspace.
 	linkWorkspace, _, err := s.linkOf(ctx, token)
 	if errors.Is(err, ErrUnknownLink) {
@@ -276,6 +285,9 @@ func (s *Service) redeem(ctx context.Context, token, requestedRole, label string
 		if err != nil {
 			return Redeemed{}, err
 		}
+		if err := store.RenameAgent(ctx, tx, workspaceID, created, in.Names); err != nil {
+			return Redeemed{}, err
+		}
 		agentID = &created
 	}
 	if agentID == nil {
@@ -323,10 +335,10 @@ func (s *Service) redeem(ctx context.Context, token, requestedRole, label string
 
 func scanRedeemed(ctx context.Context, tx pgx.Tx, workspaceID, agentID string) (Redeemed, error) {
 	var result Redeemed
-	err := tx.QueryRow(ctx, `SELECT w.id::text,w.slug,w.name,w.timezone,w.sandbox_of IS NOT NULL,a.id::text,a.email,a.display_name,`+store.AgentRolesColumn+`,a.timezone_override,a.public_name
+	err := tx.QueryRow(ctx, `SELECT w.id::text,w.slug,w.name,w.timezone,w.sandbox_of IS NOT NULL,a.id::text,a.email,a.first_name,a.last_name,a.display_name,`+store.AgentRolesColumn+`,a.timezone_override,a.public_name
 		FROM workspaces w JOIN agents a ON a.workspace_id=w.id WHERE w.id=$1 AND a.id=$2`, workspaceID, agentID).
 		Scan(&result.Workspace.ID, &result.Workspace.Slug, &result.Workspace.Name, &result.Workspace.Timezone, &result.Workspace.Sandbox,
-			&result.Agent.ID, &result.Agent.Email, &result.Agent.DisplayName, &result.Agent.Roles, &result.Agent.TimezoneOverride, &result.Agent.PublicName)
+			&result.Agent.ID, &result.Agent.Email, &result.Agent.FirstName, &result.Agent.LastName, &result.Agent.DisplayName, &result.Agent.Roles, &result.Agent.TimezoneOverride, &result.Agent.PublicName)
 	if err != nil {
 		return Redeemed{}, fmt.Errorf("load redeemed identity: %w", err)
 	}

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import type { Page } from '@playwright/test';
 import { googleDocsHTML } from '../src/features/kb/editor/paste-html.test.fixture';
 import { servers } from './support/cli';
@@ -15,6 +16,7 @@ async function signIn(page: Page, name: string) {
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   const { id } = await (await page.request.post(`${servers.main}/api/v1/kb/collections`, { headers, data: { name: 'Billing' } })).json() as { id: string };
   return id;
 }

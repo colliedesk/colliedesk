@@ -1,3 +1,4 @@
+import { giveFirstName } from './features/auth/test-signup-answers';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -57,6 +58,7 @@ test('beside the workspaces of an email, Create a workspace names a new one and 
   expect(screen.queryByText(/No workspace uses this email/)).not.toBeInTheDocument();
   expect(screen.queryByText(/Enter your work email/)).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole('textbox', { name: 'Workspace name' }), { target: { value: 'New Team' } });
+  giveFirstName();
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
   await waitFor(() => expect(leaveTo).toHaveBeenCalledWith(continueURL));
   expect(bodies('/api/v1/auth/cloud/signup')).toMatchObject([{ workspace_name: 'New Team' }]);
@@ -84,6 +86,7 @@ test('a trial used up meanwhile leads back to the workspaces, not to another ema
   open('/sign-in?intent=trial');
   fireEvent.click(await screen.findByRole('button', { name: 'Create a workspace' }));
   fireEvent.change(await screen.findByRole('textbox', { name: 'Workspace name' }), { target: { value: 'New Team' } });
+  giveFirstName();
   fireEvent.click(screen.getByRole('button', { name: 'Start free trial' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Sign in to your workspace' }));
   expect(await screen.findByRole('button', { name: 'Beta Desk' })).toBeInTheDocument();

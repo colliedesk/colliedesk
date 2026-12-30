@@ -101,6 +101,7 @@ test('setup plan: sign-up answers shape the plan, import, invite, a saved reply 
     const teammateContext = await browser.newContext();
     const teammate = await teammateContext.newPage();
     await teammate.goto(inviteURL);
+    await teammate.getByRole('textbox', { name: 'First name' }).fill('Kim');
     await teammate.getByRole('button', { name: `Join Plan Desk ${suffix}` }).click();
     await expect(teammate).toHaveURL(`${baseURL}/`);
     await teammateContext.close();

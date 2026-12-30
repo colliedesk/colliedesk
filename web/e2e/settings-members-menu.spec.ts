@@ -143,6 +143,7 @@ test('a person who may invite but not revoke gets a new link for the same invite
   const inviter = await context.newPage();
   // A role that reads no conversation lands on Settings, not the inbox: join by hand.
   await inviter.goto(joined.url);
+  await inviter.getByRole('textbox', { name: 'First name' }).fill('Ivo');
   await inviter.getByRole('button', { name: /^Join / }).click();
   await inviter.waitForLoadState('networkidle');
   await inviter.setViewportSize({ width: 1440, height: 900 });

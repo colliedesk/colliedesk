@@ -38,7 +38,7 @@ test('cloud signup: a verified identity starts a trial, the same email cannot st
   const attribution = await page.evaluate(() => (JSON.parse(window.sessionStorage.getItem('colliedesk.signup-attribution') ?? '{}') as { values: Record<string, string> }).values);
   const created = await page.request.post(`${baseURL}/api/v1/auth/cloud/signup`, {
     headers: { Origin: baseURL, Authorization: `Bearer ${provider.token({ email })}`, 'X-Forwarded-For': newClientAddress() },
-    data: { workspace_name: name, goal: 'leave_helpdesk', role: 'support_lead', source: 'ai_claude', attribution },
+    data: { workspace_name: name, first_name: 'Ada', goal: 'leave_helpdesk', role: 'support_lead', source: 'ai_claude', attribution },
   });
   expect(created.status()).toBe(201);
   const body = await created.json() as { workspace: { slug: string; name: string }; agent: { email: string; roles: { name: string; system: string | null }[] } };
@@ -127,7 +127,16 @@ test('cloud signup: a verified identity starts a trial, the same email cannot st
   await expect(naming).toBeFocused();
   await expect(visitor.getByRole('heading')).toHaveCount(1);
   await expect(visitor.getByText(/one-time code|same form signs you in|one-time link/)).toHaveCount(0);
+  // Their own name comes first: without a first name nothing is sent.
   await visitor.getByLabel('Workspace name').fill(`New York ${name}`);
+  await visitor.getByRole('button', { name: 'Start free trial' }).click();
+  await expect(visitor.getByRole('textbox', { name: 'First name' })).toBeFocused();
+  await expect(visitor.getByText('Enter your first name.')).toBeVisible();
+  await visitor.getByRole('textbox', { name: 'First name' }).fill('Nora');
+  // The two names share one row, as wide as the field under it.
+  const [last, workspace] = await Promise.all([visitor.getByRole('textbox', { name: 'Last name' }).boundingBox(), visitor.getByLabel('Workspace name').boundingBox()]);
+  expect(Math.round(last!.x + last!.width)).toBe(Math.round(workspace!.x + workspace!.width));
+  await visitor.getByRole('textbox', { name: 'Last name' }).fill('York');
   await visitor.getByRole('radio', { name: 'Move off Freshdesk or another helpdesk' }).check();
   await visitor.getByRole('combobox', { name: 'What is your role?' }).selectOption({ label: 'Support lead or manager' });
   await visitor.getByRole('combobox', { name: 'Where did you hear about Colliedesk?' }).selectOption({ label: 'An email from us' });
@@ -143,6 +152,7 @@ test('cloud signup: a verified identity starts a trial, the same email cannot st
   await expect(visitor).toHaveURL(/\/setup\/about\/agents$/);
   expect(opened.filter((path) => !path.startsWith('/setup'))).toEqual([]);
   expect(identityCalls).toEqual(['/api/v1/auth/cloud/exchange', '/api/v1/auth/cloud/signup']);
+  expect(await (await visitor.request.get(`${baseURL}/api/v1/auth/me`)).json()).toMatchObject({ ask_name: false, agent: { first_name: 'Nora', last_name: 'York', display_name: 'Nora York' } });
   await visitor.goto(`${baseURL}/settings/general`);
   await expect(visitor.getByRole('combobox', { name: 'Workspace timezone' })).toHaveValue('America/New_York');
   await newYork.close();

@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import { servers } from './support/cli';
 import { createWorkspaceWithSlug } from './support/workspace';
 
@@ -43,6 +44,7 @@ test('a self-hosted admin adds a provider on the network, turns reply drafts on,
     await page.goto(url);
     await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
     await expect(page).toHaveURL(`${baseURL}/`);
+    await sayNotNow(page);
 
     await page.goto(`${baseURL}/settings`);
     await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'AI & agents', exact: true }).click();

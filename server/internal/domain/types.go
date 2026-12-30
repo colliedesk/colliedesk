@@ -18,11 +18,16 @@ type Workspace struct {
 type Agent struct {
 	ID               string    `json:"id"`
 	Email            string    `json:"email"`
+	FirstName        string    `json:"first_name"`
+	LastName         string    `json:"last_name"`
 	DisplayName      string    `json:"display_name"`
 	Roles            []RoleRef `json:"roles"`
 	TimezoneOverride *string   `json:"timezone_override"`
 	// SetupGuideHidden is read with the session; GET /auth/me returns it beside the agent.
 	SetupGuideHidden bool `json:"-"`
+	// NameAsked is read with the session: the person answered the web app's question for a name, with one
+	// or with Not now. GET /auth/me returns ask_name from it.
+	NameAsked bool `json:"-"`
 	// TrialEmailsOff is read with the session; GET /auth/me returns its opposite as trial_emails (#242).
 	TrialEmailsOff bool `json:"-"`
 	// KBListColumns is the agent's stored choice of knowledge base list columns, nil before they chose;

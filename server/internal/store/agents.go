@@ -37,7 +37,7 @@ func listAgents(ctx context.Context, tx pgx.Tx, workspaceID string, caller Calle
 	return members, nil
 }
 
-const teamMemberSelect = `SELECT a.id::text,a.email,a.display_name,` + AgentRolesColumn + `,` + HeldPermissionsColumns + `,a.timezone_override,a.deactivated_at,
+const teamMemberSelect = `SELECT a.id::text,a.email,a.first_name,a.last_name,a.display_name,` + AgentRolesColumn + `,` + HeldPermissionsColumns + `,a.timezone_override,a.deactivated_at,
 	(SELECT max(s.last_seen_at) FROM sessions s WHERE s.workspace_id=a.workspace_id AND s.agent_id=a.id),
 	(SELECT count(*) FROM conversations c WHERE c.workspace_id=a.workspace_id AND c.assignee_id=a.id AND c.` + openAssigned + `),
 	a.public_name
@@ -47,7 +47,7 @@ func scanTeamMember(row pgx.Row, caller Caller) (domain.TeamMember, error) {
 	var member domain.TeamMember
 	var admin bool
 	var held []string
-	if err := row.Scan(&member.ID, &member.Email, &member.DisplayName, &member.Roles, &admin, &held, &member.TimezoneOverride,
+	if err := row.Scan(&member.ID, &member.Email, &member.FirstName, &member.LastName, &member.DisplayName, &member.Roles, &admin, &held, &member.TimezoneOverride,
 		&member.DeactivatedAt, &member.LastActiveAt, &member.OpenConversations, &member.PublicName); err != nil {
 		return domain.TeamMember{}, fmt.Errorf("scan agent: %w", err)
 	}
@@ -92,18 +92,15 @@ func ValidateAssignee(ctx context.Context, tx pgx.Tx, workspaceID, agentID strin
 	return nil
 }
 
-// AgentUpdate is a change to one agent. Nil fields stay as they are; DisplayName is already trimmed
-// and checked, and an empty one clears the name. ReassignTo names the agent that
+// AgentUpdate is a change to one agent. Nil fields stay as they are. ReassignTo names the agent that
 // receives the open and pending conversations when Active is false; nil leaves them unassigned.
 type AgentUpdate struct {
-	DisplayName *string
-	Active      *bool
-	ReassignTo  *string
-	// PublicName, when Set, is the new public name (already trimmed and checked); a nil Value clears it.
-	PublicName Optional[string]
+	Names      AgentNames
+	Active     *bool
+	ReassignTo *string
 }
 
-// UpdateAgent changes the display name and the active state of a member in one transaction; roles change
+// UpdateAgent changes the names and the active state of a member in one transaction; roles change
 // with SetAgentRoles. The caller must hold every permission the member holds (*domain.ExceedsYoursError).
 // Deactivating also revokes the agent's sessions and unused links and moves the open and pending
 // conversations; reactivating takes a seat again on the hosted cloud (a *domain.PlanLimitError when
@@ -166,10 +163,8 @@ func (s *Store) UpdateAgent(ctx context.Context, workspaceID string, caller Call
 				return domain.TeamMember{}, fmt.Errorf("reactivate agent: %w", err)
 			}
 		}
-		if update.DisplayName != nil || update.PublicName.Set {
-			if err := renameAgent(ctx, tx, workspaceID, agentID, update.DisplayName, update.PublicName); err != nil {
-				return domain.TeamMember{}, err
-			}
+		if err := RenameAgent(ctx, tx, workspaceID, agentID, update.Names); err != nil {
+			return domain.TeamMember{}, err
 		}
 		return loadTeamMember(ctx, tx, workspaceID, caller, agentID)
 	})

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sayNotNow } from './support/browser';
 import { servers } from './support/cli';
 import { setDNS } from './support/dns';
 import { createWorkspaceWithSlug } from './support/workspace';
@@ -18,6 +19,7 @@ test('article views: a reader opens an article twice, Results shows one view, an
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   const headers = { Origin: servers.main };
   expect((await page.request.put(`${servers.main}/api/v1/help-center`, { headers, data: { enabled: true, title: 'Acme help', locale: 'en' } })).status()).toBe(200);
   const created = await page.request.post(`${servers.main}/api/v1/kb/collections`, { headers, data: { name: 'Guides', description: 'How to use Acme' } });
@@ -57,6 +59,7 @@ test('article views: a team member opening an article on the custom domain from 
   await page.goto(url);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${servers.main}/`);
+  await sayNotNow(page);
   const headers = { Origin: servers.main };
   expect((await page.request.put(`${servers.main}/api/v1/help-center`, { headers, data: { enabled: true, title: 'Acme help', locale: 'en' } })).status()).toBe(200);
   const created = await page.request.post(`${servers.main}/api/v1/kb/collections`, { headers, data: { name: 'Guides' } });

@@ -19,7 +19,7 @@ export interface CloudSignInProps extends Pick<ClerkSessionProps, 'start' | 'onR
   onSignUp?: (token: string, workspaceName: string, answers: Partial<SignupAnswers>) => Promise<void>;
   // buying is true when the visitor came to buy a plan; sign-up then leads to payment.
   buying?: boolean;
-  // optionalQuestions is true when the visitor came to buy a plan or for one: sign-up then asks for the workspace name only.
+  // optionalQuestions is true when the visitor came to buy a plan or for one: sign-up then asks for the person's and the workspace's name only.
   optionalQuestions?: boolean;
   // onBackToWorkspaces returns to the list of workspaces this email has; given only while it names a new one beside them.
   onBackToWorkspaces?: () => void;
@@ -54,11 +54,11 @@ const isNotAnAgent = (error: unknown) => error instanceof NotAnAgentError;
 
 export function CloudSignIn({ publishableKey, onSessionToken, onSignUp, buying, optionalQuestions, findWorkspaceAt, endSession, onBackToWorkspaces, onSignupShown, start, onReady, onReveal, onFailed }: CloudSignInProps) {
   // A verified email of no workspace: sign up where the server offers it, else say so.
-  const noWorkspace = ({ leave, getToken, signOutFailed }: RefusedIdentity) => {
+  const noWorkspace = ({ leave, getToken, signOutFailed, known }: RefusedIdentity) => {
     if (onSignUp) {
       const create = async (name: string, answers: Partial<SignupAnswers>) => { await onSignUp(await getToken(), name, answers); };
       return <SignupShown onShown={onSignupShown}>
-        <CloudSignup buying={buying} optionalQuestions={optionalQuestions} onCreate={create} onSignIn={leave} onUseAnotherAccount={leave} onBackToWorkspaces={onBackToWorkspaces} />
+        <CloudSignup known={known} buying={buying} optionalQuestions={optionalQuestions} onCreate={create} onSignIn={leave} onUseAnotherAccount={leave} onBackToWorkspaces={onBackToWorkspaces} />
         {signOutFailed && <p role="alert" className="error-copy">{messages.signOutFailed}</p>}
       </SignupShown>;
     }

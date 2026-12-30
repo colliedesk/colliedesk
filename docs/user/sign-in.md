@@ -77,8 +77,8 @@ signed in with a link and not with cloud sign-in, or when the sign-in provider c
 ## Create a workspace (hosted cloud)
 
 New to Colliedesk Cloud? Use the same sign-in form. When the
-verified email is not an agent of any workspace, the page asks you to name a workspace and starts a
-14-day free trial with you as its admin. No card is needed. See [Plan and billing](billing.md).
+verified email is not an agent of any workspace, the page asks for your first and last name (the last name is
+optional) and a name for the workspace, and starts a 14-day free trial with you as its admin. No card is needed. See [Plan and billing](billing.md).
 A workspace is your team's account in Colliedesk: one name, such as Acme Support, for everyone who
 answers your customers. Under the form, a line links the [Terms](https://colliedesk.com/terms) and the
 [Privacy Policy](https://colliedesk.com/privacy): continuing means you agree to them. The
@@ -92,7 +92,8 @@ usual, and [Plan and billing](billing.md) then shows Team 25 first. No other `pl
 
 The same page asks three short questions, each with a fixed list of answers: what you want
 Colliedesk to do for you first, your role, and where you heard of Colliedesk. Every question can be left
-out: the workspace name is the only answer the form needs. Your first goal decides which step
+out: your first name and the workspace name are the only answers the form needs. A name your sign-in provider
+knows is filled in. Your first goal decides which step
 [Quick start](setup-guide.md) (the setup guide) recommends (for example the import when you are moving off a
 helpdesk), and the answers help us send you emails that fit. A visitor who came to buy (`/sign-in?buy=founding`)
 or for a plan (`plan=team25`) finds the three questions under "Tell us about your team (optional)", closed, and
@@ -105,8 +106,8 @@ the other. **Use another account** goes back to the email step. **Start free tri
 
 The Founding link (`/sign-in?buy=founding`) is titled **Join Founding**. Under the title it repeats the offer,
 "$99 every 3 months · up to 10 agents · 30-day money-back guarantee", and says what happens: you enter
-your work email and the emailed code, name your workspace, and pay. Like the trial page, it tells someone who
-already has a workspace that the same form signs them in.
+your work email and the emailed code, give your first name, name your workspace, and pay. Like the trial page,
+it tells someone who already has a workspace that the same form signs them in.
 
 - **This email already started a trial.** Each mailbox gets one trial. The form then keeps only
   **Sign in to your workspace**, the main button, and **Use another account** (or **Choose a workspace**, when you

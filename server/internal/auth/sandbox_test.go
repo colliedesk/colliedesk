@@ -50,7 +50,7 @@ func (w sandboxWorld) signIn(link, current string) (auth.Principal, string) {
 	if !found {
 		w.t.Fatalf("no token in link %q", link)
 	}
-	redeemed, err := w.service.RedeemFromBrowser(w.ctx, token, "", "", current)
+	redeemed, err := w.service.RedeemLink(w.ctx, auth.Redemption{Token: token, Cookie: true, Current: current})
 	if err != nil {
 		w.t.Fatalf("redeem %s: %v", link, err)
 	}

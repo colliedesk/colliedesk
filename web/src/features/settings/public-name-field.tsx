@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { HelpTip } from '../../ui/help-tip';
-import { displayNameMaxLength } from './display-name-field';
+import { displayNameMaxLength } from './names-field';
 import { settingsMessages } from './settings-messages';
 import { useSaveFeedback } from './save-feedback';
 import type { SaveState } from './save-feedback';

@@ -12,7 +12,7 @@ const person = (n: number, name: string) => ({ id: uuid(n), name, email: `${n}@a
 const ann = person(1, 'Ann Lee');
 const bob = person(2, 'Bob Tran');
 const sam = person(3, 'Sam Lee');
-const agents = [ann, bob, sam].map((each) => ({ id: each.id, display_name: each.name, email: each.email, deactivated_at: null }));
+const agents = [ann, bob, sam].map((each) => ({ id: each.id, first_name: '', display_name: each.name, email: each.email, deactivated_at: null }));
 const billing = { id: uuid(101), name: 'Billing', archived_at: null, members: [ann, bob] };
 const technical = { id: uuid(102), name: 'Technical', archived_at: null, members: [sam] };
 const row = (n: number, group: typeof billing | null) => ({
@@ -24,10 +24,10 @@ beforeEach(() => {
   groups.list.mockResolvedValue({ items: [billing, technical], limit: 100 });
 });
 
-function show(selected: Conversation[]) {
+function show(selected: Conversation[], team = agents) {
   const onApply = vi.fn();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><BulkActionBar selected={selected} total={5} agents={agents as unknown as TeamMember[]} tags={[]} currentAgentId={ann.id} busy={false} onApply={onApply} onClear={vi.fn()} /></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><BulkActionBar selected={selected} total={5} agents={team as unknown as TeamMember[]} tags={[]} currentAgentId={ann.id} busy={false} onApply={onApply} onClear={vi.fn()} /></QueryClientProvider>);
   return { onApply };
 }
 const open = (name: string) => {
@@ -79,4 +79,10 @@ test('a workspace with no group has no Put in group', async () => {
   show([row(1, null)]);
   await waitFor(() => expect(groups.list).toHaveBeenCalled());
   expect(screen.queryByLabelText('Put in group')).not.toBeInTheDocument();
+});
+
+test('Assign to within one group names its people by first name', async () => {
+  show([row(1, billing), row(2, billing)], agents.map((each) => ({ ...each, first_name: each.display_name.split(' ')[0] })));
+  await screen.findByLabelText('Put in group', { selector: 'summary' });
+  expect(options(open('Assign to')).slice(0, 2)).toEqual(['Me', 'Bob']);
 });

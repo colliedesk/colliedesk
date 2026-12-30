@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, json, request } from '../../api/client';
-import { agentSchema } from '../../api/schemas';
+import { api } from '../../api/client';
+import { updateOwnNames } from '../../api/own-names';
 import { can } from '../../lib/can';
 import { useScrollToHashWhenReady } from '../../lib/scroll-to-hash';
 import { rememberSignOut } from '../../lib/sign-out-intent';
@@ -30,12 +30,11 @@ export function AccountRoute() {
     void refresh('sessions'); void refresh('me'); void refresh('roles');
   } });
   const agentTimezone = useMutation({ mutationFn: api.updateAgentTimezone, onSuccess: () => refresh('me') });
-  // Your name also shows in the team list and the assignee lists.
-  const agentDisplayName = useMutation({ mutationFn: api.updateAgentDisplayName, onSuccess: () => Promise.all([refresh('me'), refresh('agents')]) });
-  // The public name shows on help center articles (show_author): saving it changes the pages, not the team list. It is
-  // sent here, not from the shared client, so the first bundle does not carry it.
+  // Your names also show in the team list and the assignee lists.
+  const agentNames = useMutation({ mutationFn: updateOwnNames, onSuccess: () => Promise.all([refresh('me'), refresh('agents')]) });
+  // The public name shows on help center articles (show_author): saving it changes the pages, not the team list.
   const agentPublicName = useMutation({
-    mutationFn: (public_name: string | null) => request('/api/v1/agents/me/display-name', agentSchema, { method: 'PATCH', body: json<'updateAgentDisplayName'>({ public_name }) }),
+    mutationFn: (public_name: string | null) => updateOwnNames({ public_name }),
     onSuccess: () => Promise.all([refresh('me'), refresh('agents')]),
   });
   // Showing the setup guide again shows all of Quick start, Try more too if this browser skipped it. An Undo gives the
@@ -60,8 +59,8 @@ export function AccountRoute() {
   useScrollToHashWhenReady(!loading);
   return <SettingsPage page="account" loading={loading} mentionEmail={can(me.data, 'messages:read') ? <MentionEmailSetting /> : undefined}
     trialEmails={me.data && trialEmails ? <TrialEmailsSetting on={me.data.trial_emails} /> : undefined} sessions={sessions.data?.items ?? []} timezone={me.data?.timezone ?? 'UTC'} showBilling={billingShown}
-    personalTimezoneSave={saveState(agentTimezone)} email={me.data?.agent.email} displayName={me.data?.agent.display_name} displayNameSave={saveState(agentDisplayName)}
-    onSetDisplayName={(name) => agentDisplayName.mutateAsync(name)}
+    personalTimezoneSave={saveState(agentTimezone)} email={me.data?.agent.email} names={me.data?.agent} namesSave={saveState(agentNames)}
+    onSetNames={(names) => agentNames.mutateAsync(names)}
     publicName={me.data?.agent.public_name} publicNameSave={saveState(agentPublicName)} onSetPublicName={(name) => agentPublicName.mutateAsync(name)}
     setupGuideHidden={me.data?.setup_guide_hidden} onSetSetupGuideHidden={chooseSetupGuide}
     workspaceTimezone={me.data?.workspace.timezone} timezoneOverride={me.data?.agent.timezone_override}

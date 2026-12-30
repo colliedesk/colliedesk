@@ -3,6 +3,7 @@ import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/rea
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { routeTree } from './app';
+import { giveFirstName } from './features/auth/test-signup-answers';
 import { createQueryClient } from './query-client';
 
 // A one-time link the server refuses is dead for good: the page stops offering it and says what works instead, the
@@ -35,7 +36,12 @@ function open(path: string, { config = selfHosted, preview = refusal, redeem = r
   return router;
 }
 const redeems = () => fetchMock.mock.calls.filter(([url]) => String(url) === '/api/v1/auth/redeem').length;
-const press = async (name: string) => { fireEvent.click(await screen.findByRole('button', { name })); };
+// An invite's Join asks for a first name.
+const press = async (name: string) => {
+  const button = await screen.findByRole('button', { name });
+  if (name.startsWith('Join')) giveFirstName();
+  fireEvent.click(button);
+};
 
 test('a refused link on a self-hosted server says whom to ask and offers no button that sends it again', async () => {
   open('/sign-in?token=dead');

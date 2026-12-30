@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
-import { redeemLink } from './support/browser';
+import { redeemLink, sayNotNow } from './support/browser';
 import { createWorkspace, databaseFor, databaseURL, goEnv, psql, servers, uniqueSuffix } from './support/cli';
 
 const baseURL = servers.main;
@@ -20,6 +20,7 @@ test('connects email, receives a customer email and shows why the reply is not e
   await page.goto(pairingURL);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${baseURL}/`);
+  await sayNotNow(page);
 
   await page.goto(`${baseURL}/settings`);
   await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Channels' }).click();

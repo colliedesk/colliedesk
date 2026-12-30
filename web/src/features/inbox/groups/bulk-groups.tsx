@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import type { BulkConversationChanges } from '../../../api/client';
 import { groupsQuery, inUse } from '../../../api/groups';
 import type { Conversation, TeamMember } from '../../../api/schemas';
+import { assigneeNames } from '../../../lib/assignee-names';
 import { useHolds } from '../../../lib/permissions-context';
 import { UserIcon, UsersIcon } from '../../../ui/icons';
 import { ActionMenu } from '../action-menu';
@@ -32,6 +33,7 @@ export function BulkAssign(props: BulkAssignProps) {
 
 function Menus({ selected, agents, currentAgentId, busy, onApply, children }: BulkAssignProps) {
   const holds = useHolds();
+  const names = assigneeNames(agents);
   const used = inUse(useQuery(groupsQuery).data?.items);
   const box = useRef<HTMLDivElement>(null);
   // The menus go back to their short lists each time they close.
@@ -51,7 +53,7 @@ function Menus({ selected, agents, currentAgentId, busy, onApply, children }: Bu
     {within ? <ActionMenu<string | null> className="grp-pick" label={bulkActionMessages.assignTo} icon={<UserIcon />} disabled={busy} onToggle={reset}
       onApply={(assignee) => onApply({ assignee_id: assignee })}>
       {(apply) => <PeopleChoices key={closed} group={within} currentAgentId={currentAgentId} onPick={apply}
-        people={agents.filter((agent) => !agent.deactivated_at).map((agent) => ({ id: agent.id, name: agent.display_name || agent.email }))} />}
+        people={agents.filter((agent) => !agent.deactivated_at).map((agent) => ({ id: agent.id, name: names.get(agent.id)!, fullName: agent.display_name }))} />}
     </ActionMenu> : children}
     {used.length > 0 && <ActionMenu<string | null> className="grp-pick" label={m.putInGroup} icon={<UsersIcon />} disabled={busy} onToggle={toGroups}
       onApply={(id) => {

@@ -15,6 +15,8 @@ import (
 type restMember struct {
 	ID            string        `json:"id"`
 	Email         string        `json:"email"`
+	FirstName     string        `json:"first_name"`
+	LastName      string        `json:"last_name"`
 	DisplayName   string        `json:"display_name"`
 	Roles         []restRoleRef `json:"roles"`
 	DeactivatedAt *time.Time    `json:"deactivated_at"`
@@ -186,13 +188,12 @@ func mySettingsSet(c *call, arguments map[string]any) (any, error) {
 		}
 		maps.Copy(answer, out.(map[string]any))
 	}
-	_, displayName := arguments["display_name"]
-	if _, publicName := arguments["public_name"]; displayName || publicName {
-		out, err := myDisplayNameSet(c, arguments)
+	if names := pick(arguments, "first_name", "last_name", "display_name", "public_name", "ask_name"); len(names) > 0 {
+		out, err := myNamesSet(c, names)
 		if err != nil {
 			return nil, err
 		}
-		maps.Copy(answer, out.(map[string]any))
+		maps.Copy(answer, out)
 	}
 	for _, step := range steps {
 		value, given := arguments[step.key]
@@ -206,7 +207,7 @@ func mySettingsSet(c *call, arguments map[string]any) (any, error) {
 		answer[step.key] = out[step.field]
 	}
 	if len(answer) == 0 {
-		return nil, &toolError{"Nothing to change. Give timezone, display_name, public_name, sla_alert_email, mention_email, results_email or trial_emails."}
+		return nil, &toolError{"Nothing to change. Give timezone, first_name, last_name, display_name, public_name, ask_name, sla_alert_email, mention_email, results_email or trial_emails."}
 	}
 	return answer, nil
 }
@@ -221,30 +222,39 @@ func myTimezoneSet(c *call, arguments map[string]any) (any, error) {
 	return map[string]any{"your_timezone": agent.TimezoneOverride}, nil
 }
 
-// myDisplayNameSet sends display_name and public_name, each only when given, in one call; it answers
-// the names given.
-func myDisplayNameSet(c *call, arguments map[string]any) (any, error) {
-	body, answer := map[string]any{}, map[string]any{}
-	for _, key := range []string{"display_name", "public_name"} {
+// pick is the arguments given among keys.
+func pick(arguments map[string]any, keys ...string) map[string]any {
+	picked := map[string]any{}
+	for _, key := range keys {
 		if value, given := arguments[key]; given {
-			body[key] = value
+			picked[key] = value
 		}
 	}
+	return picked
+}
+
+// myNamesSet sends the names given in one call and answers each as stored, with the display name whenever a
+// first, last or display name was given: it may have started from the other two.
+func myNamesSet(c *call, names map[string]any) (map[string]any, error) {
 	var agent restAgent
-	if err := c.send(http.MethodPatch, "/api/v1/agents/me/display-name", body, &agent); err != nil {
+	if err := c.send(http.MethodPatch, "/api/v1/agents/me/display-name", names, &agent); err != nil {
 		return nil, err
 	}
-	if _, given := body["display_name"]; given {
-		answer["your_display_name"] = agent.DisplayName
+	answer := map[string]any{}
+	if len(pick(names, "first_name", "last_name", "display_name")) > 0 {
+		answer["your_first_name"], answer["your_last_name"], answer["your_display_name"] = agent.FirstName, agent.LastName, agent.DisplayName
 	}
-	if _, given := body["public_name"]; given {
+	if _, given := names["public_name"]; given {
 		answer["your_public_name"] = agent.PublicName
+	}
+	if ask, given := names["ask_name"]; given {
+		answer["ask_name"] = ask
 	}
 	return answer, nil
 }
 
-// memberByEmailOrID finds a team member of this workspace, deactivated ones included, by id, email
-// or display name. A display name two members share is refused with their emails, so a call never
+// memberByEmailOrID finds a team member of this workspace, deactivated ones included, by id, email,
+// first name or display name. A name two members share is refused with their emails, so a call never
 // acts on someone other than the person it named.
 func (c *call) memberByEmailOrID(value string) (restMember, error) {
 	var page struct {
@@ -259,7 +269,7 @@ func (c *call) memberByEmailOrID(value string) (restMember, error) {
 		if member.ID == value || strings.EqualFold(member.Email, value) {
 			return member, nil
 		}
-		if member.DisplayName != "" && strings.EqualFold(member.DisplayName, value) {
+		if value != "" && (strings.EqualFold(member.DisplayName, value) || strings.EqualFold(member.FirstName, value)) {
 			named = append(named, member)
 		}
 	}
@@ -278,16 +288,15 @@ func (c *call) memberByEmailOrID(value string) (restMember, error) {
 
 // memberView is a team member as the tools show it: names, never only ids.
 func memberView(member restMember) map[string]any {
-	return map[string]any{"id": member.ID, "email": member.Email, "display_name": member.DisplayName,
+	return map[string]any{"id": member.ID, "email": member.Email, "first_name": member.FirstName, "last_name": member.LastName, "display_name": member.DisplayName,
 		"roles": roleNames(member.Roles), "active": member.DeactivatedAt == nil, "public_name": member.PublicName}
 }
 
 func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
 	args, err := decodeArguments[struct {
-		Member      string  `json:"member"`
-		DisplayName *string `json:"display_name"`
-		Active      *bool   `json:"active"`
-		ReassignTo  string  `json:"reassign_to"`
+		Member     string `json:"member"`
+		Active     *bool  `json:"active"`
+		ReassignTo string `json:"reassign_to"`
 	}](arguments)
 	if err != nil {
 		return nil, err
@@ -301,12 +310,12 @@ func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
 	if args.ReassignTo != "" && (args.Active == nil || *args.Active) {
 		return nil, &toolError{"reassign_to goes with active: false: it names who takes over the conversations of a member you deactivate."}
 	}
-	publicName, withPublicName := arguments["public_name"]
-	if args.DisplayName == nil && args.Active == nil && !withPublicName {
+	body := pick(arguments, "first_name", "last_name", "display_name", "public_name", "active")
+	if len(body) == 0 {
 		if withRoles {
 			return memberRolesSet(c, arguments)
 		}
-		return nil, &toolError{"Nothing to change. Give display_name, public_name, active, roles, add_roles or remove_roles."}
+		return nil, &toolError{"Nothing to change. Give first_name, last_name, display_name, public_name, active, roles, add_roles or remove_roles."}
 	}
 	member, err := c.memberByEmailOrID(args.Member)
 	if err != nil {
@@ -320,16 +329,6 @@ func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
 		if _, err := memberRolesSet(c, roles); err != nil {
 			return nil, err
 		}
-	}
-	body := map[string]any{}
-	if args.DisplayName != nil {
-		body["display_name"] = *args.DisplayName
-	}
-	if withPublicName {
-		body["public_name"] = publicName
-	}
-	if args.Active != nil {
-		body["active"] = *args.Active
 	}
 	if args.ReassignTo != "" {
 		target, err := c.memberByEmailOrID(args.ReassignTo)

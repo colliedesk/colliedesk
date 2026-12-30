@@ -204,10 +204,12 @@ func tagsList(c *call, _ map[string]any) (any, error) {
 }
 
 type agentRow struct {
-	ID    string   `json:"id"`
-	Name  string   `json:"name"`
-	Email string   `json:"email"`
-	Roles []string `json:"roles"`
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	FirstName string   `json:"first_name,omitempty"`
+	LastName  string   `json:"last_name,omitempty"`
+	Email     string   `json:"email"`
+	Roles     []string `json:"roles"`
 }
 
 func agentsList(c *call, _ map[string]any) (any, error) {
@@ -217,7 +219,7 @@ func agentsList(c *call, _ map[string]any) (any, error) {
 	}
 	rows := make([]agentRow, len(agents))
 	for index, agent := range agents {
-		rows[index] = agentRow{ID: agent.ID, Name: agentName(agent), Email: agent.Email, Roles: roleNames(agent.Roles)}
+		rows[index] = agentRow{ID: agent.ID, Name: agentName(agent), FirstName: agent.FirstName, LastName: agent.LastName, Email: agent.Email, Roles: roleNames(agent.Roles)}
 	}
 	return map[string]any{"agents": rows, "count": len(rows)}, nil
 }

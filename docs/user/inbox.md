@@ -249,7 +249,7 @@ rest.
 pick it. Ticking several values of one filter shows conversations with any of them; each filter you add narrows the
 list further. The menu stays inside the screen and scrolls by itself when its filters do not fit.
 - **Priority**: Urgent, High, Normal, Low.
-- **Assignee**: **Me**, each other teammate, or **Unassigned**.
+- **Assignee**: **Me**, each other teammate by [first name](team.md#set-your-first-and-last-name), or **Unassigned**.
 - **Group**: **My groups**, each [group](groups.md), or **No group**. The sidebar's **Groups** section opens
   one group's conversations. In a conversation with a group, **Assignee** lists that group's people first,
   and moving an open or pending conversation away from its assignee's group
@@ -553,7 +553,7 @@ In the details pane (**Show details** on a narrower screen):
   (and, where it asks for ratings, **Resolved and Closed ask for a rating by email.**); untick it and the
   status you pick is set quietly, with no rating request.
 - **Priority**: Urgent, High, Normal, Low.
-- **Assignee**: **Me** first, then each teammate, then **Unassigned**.
+- **Assignee**: **Me** first, then each teammate by [first name](team.md#set-your-first-and-last-name), then **Unassigned**.
 - **Tags**: see [Tags](tags.md).
 - A change shows the value you picked at once, while it saves. If it cannot be saved, a message under the
   row says so (**Priority not saved. Try again.**) and the row shows the value the conversation still has.

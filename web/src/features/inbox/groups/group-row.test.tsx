@@ -18,7 +18,7 @@ const ann = person(1, 'Ann Lee');
 const bob = person(2, 'Bob Tran');
 const sam = person(3, 'Sam Lee');
 const emi = person(4, 'Emi Sato');
-const agents = [ann, bob, sam, emi].map((each) => ({ id: each.id, display_name: each.name, email: each.email, deactivated_at: null }));
+const agents = [ann, bob, sam, emi].map((each) => ({ id: each.id, first_name: '', display_name: each.name, email: each.email, deactivated_at: null }));
 const group = (n: number, name: string, members: ReturnType<typeof person>[], extra: Record<string, unknown> = {}) => ({
   id: uuid(100 + n), name, description: '', mine: false, archived_at: null, member_count: members.length, members, waiting: [], open_conversations: null, conversations: null, imported_from: null,
   updated_at: '2026-12-25T10:00:00Z', ...extra,
@@ -165,7 +165,7 @@ describe('assigning within the group', () => {
   });
 
   test('more than eight people get a search, and a press from it keeps the menu open', async () => {
-    const many = Array.from({ length: 8 }, (_, index) => ({ id: uuid(20 + index), display_name: `Person ${index}`, email: 'p@acme.example', deactivated_at: null }));
+    const many = Array.from({ length: 8 }, (_, index) => ({ id: uuid(20 + index), first_name: '', display_name: `Person ${index}`, email: 'p@acme.example', deactivated_at: null }));
     api.agents.mockResolvedValue({ items: [...agents, ...many] });
     const { onUpdate } = renderFields();
     await screen.findByLabelText('Assignee Unassigned', { selector: 'summary' });
@@ -300,4 +300,25 @@ describe('a move that unassigns', () => {
     await move();
     expect(await screen.findByRole('alert')).toHaveTextContent('Group not saved. Try again.');
   });
+});
+
+test('the Assignee menu of a group names people by first name, by display name the two who share one', async () => {
+  const named = (each: ReturnType<typeof person>, first_name: string) => ({ id: each.id, first_name, display_name: each.name, email: each.email, deactivated_at: null });
+  api.agents.mockResolvedValue({ items: [named(ann, 'Ann'), named(bob, 'Bob'), named(sam, 'Sam'), named(emi, 'sam')] });
+  renderFields({ conversation: conversation({ assignee_id: bob.id }) });
+  await screen.findByLabelText('Assignee Bob', { selector: 'summary' });
+  const menu = open('Assignee Bob');
+  fireEvent.click(within(menu).getByRole('button', { name: 'Someone outside Billing…' }));
+  expect(options(menu)).toEqual(['Me', 'Bob', 'Emi Sato', 'Sam Lee', 'Unassigned']);
+});
+
+test('a person listed by first name is still found by their full name', async () => {
+  const many = Array.from({ length: 12 }, (_, index) => ({ id: uuid(20 + index), first_name: `Pat${index}`, display_name: `Pat${index} Stone`, email: `pat${index}@acme.example`, deactivated_at: null }));
+  api.agents.mockResolvedValue({ items: [...many, { id: emi.id, first_name: 'Emi', display_name: 'Emi Sato', email: emi.email, deactivated_at: null }] });
+  renderFields({ conversation: conversation() });
+  await screen.findByLabelText('Assignee Unassigned', { selector: 'summary' });
+  const menu = open('Assignee Unassigned');
+  fireEvent.click(within(menu).getByRole('button', { name: 'Someone outside Billing…' }));
+  fireEvent.change(within(menu).getByRole('searchbox'), { target: { value: 'sato' } });
+  expect(options(menu)).toEqual(['Emi', 'Unassigned']);
 });

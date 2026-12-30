@@ -5,6 +5,7 @@ import type { TeamMember, Conversation, ConversationOrigin, SettableStatus, Tag 
 import { formatDate } from '../../lib/format-date';
 import { clockLine, rowDue, slaOf } from '../../lib/sla';
 import { useMinuteNow } from '../../lib/use-now';
+import { assigneeNames } from '../../lib/assignee-names';
 import { messages } from '../../messages';
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, UserIcon } from '../../ui/icons';
 import { ActionMenu } from './action-menu';
@@ -149,8 +150,9 @@ export function DetailsPanel({ conversation, agents, tags, onUpdate, onAddTag, o
   const priority = edits.shown('priority', conversation?.priority ?? 'normal');
   const assignee = edits.shown('assignee', conversation?.assignee_id ?? '');
   const holder = agents.find((agent) => agent.id === assignee);
+  const names = assigneeNames(agents);
   const assigneeName = !assignee ? messages.unassigned : assignee === currentAgentId ? messages.assignToMe
-    : holder ? holder.display_name || holder.email : messages.anotherTeammate;
+    : holder ? names.get(holder.id) : messages.anotherTeammate;
   const update = (field: Field, key: string, value: unknown, changes: UpdateConversationRequest) =>
     conversation && onUpdate && edits.save(field, key, value, () => onUpdate(conversation.id, changes));
   const createTag = () => {
@@ -165,7 +167,7 @@ export function DetailsPanel({ conversation, agents, tags, onUpdate, onAddTag, o
           {/* The signed-in agent is Me, first; teammates follow and Unassigned comes last, as in the Filter menu. */}
           {currentAgentId && <option value={currentAgentId}>{messages.assignToMe}</option>}
           {agents.filter((agent) => agent.id !== currentAgentId && (!agent.deactivated_at || agent.id === conversation?.assignee_id)).map((agent) =>
-            <option key={agent.id} value={agent.id}>{agent.display_name || agent.email}{agent.deactivated_at ? ` ${messages.deactivatedSuffix}` : ''}</option>)}
+            <option key={agent.id} value={agent.id}>{names.get(agent.id)}{agent.deactivated_at ? ` ${messages.deactivatedSuffix}` : ''}</option>)}
           {/* Without the team list (team:read) a teammate's name is unknown here; the choice still shows who holds it. */}
           {!readsTeam && conversation?.assignee_id && conversation.assignee_id !== currentAgentId && <option value={conversation.assignee_id}>{messages.anotherTeammate}</option>}
           <option value="">{messages.unassigned}</option>

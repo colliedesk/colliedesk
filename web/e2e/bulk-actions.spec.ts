@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
-import { expectIdentityVisible } from './support/browser';
+import { expectIdentityVisible, sayNotNow } from './support/browser';
 import { databaseURL, goEnv, servers } from './support/cli';
 
 const baseURL = servers.main;
@@ -24,6 +24,7 @@ async function signInWithThreeConversations(page: Page, { workspaceName = 'Bulk 
   await page.goto(pairingURL);
   await page.getByRole('button', { name: 'Continue to Colliedesk' }).click();
   await expect(page).toHaveURL(`${baseURL}/`);
+  await sayNotNow(page);
 
   const headers = { Origin: baseURL };
   const contact = await (await page.request.post(`${baseURL}/api/v1/contacts`, {

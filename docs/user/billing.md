@@ -30,9 +30,9 @@ Every new cloud workspace starts a 14-day free trial with every feature, for up 
 - Sign-up is limited to 3 new workspaces per network address per day.
 - Coming from the website's Founding link, a visitor who is not signed in goes straight to sign-up,
   which says the plan they came for: under the title, "$99 every 3 months · up to 10 agents · 30-day
-  money-back guarantee". They enter their work email and the emailed code, name the workspace, and pay.
+  money-back guarantee". They enter their work email and the emailed code, give their first name, name the workspace, and pay.
   The button reads **Create workspace and continue to payment**, and the payment window opens as soon as
-  the workspace exists. The workspace name is the only answer the form needs; the three questions of
+  the workspace exists. Their first name and the workspace name are the only answers the form needs; the three questions of
   [sign-in](sign-in.md#create-a-workspace-hosted-cloud) wait under "Tell us about your team (optional)".
   The plan rides in the sign-in address, so it survives the identity provider's round trip; opening
   the plain sign-in page later in the same tab (the website's **Log in**) is a normal sign-in again.
@@ -40,7 +40,7 @@ Every new cloud workspace starts a 14-day free trial with every feature, for up 
   trial as usual: no payment window opens. The browser remembers the plan they came for (for a day, in
   that tab), so **Buy Team 25** in the banner, **Plan and billing** and the locked page show the Team 25
   card first, marked **Your pick**. Any other `plan` value is ignored. The sign-up form asks for the
-  workspace name only here too.
+  names only here too.
 - Everyone with `billing:manage` (the admins) gets an email three days before the trial ends and another on the day it ends, in the workspace's
   timezone (the day starts at its midnight). It gives the end date and time, says that the workspace locks,
   that nothing is deleted and that export stays available, and links to **Plan and billing**. Each of them

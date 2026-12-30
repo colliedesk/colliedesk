@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { knownChannels } from '../../api/schemas';
+import { assigneeNames } from '../../lib/assignee-names';
 import { messages } from '../../messages';
 import { FilterIcon, SortIcon } from '../../ui/icons';
 import { listOf } from '../../lib/inbox-query-edit';
@@ -77,6 +78,7 @@ type ListFilter = 'priority' | 'assignee' | 'tag' | 'channel' | 'channel_id' | '
 
 function FilterPanel(props: FilterPartProps & { opened: boolean }) {
   const { query, tags, agents, currentAgentId, opened } = props;
+  const names = assigneeNames(agents);
   const { set, change } = changeOf(props);
   // A reply AI sent leaves its conversation Pending: the list of replies to check shows every status.
   const toCheck = (on: boolean) => { const next = { ...query, status: 'all' }; if (on) next.ai_to_check = true; else delete next.ai_to_check; change(next); };
@@ -105,7 +107,7 @@ function FilterPanel(props: FilterPartProps & { opened: boolean }) {
       <fieldset><legend>{text.priority}</legend>{priorities.map((value) => check('priority', value, messages.priorities[value]))}</fieldset>
       <fieldset><legend>{text.assignee}</legend>
         {check('assignee', 'me', messages.assignToMe)}
-        {agents.filter((agent) => !agent.deactivated_at && agent.id !== currentAgentId).map((agent) => check('assignee', agent.id, agent.display_name || agent.email))}
+        {agents.filter((agent) => !agent.deactivated_at && agent.id !== currentAgentId).map((agent) => check('assignee', agent.id, names.get(agent.id)!))}
         {check('assignee', 'unassigned', messages.unassigned)}
       </fieldset>
       <GroupFilter value={listOf(query, 'group')} opened={opened} onChange={(values) => set('group', values.join(','))} />

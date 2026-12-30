@@ -564,7 +564,7 @@ export interface paths {
         put?: never;
         /**
          * Start a cloud trial
-         * @description Creates a workspace on a 14 day trial with the verified email of the identity provider's bearer token as its first admin, and signs that person in (session cookie, as for the cloud exchange). The route exists only on the hosted cloud, where cloud sign-in and billing are both configured; everywhere else it answers 404. One trial per mailbox: the email is lowercased, a `+tag` is dropped and Gmail dots are ignored, so `Ana.B+x@gmail.com` and `anab@googlemail.com` are the same person. At most 3 sign-ups per client address in a rolling 24 hours. The web form also asks what the team wants first (`goal`), the person's `role` and where they heard of Colliedesk (`source`); each is optional, is stored with the workspace and is counted with the trial. A value outside its list answers 400 `invalid_request` and creates nothing. `attribution` carries the post or ad the sign-in link came from; values the server does not accept are dropped instead.
+         * @description Creates a workspace on a 14 day trial with the verified email of the identity provider's bearer token as its first admin, and signs that person in (session cookie, as for the cloud exchange). The route exists only on the hosted cloud, where cloud sign-in and billing are both configured; everywhere else it answers 404. One trial per mailbox: the email is lowercased, a `+tag` is dropped and Gmail dots are ignored, so `Ana.B+x@gmail.com` and `anab@googlemail.com` are the same person. At most 3 sign-ups per client address in a rolling 24 hours. The web form also asks what the team wants first (`goal`), the person's `role` and where they heard of Colliedesk (`source`); each is optional, is stored with the workspace and is counted with the trial. A value outside its list answers 400 `invalid_request` and creates nothing. `attribution` carries the post or ad the sign-in link came from; values the server does not accept are dropped instead. `first_name` and `last_name` name the person, and are optional here (the web form requires the first name). With a first name, `display_name` starts as both together.
          */
         post: operations["signUpCloud"];
         delete?: never;
@@ -582,7 +582,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Redeems a one-time link (pairing, invite or hand-off) for a session. On a workspace's own host `<slug>.<HELP_CENTER_DOMAIN>` only that workspace's links are accepted; another workspace's link is refused like an invalid one and stays unused. An invite signs someone new in only while the person responsible for it (who made it, or last sent it again) is active and holds every permission of its roles; otherwise 401 `invalid_link`, with a message to ask an admin for a new invite. 401 `invalid_link` means the link itself does not sign in: unknown, used, expired, revoked, or not for this person, role or host, without saying which; the same call is refused again. A failure of the server is a 500, which says nothing about the link. */
+        /** @description Redeems a one-time link (pairing, invite or hand-off) for a session. On a workspace's own host `<slug>.<HELP_CENTER_DOMAIN>` only that workspace's links are accepted; another workspace's link is refused like an invalid one and stays unused. An invite signs someone new in only while the person responsible for it (who made it, or last sent it again) is active and holds every permission of its roles; otherwise 401 `invalid_link`, with a message to ask an admin for a new invite. 401 `invalid_link` means the link itself does not sign in: unknown, used, expired, revoked, or not for this person, role or host, without saying which; the same call is refused again. A failure of the server is a 500, which says nothing about the link. With an invite, `first_name` and `last_name` name the person who joins; both are optional here (the web form requires the first name). With a first name, a person without a `display_name` gets both together as one. A name that is not valid answers 400 and the link stays unused. Other links ignore both. */
         post: operations["redeemLink"];
         delete?: never;
         options?: never;
@@ -2778,7 +2778,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Change a member's display name, public name or active state; send at least one of `display_name`, `public_name` and `active`. Roles change with `PUT /api/v1/agents/{id}/roles` (a `role` here is refused with 400). The caller needs `team:manage_roles` and every permission the member holds (403 `member_outranks_you`), and the workspace keeps at least one active member with the Admin role (409 `last_admin`). Deactivating an agent, in one transaction: sets `deactivated_at`, revokes the agent's sessions and unused sign-in links and invites, and moves the agent's open and pending conversations to `reassign_to` (to Unassigned when it is absent). Resolved and closed conversations keep their assignee. A deactivated agent cannot sign in and holds no seat. Reactivating clears `deactivated_at`, takes a seat again and does not restore assignments; the agent signs in through a new link. Sending the state an agent already has changes nothing. `public_name` is the name customers see on the help center articles the member wrote, when a help center shows authors (`show_author`); a deactivated member's articles keep showing it. Deactivating also revokes their unused sign-in links, the invites to their email and the invites they are responsible for; a waiting email of one is not sent. */
+        /** @description Change a member's first name, last name, display name, public name or active state; send at least one of `first_name`, `last_name`, `display_name`, `public_name` and `active`. The names follow the rules of `PATCH /api/v1/agents/me/display-name`. Roles change with `PUT /api/v1/agents/{id}/roles` (a `role` here is refused with 400). The caller needs `team:manage_roles` and every permission the member holds (403 `member_outranks_you`), and the workspace keeps at least one active member with the Admin role (409 `last_admin`). Deactivating an agent, in one transaction: sets `deactivated_at`, revokes the agent's sessions and unused sign-in links and invites, and moves the agent's open and pending conversations to `reassign_to` (to Unassigned when it is absent). Resolved and closed conversations keep their assignee. A deactivated agent cannot sign in and holds no seat. Reactivating clears `deactivated_at`, takes a seat again and does not restore assignments; the agent signs in through a new link. Sending the state an agent already has changes nothing. `public_name` is the name customers see on the help center articles the member wrote, when a help center shows authors (`show_author`); a deactivated member's articles keep showing it. Deactivating also revokes their unused sign-in links, the invites to their email and the invites they are responsible for; a waiting email of one is not sent. */
         patch: operations["updateAgent"];
         trace?: never;
     };
@@ -2949,7 +2949,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** @description Set the display name of the agent signed in (or the person an agent token acts as). It is shown instead of the email address in the team list, on assignments and on notes. An empty string clears it, and the email address is shown again. `public_name` is the name customers see on the help center articles you wrote, when a help center shows authors (`show_author`); null or an empty string clears it and `display_name` is shown; it is never an email address. Send at least one of the two; a field left out stays as it is. */
+        /** @description Set the names of the agent signed in (or the person an agent token acts as). `first_name` is what the team sees in the assignee list; two teammates who share it show by `display_name` there. `display_name` is the full name shown instead of the email address in the team list and on notes. When it is empty and there is a first name, it becomes the first and last name together (the first name alone when both are longer than 80 characters); once set, a later change of the first or last name leaves it as it is. An empty string clears a name; without a first name and a display name the email address is shown. `ask_name: false` is the person's "Not now" when the web app asks for a name (`ask_name` of `GET /api/v1/auth/me`): it does not ask again, on any device, until `true` is sent. Sending any of the three names answers that question too. `public_name` is the name customers see on the help center articles you wrote, when a help center shows authors (`show_author`); null or an empty string clears it and `display_name` is shown; it is never an email address. Send at least one of the fields; a field left out stays as it is. */
         patch: operations["updateAgentDisplayName"];
         trace?: never;
     };
@@ -12111,12 +12111,19 @@ export interface components {
             id: string;
             /** Format: email */
             email: string;
+            /** @description What the team sees in the assignee list; empty until the person gives one. */
+            first_name: string;
+            /** @description Empty when there is none. */
+            last_name: string;
+            /** @description The full name; empty until there is one, and then the email address is shown. */
             display_name: string;
             /** @description The roles the person holds: Admin first, then Agent, then by name. */
             roles: components["schemas"]["RoleRef"][];
             timezone_override: string | null;
             public_name: components["schemas"]["PublicName"];
         };
+        /** @description A person's first or last name. Leading and trailing spaces are removed; the rest may be at most 80 characters and may not hold control characters or text-direction overrides. An empty string clears it. */
+        PersonNameInput: string;
         /** @description Leading and trailing spaces are removed; the rest may be at most 80 characters and may not hold control characters or text-direction overrides. An empty string clears the name. */
         DisplayNameInput: string;
         /** @description The name customers see on the help center articles the member wrote, when a help center shows authors (`show_author`). Null: the display name is shown, unless it is empty or looks like an email address, and then no author is shown. An email address is never shown. */
@@ -12128,6 +12135,11 @@ export interface components {
             id: string;
             /** Format: email */
             email: string;
+            /** @description What the team sees in the assignee list; empty until the person gives one. */
+            first_name: string;
+            /** @description Empty when there is none. */
+            last_name: string;
+            /** @description The full name; empty until there is one, and then the email address is shown. */
             display_name: string;
             roles: components["schemas"]["RoleRef"][];
             /** @description The caller may change this member (roles, names, active): holds team:manage_roles and every permission the member holds. */
@@ -12205,6 +12217,8 @@ export interface components {
         Me: {
             /** @description True when this agent hid the setup guide in the inbox. */
             setup_guide_hidden: boolean;
+            /** @description True when the web app asks the person signed in for their name: they have neither a first name nor a display name and were never asked. Always false for an agent token and in a sandbox. Saving a name, or `ask_name: false` on `PATCH /api/v1/agents/me/display-name`, ends it for good. */
+            ask_name: boolean;
             /** @description False when this agent turned off the emails from Chinh about the trial (PUT /api/v1/agents/me/trial-emails). */
             trial_emails: boolean;
             kb_list_columns: components["schemas"]["KBListColumns"];
@@ -19040,6 +19054,8 @@ export interface operations {
                     goal?: components["schemas"]["OnboardingGoal"];
                     role?: components["schemas"]["OnboardingRole"];
                     source?: components["schemas"]["OnboardingSource"];
+                    first_name?: components["schemas"]["PersonNameInput"];
+                    last_name?: components["schemas"]["PersonNameInput"];
                     timezone?: components["schemas"]["SignInTimezone"];
                     next?: components["schemas"]["SignInNext"];
                     attribution?: components["schemas"]["SignupAttribution"];
@@ -19100,6 +19116,8 @@ export interface operations {
                      * @enum {string}
                      */
                     session_type?: "cookie" | "bearer";
+                    first_name?: components["schemas"]["PersonNameInput"];
+                    last_name?: components["schemas"]["PersonNameInput"];
                     timezone?: components["schemas"]["SignInTimezone"];
                     next?: components["schemas"]["SignInNext"];
                 };
@@ -23979,6 +23997,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    first_name?: components["schemas"]["PersonNameInput"];
+                    last_name?: components["schemas"]["PersonNameInput"];
                     display_name?: components["schemas"]["DisplayNameInput"];
                     active?: boolean;
                     public_name?: components["schemas"]["PublicNameInput"];
@@ -24330,13 +24350,17 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    first_name?: components["schemas"]["PersonNameInput"];
+                    last_name?: components["schemas"]["PersonNameInput"];
                     display_name?: components["schemas"]["DisplayNameInput"];
                     public_name?: components["schemas"]["PublicNameInput"];
+                    /** @description False: the web app stops asking this person for a name. True: it may ask again. */
+                    ask_name?: boolean;
                 };
             };
         };
         responses: {
-            /** @description The agent with the new display name */
+            /** @description The agent with the new names */
             200: {
                 headers: {
                     [name: string]: unknown;

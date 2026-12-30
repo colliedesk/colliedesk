@@ -1,13 +1,24 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
-// redeemLink opens a one-time link the way a person does: open it, select Continue, land in the inbox.
-// redeemLink opens a one-time link and uses it: Continue on a pairing link's page, Join <workspace> on an
-// invite's page (which names the workspace before it is used).
-export async function redeemLink(page: Page, url: string): Promise<void> {
+// redeemLink opens a one-time link and uses it: Continue on a pairing link's page, Join <workspace> on an invite's page
+// (which names the workspace and asks for a first name before it is used). Someone who is then asked for a name says Not now.
+export async function redeemLink(page: Page, url: string, firstName = 'Robin'): Promise<void> {
   await page.goto(url);
-  await page.getByRole('button', { name: /^(Continue to Colliedesk|Join .+)$/ }).click();
+  const go = page.getByRole('button', { name: /^(Continue to Colliedesk|Join .+)$/ });
+  await expect(go).toBeVisible();
+  const name = page.getByRole('textbox', { name: 'First name' });
+  if (await name.count() > 0) await name.fill(firstName);
+  await go.click();
   await expect(page).toHaveURL(`${new URL(url).origin}/`);
+  await sayNotNow(page);
+}
+
+// sayNotNow answers What is your name? where the app asks it: the server says who is asked (ask_name).
+export async function sayNotNow(page: Page): Promise<void> {
+  await page.waitForURL((url) => url.pathname !== '/sign-in');
+  const me = await page.request.get(`${new URL(page.url()).origin}/api/v1/auth/me`);
+  if (((await me.json()) as { ask_name: boolean }).ask_name) await page.getByRole('button', { name: 'Not now' }).click();
 }
 
 // openQuickStart presses Quick start, beside the workspace name, and returns the checklist it opens under it.

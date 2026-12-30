@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { markSignInFormReady } from '../../lib/sign-in-ready';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { api, CloudWorkspaceChoiceError, InvalidRequestError, PlanLimitError, UnauthorizedError } from '../../api/client';
-import { NotAnAgentError } from '../../api/cloud-signup';
+import { api, InvalidRequestError, PlanLimitError, UnauthorizedError } from '../../api/client';
+import { CloudWorkspaceChoiceError, exchangeCloudSession, NotAnAgentError, signUpCloud } from '../../api/cloud-signup';
 import type { SignupAnswers } from '../../api/cloud-signup';
 import type { WorkspaceChoice } from '../../api/schemas';
 import { signInMessages } from './sign-in-messages';
@@ -14,6 +14,7 @@ import { preconnectClerk } from './clerk-appearance';
 import { InvitePage, LinkPageLoading } from './invite-page';
 import { clerkNeededNow } from './clerk-session-hint';
 import { CloudSignInStart, loadCloudSignIn } from './cloud-sign-in-start';
+import type { PersonName } from './name-fields';
 import { RedeemPage } from './redeem-page';
 import { useInviteOpened } from './use-invite-opened';
 
@@ -77,7 +78,7 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
   useEffect(() => {
     if (!token && (trial || buy) && clerkNeededNow({ hash: window.location.hash, cookie: document.cookie, workspace: workspaceSlug, anotherEmail })) void loadCloudSignIn().catch(() => undefined);
   }, [anotherEmail, token, trial, buy, workspaceSlug]);
-  const redeem = useMutation({ mutationFn: () => api.redeem(token, navigator.userAgent, next), onSuccess: (result) => goAfterSignIn(result) });
+  const redeem = useMutation({ mutationFn: (name: PersonName | undefined) => api.redeem(token, navigator.userAgent, next, name), onSuccess: (result) => goAfterSignIn(result) });
   // Only the server's 401 is about the link, and a refused link never works again. Any other failure (no network, a
   // server in trouble, too many tries from this address) leaves the link as good as it was.
   const refused = redeem.error instanceof UnauthorizedError;
@@ -97,7 +98,7 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
     setCloudPending(true);
     setCloudFailed(false);
     try {
-      await goAfterSignIn(await api.exchangeCloudSession(sessionToken, workspaceSlug, next, trial || undefined));
+      await goAfterSignIn(await exchangeCloudSession(sessionToken, workspaceSlug, next, trial || undefined));
     } catch (error) {
       if (error instanceof CloudWorkspaceChoiceError) {
         setWorkspaces(error.choices.workspaces);
@@ -116,7 +117,7 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
   }, [creating, goAfterSignIn, next, trial, workspaceSlug]);
   // A new team opens the setup flow, also when the sign-up continues on the workspace's own host.
   const signUp = useCallback(async (sessionToken: string, workspaceName: string, answers: Partial<SignupAnswers>) => {
-    await goAfterSignIn(await api.signUpCloud(sessionToken, workspaceName, answers, signUpNext), '/setup/about/agents');
+    await goAfterSignIn(await signUpCloud(sessionToken, workspaceName, answers, signUpNext), '/setup/about/agents');
   }, [goAfterSignIn, signUpNext]);
   const cloudConfig = config.data?.cloud_sign_in;
   const cloudOn = cloudConfig?.enabled === true && cloudConfig.publishable_key !== null;
@@ -138,11 +139,11 @@ export function RedeemRoute({ token, buy, trial = false, signedOut = false, next
   if (token && preview.isPending) return <LinkPageLoading />;
   if (token && preview.data) {
     return <InvitePage preview={preview.data} cloud={cloudConfig?.enabled === true} pending={redeem.isPending} failed={refused} notOpened={notOpened}
-      planLimited={planLimited} onJoin={() => redeem.mutate()} />;
+      planLimited={planLimited} onJoin={(name) => redeem.mutate(name)} />;
   }
   return <RedeemPage token={refused ? '' : token} refused={refused} notOpened={notOpened} cloudEnabled={cloudEnabled} hostedCloud={hostedCloud} signupEnabled={cloudEnabled && config.data?.signup.enabled === true} workspaces={workspaces}
     buying={buying} trial={trial} signingUp={signingUp} signedOut={signedOut && cloudEnabled} pending={redeem.isPending || cloudPending} failed={(redeem.isError && !refused) || cloudFailed} planLimited={planLimited}
-    onRedeem={() => redeem.mutate()} onSelectWorkspace={(slug) => { setOpening(slug); setWorkspaceSlug(slug); }}
+    onRedeem={() => redeem.mutate(undefined)} onSelectWorkspace={(slug) => { setOpening(slug); setWorkspaceSlug(slug); }}
     signedInEmail={chooserEmail} openingWorkspace={opening} creating={creating} onCreateWorkspace={trialAvailable ? () => setCreating(true) : undefined}
     onUseAnotherEmail={() => { setWorkspaces([]); setChooserEmail(undefined); setWorkspaceSlug(undefined); setAnotherEmail(true); setRound((count) => count + 1); }}
     cloudSignIn={cloudEnabled && <CloudSignInStart key={`${workspaceSlug ?? 'default'}-${round}-${creating}`} quick={hostedCloud && !creating} workspace={workspaceSlug} anotherEmail={anotherEmail}

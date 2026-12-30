@@ -47,6 +47,9 @@
 .settings-v2 .settings-rows > .field > .field-inline { grid-column: 1 / -1; }
 .settings-v2 .settings-rows > :is(.form-row, .field) > .field > span:first-child,
 .settings-v2 .settings-rows > .field > :is(label, .field-label):first-child { color: var(--text-1); font-size: var(--fs-ui); font-weight: 500; line-height: 20px; }
+/* A label with one quiet line under it that says who sees the field. */
+.settings-v2 .settings-rows .row-label { display: flex; flex-direction: column; min-width: 0; }
+.settings-v2 .settings-rows .row-label > small { color: var(--text-3); font-size: var(--fs-small); font-weight: 400; line-height: 16px; }
 .settings-v2 .settings-rows > .field > .input-with-actions select { width: 100%; }
 .settings-v2 .settings-rows > .field > .segmented { border: 0; background: var(--surface-2); }
 .settings-v2 .settings-rows > .field > .segmented label { min-height: var(--control); padding: 0 var(--space-3); }

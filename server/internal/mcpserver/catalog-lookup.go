@@ -70,7 +70,7 @@ func agentsListSpec() Spec {
 		Description: `List the people on the support team who can own a conversation, with the name and email to use in colliedesk_conversation_update (assignee).`,
 		REST:        []string{"GET /api/v1/agents"},
 		Input:       noArguments,
-		Output:      `{"type":"object","required":["agents","count"],"properties":{"agents":{"type":"array","items":{"type":"object","required":["id","name","email","roles"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"email":{"type":"string"},"roles":{"type":"array","items":{"type":"string"},"description":"Names of the roles they hold."}}}},"count":{"type":"integer"}}}`,
+		Output:      `{"type":"object","required":["agents","count"],"properties":{"agents":{"type":"array","items":{"type":"object","required":["id","name","email","roles"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"first_name":{"type":"string","description":"What the team calls them in the assignee list."},"last_name":{"type":"string"},"email":{"type":"string"},"roles":{"type":"array","items":{"type":"string"},"description":"Names of the roles they hold."}}}},"count":{"type":"integer"}}}`,
 		run:         agentsList,
 	}
 }

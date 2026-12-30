@@ -41,6 +41,7 @@ async function startsFromTheTrialLink(browser: Browser, teams: string[]) {
   await expect(page.getByRole('button', { name: names[0] })).toBeEnabled();
 
   await create.click();
+  await page.getByRole('textbox', { name: 'First name' }).fill('Ada');
   await page.getByLabel('Workspace name').fill(`Second ${suffix}`);
   await page.getByRole('button', { name: 'Start free trial' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'About your team' })).toBeVisible();

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { beforeEach, expect, test, vi } from 'vitest';
+import type { TeamMember } from '../../api/schemas';
 import type { InboxQuery } from '../../lib/inbox-query';
 import { permissionsOf, rolesOf } from '../../test-roles';
 import { InboxFilters } from './inbox-filters';
@@ -15,7 +16,7 @@ const billing = { id: '33333333-3333-4333-8333-333333333333', name: 'Billing', c
 const vip = { id: '44444444-4444-4444-8444-444444444444', name: 'VIP', color: '#64748b' };
 const tags = [billing, vip];
 // Ann is the signed-in agent; Bo is her teammate.
-const ann = { id: '22222222-2222-4222-8222-222222222222', email: 'ann@example.com', display_name: 'Ann', roles: rolesOf('agent'), manageable: true, timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0 };
+const ann = { id: '22222222-2222-4222-8222-222222222222', email: 'ann@example.com', first_name: '', last_name: '', display_name: 'Ann', roles: rolesOf('agent'), manageable: true, timezone_override: null, public_name: null, deactivated_at: null, last_active_at: null, open_conversations: 0 };
 const bo = { ...ann, id: '99999999-9999-4999-8999-999999999999', email: 'bo@example.com', display_name: 'Bo' };
 
 // The workspace's channels and saved views, as the sidebar lists them: they name the place the list is in.
@@ -24,9 +25,9 @@ const mailbox = { id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', name: 'support@nor
 const urgentView = { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', name: 'Urgent', filters: { priority: ['urgent' as const] } };
 
 // Filters follows the query it is given, like the inbox does with the address.
-function Harness({ initial = {}, onChange, dueSort, counts, views }: { initial?: InboxQuery; onChange?: (query: InboxQuery) => void; dueSort?: string; counts?: Partial<Record<string, number>>; views?: ReactNode }) {
+function Harness({ initial = {}, onChange, dueSort, counts, views, team = [ann, bo] }: { team?: TeamMember[]; initial?: InboxQuery; onChange?: (query: InboxQuery) => void; dueSort?: string; counts?: Partial<Record<string, number>>; views?: ReactNode }) {
   const [query, setQuery] = useState<InboxQuery>(initial);
-  return <InboxFilters tags={tags} agents={[ann, bo]} currentAgentId={ann.id} timezone="Asia/Ho_Chi_Minh" query={query} dueSort={dueSort} counts={counts} views={views}
+  return <InboxFilters tags={tags} agents={team} currentAgentId={ann.id} timezone="Asia/Ho_Chi_Minh" query={query} dueSort={dueSort} counts={counts} views={views}
     channels={[zalo, mailbox]} savedViews={[urgentView]} onChange={(next) => { setQuery(next); onChange?.(next); }} />;
 }
 
@@ -664,4 +665,15 @@ test('a rating filter from Reports or a saved view shows its chips, counted, and
   expect(onChange).toHaveBeenLastCalledWith({ status: 'all', satisfaction: 'none', rated_after: '2026-11-22T00:00:00Z', rated_before: '2026-11-29T00:00:00Z' });
   const menu = await openMenu();
   expect(within(menu).queryByRole('group', { name: 'Rating' })).not.toBeInTheDocument();
+});
+
+test('the assignee filter and its chip name teammates by first name, and by display name the two who share one', async () => {
+  const mai = { ...bo, first_name: 'Mai', display_name: 'Mai Tran' };
+  const long = { ...bo, id: '99999999-9999-4999-8999-999999999991', email: 'lp@example.com', first_name: 'Long', display_name: 'Phạm Long' };
+  const other = { ...bo, id: '99999999-9999-4999-8999-999999999992', email: 'lt@example.com', first_name: 'Long', display_name: 'Trần Long' };
+  render(<Harness team={[ann, long, other, mai]} initial={{ assignee: `${mai.id},${other.id}` }} />);
+  const menu = await openMenu();
+  expect(within(within(menu).getByRole('group', { name: 'Assignee' })).getAllByRole('checkbox').map(labelOf)).toEqual(['Me', 'Phạm Long', 'Trần Long', 'Mai', 'Unassigned']);
+  expect(await screen.findByRole('button', { name: /Mai$/ })).toHaveAccessibleName(expect.not.stringContaining('Mai Tran'));
+  expect(screen.getByRole('button', { name: /Trần Long$/ })).toBeInTheDocument();
 });
