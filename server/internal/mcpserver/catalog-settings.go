@@ -115,15 +115,15 @@ func mySettingsSetSpec() Spec {
 		REST: []string{"PATCH /api/v1/agents/me/timezone", "PATCH /api/v1/agents/me/display-name", "PATCH /api/v1/agents/me/sla-alerts",
 			"PATCH /api/v1/agents/me/mention-email", "PATCH /api/v1/agents/me/results-email", "PUT /api/v1/agents/me/trial-emails"},
 		Input: `{"type":"object","additionalProperties":false,"properties":{"timezone":{"type":["string","null"],"maxLength":64,"description":"null follows the workspace timezone."},` +
-			displayNameProperty + `,` + publicNameProperty + `,"ask_name":{"type":"boolean","description":"false: the web app stops asking them for a name."},"sla_alert_email":{"type":"boolean"},"mention_email":{"type":"boolean"},"results_email":{"type":"boolean"},"trial_emails":{"type":"boolean"}}}`,
+			personNameProperties + `,` + publicNameProperty + `,"ask_name":{"type":"boolean","description":"false: the web app stops asking them for a name."},"sla_alert_email":{"type":"boolean"},"mention_email":{"type":"boolean"},"results_email":{"type":"boolean"},"trial_emails":{"type":"boolean"}}}`,
 		Output: `{"type":"object","properties":{"your_timezone":{"type":["string","null"]},"your_first_name":{"type":"string"},"your_last_name":{"type":"string"},"your_display_name":{"type":"string","description":"Empty when cleared."},"your_public_name":{"type":["string","null"]},"ask_name":{"type":"boolean"},` +
 			`"sla_alert_email":{"type":"boolean"},"mention_email":{"type":"boolean"},"results_email":{"type":"boolean"},"trial_emails":{"type":"boolean"}}}`,
 		run: mySettingsSet,
 	}
 }
 
-// displayNameProperty is the three names a team member has: first, last and the full one.
-const displayNameProperty = `"first_name":{"type":"string","maxLength":80},"last_name":{"type":"string","maxLength":80},"display_name":{"type":"string","maxLength":80,"description":"Shown instead of the email address. Spaces at the ends are removed; an empty string clears it."}`
+// personNameProperties are the three names a team member has: first, last and the full one.
+const personNameProperties = `"first_name":{"type":"string","maxLength":80},"last_name":{"type":"string","maxLength":80},"display_name":{"type":"string","maxLength":80,"description":"Shown instead of the email address. Spaces at the ends are removed; an empty string clears it."}`
 
 // publicNameProperty is the name customers see on the help center articles a member wrote.
 const publicNameProperty = `"public_name":{"type":["string","null"],"maxLength":80,"description":"Shown to customers on articles they wrote when the help center shows authors. No @; null or an empty string uses display_name."}`
@@ -140,7 +140,7 @@ func teamMemberUpdateSpec() Spec {
 			`Roles, by name: the whole list in roles, or add_roles and remove_roles to change only those. Everyone keeps at least one role. You may give or take only roles whose every permission ` +
 			`you hold; the last active member with Admin keeps it. Agent tokens of the member that follow a role taken away stop at once, and start again when it is given back.`,
 		REST: []string{"PATCH /api/v1/agents/{id}", "PUT /api/v1/agents/{id}/roles", "GET /api/v1/agents"},
-		Input: `{"type":"object","additionalProperties":false,"required":["member"],"properties":{` + memberProperty + `,` + displayNameProperty + `,` + publicNameProperty + `,` +
+		Input: `{"type":"object","additionalProperties":false,"required":["member"],"properties":{` + memberProperty + `,` + personNameProperties + `,` + publicNameProperty + `,` +
 			`"active":{"type":"boolean"},` +
 			`"reassign_to":{"type":"string","maxLength":254,"description":"With active false: the email, name or id of the member who takes over the open conversations."},` +
 			`"roles":{"type":"array","minItems":1,"maxItems":50,"items":{"type":"string","minLength":1,"maxLength":60},"description":"The whole list of role names they should hold."},` +

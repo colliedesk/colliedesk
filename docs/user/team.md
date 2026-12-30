@@ -15,8 +15,9 @@ the focus back on the button; Esc does not leave Settings while the menu is open
 
 Your team sees your **first name** where work is assigned: the **Assignee** list of a conversation, the
 **Assignee** filter and its chip, and **Assign to** on several conversations. Two teammates with the same first
-name show there by display name, and so does a first name that reads as another teammate's display name. Without
-a first name the display name shows, and without either the email address. Everywhere else (the team list, notes,
+name show there by display name, and so does a first name that reads as another teammate's display name. When
+the display names match too, the email address shows. Without a first name the display name shows, and without
+either the email address. Everywhere else (the team list, notes,
 the timeline, reports) a person shows by display name.
 
 - Colliedesk asks for your first and last name when you [create a workspace](sign-in.md#create-a-workspace-hosted-cloud)

@@ -1,15 +1,21 @@
 interface Teammate { id: string; email: string; first_name: string; display_name: string; deactivated_at: string | null }
 
 // assigneeNames names each teammate, by id, where a conversation is assigned or filtered by assignee: their first
-// name, or their display name when another active teammate reads the same, or without a first name. Without either it
-// is their email. "Me" and "Unassigned" are the list's own words. Everywhere else a person shows by display name.
+// name, or their display name when another active teammate reads the same, or without a first name. Without either, or
+// when the display names match too, it is their email, which nobody shares. "Me" and "Unassigned" are the list's own
+// words. Everywhere else a person shows by display name.
 export function assigneeNames(team: readonly Teammate[]): Map<string, string> {
-  const people = team.map((person) => {
+  let people = team.map((person) => {
     const full = person.display_name.trim() || person.email;
-    const short = person.first_name.trim() || full;
-    // One name typed in another case, or as letter plus mark instead of one character, is the same name.
-    return { ...person, full, short, key: short.normalize('NFC').toLowerCase() };
+    return { ...person, names: [person.first_name.trim() || full, full, person.email] };
   });
-  return new Map(people.map((person) =>
-    [person.id, people.some((other) => other !== person && !other.deactivated_at && other.key === person.key) ? person.full : person.short]));
+  for (;;) {
+    const alike = people.filter((person) => person.names.length > 1
+      && people.some((other) => other.id !== person.id && !other.deactivated_at && key(other.names[0]) === key(person.names[0])));
+    if (alike.length === 0) return new Map(people.map((person) => [person.id, person.names[0]]));
+    people = people.map((person) => alike.includes(person) ? { ...person, names: person.names.slice(1) } : person);
+  }
 }
+
+// One name typed in another case, or as letter plus mark instead of one character, is the same name.
+const key = (name = '') => name.normalize('NFC').toLowerCase();

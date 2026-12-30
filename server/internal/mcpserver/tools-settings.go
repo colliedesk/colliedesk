@@ -181,12 +181,12 @@ func mySettingsSet(c *call, arguments map[string]any) (any, error) {
 		{"trial_emails", http.MethodPut, "/api/v1/agents/me/trial-emails", "subscribed"},
 	}
 	answer := map[string]any{}
-	if _, given := arguments["timezone"]; given {
-		out, err := myTimezoneSet(c, arguments)
-		if err != nil {
-			return nil, err
+	// The names and the timezone are the values a person types, so they are what the API refuses. A timezone that is
+	// no timezone goes first and the names before any other: a refused one then leaves the rest unchanged.
+	if zone, typed := arguments["timezone"].(string); typed {
+		if _, err := time.LoadLocation(zone); err != nil || zone == "" || zone == "Local" {
+			return myTimezoneSet(c, arguments)
 		}
-		maps.Copy(answer, out.(map[string]any))
 	}
 	if names := pick(arguments, "first_name", "last_name", "display_name", "public_name", "ask_name"); len(names) > 0 {
 		out, err := myNamesSet(c, names)
@@ -194,6 +194,13 @@ func mySettingsSet(c *call, arguments map[string]any) (any, error) {
 			return nil, err
 		}
 		maps.Copy(answer, out)
+	}
+	if _, given := arguments["timezone"]; given {
+		out, err := myTimezoneSet(c, arguments)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(answer, out.(map[string]any))
 	}
 	for _, step := range steps {
 		value, given := arguments[step.key]

@@ -24,3 +24,12 @@ test('someone who left never makes a teammate lose their first name, and shows b
 test('a first name that reads as another teammate\'s display name gives way too', () => {
   expect(shown(person('new', 'Long', 'Phạm Long'), person('old', '', 'Long'))).toEqual(['Phạm Long', 'Long']);
 });
+
+test('two teammates whose display names match too show by email, and never the same line twice', () => {
+  expect(shown(person('pham', 'Long', 'Long'), person('tran', 'Long', ' long '), person('mai', 'Mai', 'Mai Tran')))
+    .toEqual(['pham@northwind.example', 'tran@northwind.example', 'Mai']);
+  expect(shown(person('a', '', 'Ola Berg'), person('b', '', 'Ola Berg'))).toEqual(['a@northwind.example', 'b@northwind.example']);
+  // The display name that tells two people apart can itself be a third person's first name.
+  expect(shown(person('x', 'Long', 'Mai'), person('y', 'Long', 'Phạm Long'), person('z', 'Mai', 'Mai Tran')))
+    .toEqual(['x@northwind.example', 'Phạm Long', 'Mai Tran']);
+});

@@ -49,6 +49,28 @@ func TestFirstAndLastNameTools(t *testing.T) {
 	}
 }
 
+// A call that is refused for a name or for a timezone changes neither: the caller fixes it and sends it again.
+func TestARefusedNameOrTimezoneStoresNothing(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Whole Call Desk", "admin@whole-call.example.com")
+	session := e.connect(w.draft, "")
+	e.ok(session, "colliedesk_my_settings_set", map[string]any{"timezone": "Europe/Berlin", "first_name": "Ada"})
+	for _, refused := range []map[string]any{
+		{"timezone": "Asia/Tokyo", "first_name": "Line\nbreak"},
+		{"timezone": "Asia/Tokyo", "display_name": "Line\nbreak"},
+		{"timezone": "Mars/Olympus", "first_name": "Eve"},
+		{"timezone": "Local", "first_name": "Eve"},
+	} {
+		e.fails(session, "colliedesk_my_settings_set", refused)
+		if got := e.ok(session, "colliedesk_workspace_settings_get", nil); got["your_timezone"] != "Europe/Berlin" {
+			t.Errorf("%v was refused, but the timezone is now %v", refused, got["your_timezone"])
+		}
+		if got := e.ok(session, "colliedesk_agents_list", nil); at(t, got, "agents", 0, "first_name") != "Ada" {
+			t.Errorf("%v was refused, but the first name is now %v", refused, at(t, got, "agents", 0, "first_name"))
+		}
+	}
+}
+
 // The web app shows a teammate by first name, so a person tells their agent that name. Two teammates who
 // share it are never guessed between.
 func TestATeammateIsFoundByFirstName(t *testing.T) {
