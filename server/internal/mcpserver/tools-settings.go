@@ -144,6 +144,9 @@ func workspaceSettingsUpdate(c *call, arguments map[string]any) (any, error) {
 	if !named && !timezone && !rated {
 		return nil, &toolError{"Nothing to change. Give timezone (an IANA name such as Europe/Berlin), ratings (true or false), name, or several."}
 	}
+	if err := refusedValue(arguments); err != nil {
+		return nil, err
+	}
 	out := map[string]any{}
 	if named {
 		if err := c.send(http.MethodPatch, "/api/v1/workspace/name", map[string]any{"name": arguments["name"]}, &workspace); err != nil {
@@ -167,8 +170,32 @@ func workspaceSettingsUpdate(c *call, arguments map[string]any) (any, error) {
 	return out, nil
 }
 
+// refusedValue checks the names and the timezone of a call that takes several requests, by the API's own rules,
+// before the first one: a value the API would refuse then leaves everything else in the call unsaved too.
+func refusedValue(arguments map[string]any) error {
+	for _, field := range []string{"first_name", "last_name", "display_name"} {
+		if value, typed := arguments[field].(string); typed {
+			if _, refusal := domain.PersonName(field, value); refusal != "" {
+				return &toolError{refusal}
+			}
+		}
+	}
+	if value, typed := arguments["public_name"].(string); typed {
+		if _, refusal := domain.PublicName(value); refusal != "" {
+			return &toolError{refusal}
+		}
+	}
+	if zone, typed := arguments["timezone"].(string); typed && !domain.ValidTimezone(zone) {
+		return &toolError{"timezone must be a valid IANA name, such as Europe/Berlin."}
+	}
+	return nil
+}
+
 // mySettingsSet changes each personal setting it is given, one REST call each, and answers the stored values.
 func mySettingsSet(c *call, arguments map[string]any) (any, error) {
+	if err := refusedValue(arguments); err != nil {
+		return nil, err
+	}
 	steps := []struct {
 		key    string
 		method string
@@ -317,9 +344,22 @@ func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
 		}
 		return nil, &toolError{"Nothing to change. Give first_name, last_name, display_name, public_name, active, roles, add_roles or remove_roles."}
 	}
+	if err := refusedValue(arguments); err != nil {
+		return nil, err
+	}
 	member, err := c.memberByEmailOrID(args.Member)
 	if err != nil {
 		return nil, err
+	}
+	if args.ReassignTo != "" {
+		target, err := c.memberByEmailOrID(args.ReassignTo)
+		if err != nil {
+			return nil, err
+		}
+		if target.DeactivatedAt != nil || target.ID == member.ID {
+			return nil, &toolError{"reassign_to must be another active member of this workspace. List them with colliedesk_agents_list."}
+		}
+		body["reassign_to"] = target.ID
 	}
 	if withRoles {
 		// Roles first, by id: they are checked before anything is saved, so a refused role change
@@ -329,13 +369,6 @@ func teamMemberUpdate(c *call, arguments map[string]any) (any, error) {
 		if _, err := memberRolesSet(c, roles); err != nil {
 			return nil, err
 		}
-	}
-	if args.ReassignTo != "" {
-		target, err := c.memberByEmailOrID(args.ReassignTo)
-		if err != nil {
-			return nil, err
-		}
-		body["reassign_to"] = target.ID
 	}
 	c.notFound = "No team member " + args.Member + " in this workspace. List them with colliedesk_agents_list."
 	var updated restMember

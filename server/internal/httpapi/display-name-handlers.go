@@ -3,38 +3,11 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/colliedesk/colliedesk/server/internal/auth"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/store"
 )
-
-// normalizeDisplayName trims raw and reports whether the result may be stored. An empty result is
-// valid: it clears the name, and the email address is shown again. Control characters and the
-// text-direction overrides are refused, so a name cannot break a line or reorder the text around it.
-func normalizeDisplayName(raw string) (string, bool) {
-	name := strings.TrimSpace(raw)
-	if !utf8.ValidString(name) || utf8.RuneCountInString(name) > domain.MaxPersonNameRunes {
-		return "", false
-	}
-	for _, r := range name {
-		if unicode.IsControl(r) || (r >= '‪' && r <= '‮') || (r >= '⁦' && r <= '⁩') {
-			return "", false
-		}
-	}
-	return name, true
-}
-
-// personNameRule follows the name of a refused field.
-const personNameRule = " must be a string of at most 80 characters without control characters; send an empty string to clear it."
-
-const publicNameInvalid = "public_name must be a string of at most 80 characters without control characters; send null or an empty string to clear it."
-
-// publicNameEmail refuses an address as a public name: customers see it on the help center.
-const publicNameEmail = "A public name is shown to customers; write a name, not an email address."
 
 // publicNameOf reads a public_name field: absent is not set, null or an empty string clears it, and a
 // name is checked as a display name is and may not hold "@". The message says why it is refused.
@@ -47,14 +20,11 @@ func publicNameOf(raw json.RawMessage) (store.Optional[string], string) {
 	}
 	var value string
 	if err := json.Unmarshal(raw, &value); err != nil {
-		return store.Optional[string]{}, publicNameInvalid
+		return store.Optional[string]{}, domain.PublicNameInvalid
 	}
-	name, ok := normalizeDisplayName(value)
-	if !ok {
-		return store.Optional[string]{}, publicNameInvalid
-	}
-	if strings.Contains(name, "@") {
-		return store.Optional[string]{}, publicNameEmail
+	name, refusal := domain.PublicName(value)
+	if refusal != "" {
+		return store.Optional[string]{}, refusal
 	}
 	if name == "" {
 		return store.Optional[string]{Set: true}, ""
@@ -83,9 +53,9 @@ func agentNamesOf(person personNameInput, display *string, public json.RawMessag
 		if *field.value == nil {
 			continue
 		}
-		name, ok := normalizeDisplayName(**field.value)
-		if !ok {
-			return store.AgentNames{}, field.name + personNameRule
+		name, refusal := domain.PersonName(field.name, **field.value)
+		if refusal != "" {
+			return store.AgentNames{}, refusal
 		}
 		*field.value = &name
 	}
@@ -113,7 +83,7 @@ func (a *API) updateAgentDisplayName(response http.ResponseWriter, request *http
 		personNameInput
 	}
 	if err := decodeJSON(request, &input); err != nil || (input.DisplayName == nil && input.PublicName == nil && input.FirstName == nil && input.LastName == nil && input.AskName == nil) {
-		writeError(response, http.StatusBadRequest, "invalid_request", "Send first_name, last_name, display_name, public_name or ask_name (true or false). A name"+personNameRule)
+		writeError(response, http.StatusBadRequest, "invalid_request", "Send first_name, last_name, display_name, public_name or ask_name (true or false). "+domain.PersonNameInvalid("A name"))
 		return
 	}
 	names, refusal := agentNamesOf(input.personNameInput, input.DisplayName, input.PublicName)

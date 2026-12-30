@@ -49,6 +49,73 @@ func TestFirstAndLastNameTools(t *testing.T) {
 	}
 }
 
+// A call that is refused for a name or for a timezone changes neither: the caller fixes it and sends it again.
+func TestARefusedNameOrTimezoneStoresNothing(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Whole Call Desk", "admin@whole-call.example.com")
+	session := e.connect(w.draft, "")
+	e.ok(session, "colliedesk_my_settings_set", map[string]any{"timezone": "Europe/Berlin", "first_name": "Ada"})
+	for _, refused := range []map[string]any{
+		{"timezone": "Asia/Tokyo", "first_name": "Line\nbreak"},
+		{"timezone": "Asia/Tokyo", "display_name": "Line\nbreak"},
+		{"timezone": "Mars/Olympus", "first_name": "Eve"},
+		{"timezone": "Local", "first_name": "Eve"},
+	} {
+		e.fails(session, "colliedesk_my_settings_set", refused)
+		if got := e.ok(session, "colliedesk_workspace_settings_get", nil); got["your_timezone"] != "Europe/Berlin" {
+			t.Errorf("%v was refused, but the timezone is now %v", refused, got["your_timezone"])
+		}
+		if got := e.ok(session, "colliedesk_agents_list", nil); at(t, got, "agents", 0, "first_name") != "Ada" {
+			t.Errorf("%v was refused, but the first name is now %v", refused, at(t, got, "agents", 0, "first_name"))
+		}
+	}
+}
+
+// A name that is refused must not leave a role given or taken by the same call.
+func TestARefusedMemberNameChangesNoRole(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Whole Member Desk", "admin@whole-member.example.com")
+	joinTeam(t, e, w, "agent@whole-member.example.com")
+	admin := e.connect(w.adminTier, "")
+	member := func() string {
+		found := e.ok(admin, "colliedesk_agents_list", nil)
+		for _, person := range found["agents"].([]any) {
+			if person := person.(map[string]any); person["email"] == "agent@whole-member.example.com" {
+				return stringify(map[string]any{"roles": person["roles"], "first": person["first_name"], "last": person["last_name"], "display": person["display_name"]})
+			}
+		}
+		t.Fatal("the member is not listed")
+		return ""
+	}
+	before := member()
+	joinTeam(t, e, w, "gone@whole-member.example.com")
+	e.ok(admin, "colliedesk_team_member_update", map[string]any{"member": "gone@whole-member.example.com", "active": false})
+	for _, target := range []string{"nobody@whole-member.example.com", "gone@whole-member.example.com", "agent@whole-member.example.com"} {
+		message := e.fails(admin, "colliedesk_team_member_update", map[string]any{"member": "agent@whole-member.example.com", "add_roles": []string{"Admin"}, "active": false, "reassign_to": target})
+		if after := member(); after != before {
+			t.Errorf("reassign_to %s was refused (%s), but the member is now %s, want %s", target, message, after, before)
+		}
+	}
+	for field, value := range map[string]string{"first_name": "Line\nbreak", "last_name": "Line\nbreak", "display_name": "Line\nbreak", "public_name": "a@b.example"} {
+		message := e.fails(admin, "colliedesk_team_member_update", map[string]any{"member": "agent@whole-member.example.com", "add_roles": []string{"Admin"}, field: value})
+		if after := member(); after != before {
+			t.Fatalf("%s was refused (%s), but the member is now %s, want %s", field, message, after, before)
+		}
+	}
+}
+
+func TestARefusedTimezoneDoesNotRenameTheWorkspace(t *testing.T) {
+	e := newEnv(t)
+	w := e.newWorkspace("Kept Desk", "admin@kept-desk.example.com")
+	admin := e.connect(w.adminTier, "")
+	for _, zone := range []string{"Mars/Olympus", "Local", ""} {
+		e.fails(admin, "colliedesk_workspace_settings_update", map[string]any{"name": "Renamed Desk", "timezone": zone})
+		if got := e.ok(admin, "colliedesk_workspace_settings_get", nil); at(t, got, "workspace", "name") != "Kept Desk" {
+			t.Fatalf("timezone %q was refused, but the workspace is now %v", zone, got["workspace"])
+		}
+	}
+}
+
 // The web app shows a teammate by first name, so a person tells their agent that name. Two teammates who
 // share it are never guessed between.
 func TestATeammateIsFoundByFirstName(t *testing.T) {
