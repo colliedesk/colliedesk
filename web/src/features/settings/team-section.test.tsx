@@ -365,6 +365,31 @@ test('saving one name leaves the names the teammate set meanwhile, and the form 
   expect(onRename).toHaveBeenLastCalledWith(sma.id, { public_name: 'Sam O.' });
 });
 
+test.each([
+  ['gives themself a full name', { first_name: '', last_name: '', display_name: '' }, { first_name: 'Samuel', last_name: 'Okafor', display_name: 'Samuel Okafor' }, 'Sam Okafor', { first_name: 'Sam', display_name: 'Sam Okafor' }],
+  ['picks another display name', {}, { display_name: 'Sammy O.' }, 'Sammy O.', { first_name: 'Sam' }],
+])('a first name typed while the teammate %s keeps what the teammate set', (_, before, meanwhile, shown, sent) => {
+  const onRename = vi.fn();
+  const team = (person: TeamMember) => <TeamSection members={[admin, person]} currentAgentId={admin.id} canManage timezone="UTC" onRename={onRename} />;
+  const person = { ...sma, ...before };
+  const { rerender } = render(team(person));
+  openMenu(person.display_name || person.email); fireEvent.click(screen.getByRole('menuitem', { name: /^Rename / }));
+  fireEvent.change(screen.getByRole('textbox', { name: /^First name of / }), { target: { value: 'Sam' } });
+  rerender(team({ ...person, ...meanwhile }));
+  expect(screen.getByRole('textbox', { name: /^Display name of / })).toHaveValue(shown);
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(onRename).toHaveBeenLastCalledWith(sma.id, sent);
+});
+
+test('a display name that follows can be cleared by hand and stays cleared', () => {
+  const { onRename, box, type, save } = renameSma({ ...sma, first_name: '', last_name: '', display_name: '' });
+  type('First name', 'Sam');
+  type('Display name', '');
+  expect(box('Display name')).toHaveValue('');
+  save();
+  expect(onRename).toHaveBeenLastCalledWith(sma.id, { first_name: 'Sam', display_name: '' });
+});
+
 test('a name typed back to what it was is no change', () => {
   const { box, type } = renameSma(sma);
   type('First name', 'Sam');

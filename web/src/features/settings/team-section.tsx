@@ -233,28 +233,29 @@ const parts = [
 function RenameForm({ member, onCancel, onSave }: { member: TeamMember; onCancel: () => void; onSave: (names: RenameNames) => Promise<unknown> | void }) {
   const [failed, setFailed] = useState<string>();
   const saved = { first_name: member.first_name, last_name: member.last_name, display_name: member.display_name, public_name: member.public_name ?? '' };
+  // A display name that reads as the first and last name follows them, so a typo is corrected once; one written another
+  // way (family name first) stays. It is worked out from the names as they are now, never kept as if it had been typed.
+  const displayFor = (names: Partial<typeof saved>) => saved.display_name.trim() === fullName(saved.first_name, saved.last_name)
+    ? fullName(names.first_name ?? saved.first_name, names.last_name ?? saved.last_name) : saved.display_name;
   // The typed names are one unsaved change of the page: the bar names it, it survives a tab switch, and leaving the page
-  // asks first. The draft (draft ids after "rename:" are member ids) holds only the names that were changed, so the
-  // others stay what the server has. The form stays open with the names and the server's words until the server took them.
-  const [typed, setTyped] = useSettingsDraft<Partial<typeof saved>>(`rename:${member.id}`, {}, { label: settingsMessages.teamRenameName(nameOf(member)), save: async ({ public_name, ...names }) => {
+  // asks first. The draft (draft ids after "rename:" are member ids) holds only the names typed, so the others stay
+  // what the server has. The form stays open with the names and the server's words until the server took them.
+  const [typed, setTyped] = useSettingsDraft<Partial<typeof saved>>(`rename:${member.id}`, {}, { label: settingsMessages.teamRenameName(nameOf(member)), save: async (names) => {
     setFailed(undefined);
-    const trimmed = Object.fromEntries(Object.entries(names).map(([key, value]) => [key, value.trim()]));
-    try { await onSave({ ...trimmed, ...(public_name === undefined ? {} : { public_name: public_name.trim() || null }) }); } catch (error) {
+    const now = { ...saved, display_name: displayFor(names), ...names };
+    const changed = Object.entries(now).filter(([key, value]) => key in names || value !== saved[key as keyof typeof saved]).map(([key, value]) => [key, value.trim() || (key === 'public_name' ? null : '')]);
+    try { await onSave(Object.fromEntries(changed)); } catch (error) {
       setFailed(error instanceof InvalidRequestError || error instanceof PlanLimitError ? error.message : messages.settingsActionFailed);
       throw error;
     }
   } });
-  const draft = { ...saved, ...typed };
+  const draft = { ...saved, display_name: displayFor(typed), ...typed };
   const saveChanges = useSaveChanges();
   const change = (next: Partial<typeof saved>) => {
     setFailed(undefined);
-    setTyped(Object.fromEntries(Object.entries({ ...typed, ...next }).filter(([key, value]) => value !== saved[key as keyof typeof saved])));
-  };
-  // A display name that still reads as the first and last name follows them, so a typo is corrected once; one written
-  // another way (family name first) stays.
-  const changePart = (next: Partial<Pick<typeof saved, 'first_name' | 'last_name'>>) => {
-    const now = { ...draft, ...next };
-    change(draft.display_name.trim() === fullName(draft.first_name, draft.last_name) ? { ...next, display_name: fullName(now.first_name, now.last_name) } : next);
+    const names = { ...typed, ...next };
+    const untyped = { ...saved, display_name: displayFor(names) };
+    setTyped(Object.fromEntries(Object.entries(names).filter(([key, value]) => value !== untyped[key as keyof typeof saved])));
   };
   const cancel = () => { setTyped({}); onCancel(); };
   // A browser sends a form of several fields on Enter only through a submit button, and Save is on the page's bar.
@@ -275,7 +276,7 @@ function RenameForm({ member, onCancel, onSave }: { member: TeamMember; onCancel
         const id = `team-${key}-${member.id}`;
         return <div key={key} className="field"><label htmlFor={id}>{label}</label>
           <input id={id} aria-label={of(name)} value={draft[key]} maxLength={displayNameMaxLength} autoComplete="off" autoFocus={index === 0} aria-describedby={`${id}-hint`}
-            onChange={(event) => changePart({ [key]: event.target.value })} onKeyDown={keys} />
+            onChange={(event) => change({ [key]: event.target.value })} onKeyDown={keys} />
           <small id={`${id}-hint`}>{hint}</small></div>;
       })}
       <div className="field"><label htmlFor={displayId}>{settingsMessages.displayName}</label>
