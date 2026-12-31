@@ -156,8 +156,9 @@ func describeCandidates(ctx context.Context, tx pgx.Tx, workspaceID string, cand
 
 // A mention as a chat channel writes it in a message: the person's id on the channel ("[@2435403143937537556]").
 var (
-	// cutMention is one whose end was cut off with the text it stood in.
-	cutMention    = regexp.MustCompile(`\s*\[@[^\[\]\s]*$`)
+	// cutMention is one at the end of a text that was cut before its end, by the channel (a subject), by AI's limits or
+	// by the query. Its id is digits, so words a person typed after "[@" stay.
+	cutMention    = regexp.MustCompile(`\s*\[@[0-9]+$`)
 	mentionMark   = regexp.MustCompile(`\[@([^\[\]\s]{1,200})\]`)
 	channelUserID = regexp.MustCompile(`^[0-9]{6,}$`)
 )
@@ -170,6 +171,7 @@ const unknownMention = "@someone"
 func nameMentions(ctx context.Context, tx pgx.Tx, workspaceID, channel string, texts []*string) error {
 	var ids []string
 	for _, text := range texts {
+		*text = cutMention.ReplaceAllString(*text, "")
 		for _, mark := range mentionMark.FindAllStringSubmatch(*text, -1) {
 			if !slices.Contains(ids, mark[1]) {
 				ids = append(ids, mark[1])
@@ -210,22 +212,6 @@ func nameMentions(ctx context.Context, tx pgx.Tx, workspaceID, channel string, t
 	}
 	return nil
 }
-
-// cutText is a text the database cut to size characters. Its mentions are named between the two halves of the work:
-// dropCutMention first takes away a mention the cut left without its end, then fit keeps the text within size, which
-// a long name may have passed.
-type cutText struct {
-	text *string
-	size int
-}
-
-func (c cutText) dropCutMention() {
-	if len([]rune(*c.text)) >= c.size {
-		*c.text = cutMention.ReplaceAllString(*c.text, "")
-	}
-}
-
-func (c cutText) fit() { *c.text = clip(*c.text, c.size) }
 
 // cardTexts are the texts of a card a mention may stand in.
 func cardTexts(g *IntakeGathering) []*string {
@@ -271,7 +257,6 @@ func detailTexts(detail *IntakeGatheringDetail) []*string {
 func nameCardMentions(ctx context.Context, tx pgx.Tx, workspaceID string, cards []IntakeGathering) error {
 	byChannel := map[string][]*string{}
 	for i := range cards {
-		cutText{&cards[i].Preview, previewLength}.dropCutMention()
 		byChannel[cards[i].ChannelID] = append(byChannel[cards[i].ChannelID], cardTexts(&cards[i])...)
 	}
 	for channel, texts := range byChannel {
@@ -280,27 +265,22 @@ func nameCardMentions(ctx context.Context, tx pgx.Tx, workspaceID string, cards 
 		}
 	}
 	for i := range cards {
-		cutText{&cards[i].Preview, previewLength}.fit()
+		cards[i].Preview = clip(cards[i].Preview, previewLength)
 	}
 	return nil
 }
 
 // nameDetailMentions names the mentions of everything a card's detail shows.
 func nameDetailMentions(ctx context.Context, tx pgx.Tx, workspaceID string, detail *IntakeGatheringDetail) error {
-	cut := []cutText{{&detail.Preview, previewLength}}
-	for i := range detail.Candidates {
-		if last := detail.Candidates[i].LastMessage; last != nil {
-			cut = append(cut, cutText{&last.Body, candidateMessageLength})
-		}
-	}
-	for _, text := range cut {
-		text.dropCutMention()
-	}
 	if err := nameMentions(ctx, tx, workspaceID, detail.ChannelID, detailTexts(detail)); err != nil {
 		return err
 	}
-	for _, text := range cut {
-		text.fit()
+	// A name may be longer than the id it stands for.
+	detail.Preview = clip(detail.Preview, previewLength)
+	for i := range detail.Candidates {
+		if last := detail.Candidates[i].LastMessage; last != nil {
+			last.Body = clip(last.Body, candidateMessageLength)
+		}
 	}
 	return nil
 }
