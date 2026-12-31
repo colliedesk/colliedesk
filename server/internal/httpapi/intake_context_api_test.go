@@ -6,6 +6,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/colliedesk/colliedesk/server/internal/store"
 )
 
 // said writes a message in the desk's group g1 that is on no card, minutes from now, and returns its id.
@@ -279,5 +282,42 @@ func TestWhyAIDecidedACardHoldsNoRawMention(t *testing.T) {
 			!strings.Contains(body, `"preview":"thanks, see [@Tu"`) {
 			t.Errorf("%s: %d %s", path, response.Code, body)
 		}
+	}
+}
+
+// A channel cuts the subject it takes from a message (Zalo at 80 characters), so a mention may lose its end before it
+// is stored: no text of a card shows the half of an id, whoever cut it.
+func TestASubjectCutInsideAMentionShowsNoRawID(t *testing.T) {
+	d := newLevelDesk(t)
+	card := d.heldCard(t, d.workspaceA, d.chatA, "u1", "the labels are blank again")
+	const cut = " [@243540314393"
+	target := d.groupConversation(t, d.workspaceA, d.chatA, "Target"+cut, "open", 1)
+	runnerUp := d.groupConversation(t, d.workspaceA, d.chatA, "Runner"+cut, "open", 2)
+	d.aiSuggestion(t, d.workspaceA, card, "attach", target, runnerUp, "substantive", 1)
+	for _, path := range []string{"", "?detail=true", "/" + card} {
+		response := request(t, d.api, http.MethodGet, "/api/v1/intake/gatherings"+path, nil, d.adminA, nil)
+		if body := response.Body.String(); response.Code != http.StatusOK || strings.Contains(body, "[@") ||
+			!strings.Contains(body, `"target_subject":"Target"`) || !strings.Contains(body, `"runner_up_subject":"Runner"`) || path != "" && !strings.Contains(body, `"subject":"Target"`) {
+			t.Errorf("%s: %d %s", path, response.Code, body)
+		}
+	}
+}
+
+// What AI reads of a conversation a card may join is what a person last wrote there, never the channel's notice.
+func TestAIReadsWhatAPersonLastWroteInACandidate(t *testing.T) {
+	d := newLevelDesk(t)
+	card := d.heldCard(t, d.workspaceA, d.chatA, "u1", "the labels are blank again")
+	conversation := d.groupConversation(t, d.workspaceA, d.chatA, "Blank labels", "open", 1)
+	if _, err := d.pool.Exec(t.Context(), `INSERT INTO messages(workspace_id,conversation_id,kind,body,notice_kind,created_at)
+		VALUES($1,$2,'incoming','it prints nothing',NULL,now()-interval '3 minutes'),($1,$2,'outgoing','We received your request #1','received',now()-interval '2 minutes')`,
+		d.workspaceA, conversation); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := store.New(d.pool).IntakeSnapshotOf(t.Context(), d.workspaceA, card, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Candidates) != 1 || snapshot.Candidates[0].LastMessage != "it prints nothing" {
+		t.Fatalf("candidates = %+v", snapshot.Candidates)
 	}
 }

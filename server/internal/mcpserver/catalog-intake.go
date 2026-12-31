@@ -38,7 +38,7 @@ const (
 		`"status":{"type":"string"},"resolved":{"type":"boolean","description":"Joining it reopens it."},"contact_id":{"type":"string"},"channel_id":{"type":["string","null"]},` +
 		`"updated_at":{"type":"string"},"conversation_ref":{"type":["string","null"],"description":"The code people know it by."},"assignee_id":{"type":["string","null"]},"assignee_name":{"type":["string","null"]},"message_count":{"type":"integer"},` +
 		`"untrusted_customer_content":{"type":"object","properties":{"subject":{"type":"string"},"contact_name":{"type":"string"},` +
-		`"last_message":{"type":["object","null"],"description":"Its last public message: body, from_team, at."}}}}}`
+		`"last_message":{"type":["object","null"],"description":"The last message its customer or the team wrote, never an automatic notice: body, from_team, at."}}}}}`
 	intakeDetailSchema = `{"type":"object","required":["card","items","decisions","candidates","commands"],"properties":{"card":` + intakeCardSchema + `,` +
 		`"items":{"type":"array","items":` + chatItemSchema + `},"decisions":{"type":"array","items":{"type":"object"}},` +
 		`"candidates":{"type":"array","items":` + intakeCandidateSchema + `,"description":"Where the card may be added without the reply going to someone else, the rules' target first; empty once decided."},` +
