@@ -6,6 +6,7 @@ import { messages } from '../../messages';
 import { HelpTip } from '../../ui/help-tip';
 import { CandidateMessages, lastMessages } from './candidate-messages';
 import { followInput } from './ai-suggestion';
+import { onlyFileMarks } from './chat-body';
 import { QuestionThread } from './question-thread';
 import { reviewMessages as m } from './review-messages';
 
@@ -22,9 +23,9 @@ interface QuestionCardProps {
 // The other conversations shown before a press.
 const othersShown = 3;
 
-// subjectOf is the first line the customer wrote, without a command they typed in front of it.
+// subjectOf is the first line the customer wrote in words, without a command they typed in front of it.
 function subjectOf(items: ChatItem[], commands: string[]) {
-  const first = items.find((entry) => entry.role === 'customer' && entry.body.trim() !== '')?.body ?? '';
+  const first = items.find((entry) => entry.role === 'customer' && entry.body.trim() !== '' && !onlyFileMarks(entry.body))?.body ?? '';
   let line = first.split('\n').find((text) => text.trim() !== '')?.trim() ?? '';
   const command = commands.find((name) => line.toLowerCase() === name.toLowerCase() || line.toLowerCase().startsWith(`${name.toLowerCase()} `));
   if (command) line = line.slice(command.length).trim();

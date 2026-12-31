@@ -138,6 +138,17 @@ test('a new conversation takes the first line without the command typed first; b
   expect(values.onDecide).toHaveBeenLastCalledWith({ action: 'create', subject: 'The printer jams' });
 });
 
+test('a card that starts with a picture is named by the first words, or by nothing when there are none', () => {
+  const picture = chatItem({ body: '[picture]', files: [{ name: 'image-1', content_type: 'image/png', status: 'stored', size: 10, error: null }] });
+  const values = props({ item: detail({ candidates: [], items: [picture, chatItem({ id: uuid(2), body: 'Can I still edit this slip?' })] }) });
+  const { rerender } = render(view(values));
+  expect(screen.getByText('New conversation: Can I still edit this slip?')).toBeInTheDocument();
+  rerender(view({ ...values, item: detail({ candidates: [], item_count: 1, items: [picture] }) }));
+  expect(screen.getByText('New conversation')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Create conversation' }));
+  expect(values.onDecide).toHaveBeenCalledWith({ action: 'create' });
+});
+
 test('a person picks the command of a new conversation', () => {
   const values = show({ item: detail({ candidates: [] }) });
   fireEvent.click(screen.getByRole('button', { name: 'Change subject' }));
