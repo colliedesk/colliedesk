@@ -37,11 +37,3 @@ export function checkoutOpenedAfter(time: number): boolean {
     return false;
   }
 }
-
-export function clearPendingCheckout(): void {
-  try {
-    window.sessionStorage.removeItem(storageKey);
-  } catch {
-    // Nothing was stored.
-  }
-}
