@@ -128,4 +128,39 @@ test.describe('the page of a share link', () => {
     await expect(shared.locator('.results-row a[href*="result="]')).toHaveCount(0);
     await visitor.close();
   });
+
+  test('keeps one column width while it loads, when it fails and once loaded', async ({ page, browser }) => {
+    const suffix = uniqueSuffix();
+    await redeemLink(page, createWorkspace(`Reports Width ${suffix}`, `owner-${suffix}@example.com`));
+    await page.goto(`${servers.main}/results`);
+    await expect(page.getByText('Calculating…')).toHaveCount(0, { timeout: 90_000 });
+    const url = await shareLink(page);
+
+    const visitor = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const shared = await visitor.newPage();
+    const column = async () => {
+      const box = await shared.locator('main > :first-child').boundingBox();
+      return { x: Math.round(box!.x), width: Math.round(box!.width) };
+    };
+    let answer: 'hold' | 'fail' | 'pass' = 'hold';
+    let release = () => {};
+    const held = new Promise<void>((done) => { release = done; });
+    await shared.route(/\/api\/v1\/results\/shared$/, async (route) => {
+      if (answer === 'hold') await held;
+      return answer === 'fail' ? route.abort() : route.continue();
+    });
+    await shared.goto(url);
+    await expect(shared.locator('main[aria-busy="true"]')).toBeVisible();
+    const loading = await column();
+    answer = 'fail';
+    release();
+    await expect(shared.getByRole('button', { name: 'Try again' })).toBeVisible();
+    const failed = await column();
+    answer = 'pass';
+    await shared.getByRole('button', { name: 'Try again' }).click();
+    await expect(shared.getByRole('heading', { level: 1, name: /: support results$/ })).toBeVisible();
+    const loaded = await column();
+    expect({ loading, failed }).toEqual({ loading: loaded, failed: loaded });
+    await visitor.close();
+  });
 });

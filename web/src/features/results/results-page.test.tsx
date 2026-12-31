@@ -399,6 +399,11 @@ describe('ResultsPage', () => {
     expect(group).not.toContainElement(screen.getByRole('region', { name: 'Time by company' }));
   });
 
+  it('says the import uses the rules of this page, whatever stands above or below the row', () => {
+    renderPage({ results: young() });
+    expect(screen.getByText(/the same rules as this page/)).toBeVisible();
+  });
+
   it('leaves a share page as it is: no group of missing numbers for a visitor', () => {
     renderPage({ results: young(), shared: { workspace: 'Acme' } });
     expect(screen.queryByRole('group', { name: 'No numbers yet' })).toBeNull();
