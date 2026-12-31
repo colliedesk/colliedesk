@@ -200,6 +200,10 @@ jobs:
         if: ${{ !cancelled() && matrix.shard == strategy.job-total }}
         working-directory: web
         run: corepack pnpm typecheck
+      - name: No unused web file or export
+        if: ${{ !cancelled() && matrix.shard == strategy.job-total }}
+        working-directory: web
+        run: corepack pnpm knip
   # The browser tests outside onboarding, in shards: one job ran them in 48 of its 117 seconds
   # (run 39902604105) and set the end of the whole run. Each shard runs whole test files, which
   # e2e-shard.py balances by their measured time (.github/e2e-test-timings.json): Playwright's own
@@ -555,6 +559,8 @@ jobs:
       pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: No TODO without an issue number
+        run: sh .github/scripts/no-leftovers.sh
       - name: CI shard and elapsed-time contracts
         run: python3 tests/ci-tools-test.py
       - name: Background checks pass on their output and exit status

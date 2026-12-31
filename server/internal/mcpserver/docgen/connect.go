@@ -238,8 +238,7 @@ func TypeScript(data Data) string {
 	fmt.Fprintf(&b, "export const exampleOrigin = %s;\n", str(data.Origin))
 	fmt.Fprintf(&b, "export const mcpServerName = %s;\n", str(data.ServerName))
 	fmt.Fprintf(&b, "export const pluginMCPURL = %s;\n", str(data.PluginMCPURL))
-	fmt.Fprintf(&b, "export const tokenEnv = %s;\n", str(data.TokenEnv))
-	fmt.Fprintf(&b, "export const tokenPrefix = %s;\n\n", str(data.TokenPrefix))
+	fmt.Fprintf(&b, "export const tokenEnv = %s;\n\n", str(data.TokenEnv))
 	b.WriteString("export const connectHosts = [\n")
 	for _, host := range Hosts {
 		fmt.Fprintf(&b, "  { id: %s, name: %s, guide: %s },\n", str(host.ID), str(host.Name), str("https://colliedesk.com/docs/connect-"+host.ID))

@@ -5,7 +5,6 @@ export const exampleOrigin = "https://desk.example.com";
 export const mcpServerName = "colliedesk";
 export const pluginMCPURL = "https://app.colliedesk.com/mcp";
 export const tokenEnv = "COLLIEDESK_TOKEN";
-export const tokenPrefix = "cdk_agent_";
 
 export const connectHosts = [
   { id: "claude-code", name: "Claude Code", guide: "https://colliedesk.com/docs/connect-claude-code" },

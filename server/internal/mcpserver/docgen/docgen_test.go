@@ -90,7 +90,7 @@ func TestHostGuidesHoldValidJSONAndRealFileNames(t *testing.T) {
 	block := regexp.MustCompile("(?s)```json\n(.*?)```")
 	release := regexp.MustCompile(`releases/latest/download/((?:[A-Za-z0-9_.-]|\$\([a-z -]+\)|\$env:[A-Z_]+)+)`)
 	for path, body := range generated(t) {
-		if strings.Contains(body, mcpbridge.TokenPrefix) && !strings.Contains(path, "connect-snippets") {
+		if strings.Contains(body, mcpbridge.TokenPrefix) {
 			for _, line := range strings.Split(body, "\n") {
 				if strings.Contains(line, mcpbridge.TokenPrefix) && !strings.Contains(line, "`"+mcpbridge.TokenPrefix+"`") {
 					t.Errorf("%s holds what looks like a token: %q", filepath.Base(path), line)

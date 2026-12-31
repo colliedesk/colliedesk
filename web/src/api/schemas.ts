@@ -387,7 +387,6 @@ export const oauthClientSchema = z.object({
 }) satisfies z.ZodType<Generated<'OAuthClient'>>;
 export type OAuthClient = z.infer<typeof oauthClientSchema>;
 export const oauthAllowedSchema = z.object({ redirect_to: z.string() }) satisfies z.ZodType<JsonResponse<'allowOAuthClient', 200>>;
-export const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) }) satisfies z.ZodType<Generated<'Error'>>;
 // What an invite link is, read without using it (GET /api/v1/auth/invite-preview).
 export const invitePreviewSchema = z.object({
   state: z.enum(['pending', 'expired', 'revoked', 'used']), workspace_name: z.string(), invited_by: z.string().nullable(), email: z.string(),

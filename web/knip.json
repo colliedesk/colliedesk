@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "src/operator/main.tsx",
+    "vite.operator.config.ts",
+    "e2e/support/jwks-server.mjs",
+    "scripts/page-diff-run.mjs",
+    // Loaded as a lazy chunk, its functions called as members of the loaded module (resolve-toast.tsx);
+    // knip cannot follow that, so it would report all of them.
+    "src/features/inbox/resolve-toast-view.tsx"
+  ],
+  "project": ["src/**/*.{ts,tsx}", "e2e/**/*.{ts,mjs}", "scripts/**/*.mjs"],
+  "ignoreExportsUsedInFile": true
+}

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -12,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 //   POST /v4/oa/access_token        a token refresh     -> a new access and refresh token
 //   GET  /v3.0/oa/user/detail       a sender's profile  -> display_name from names (else Zalo's -213)
 //   GET  /v3.0/oa/group/listmember  a group's members   -> those in names
-// Any access token is taken. Its customer events come from the test itself, signed with signZaloEvent and
+// Any access token is taken. Its customer events come from the test itself, signed and
 // posted to the server's webhook (POST /api/v1/channels/zalo/webhook).
 
 export interface ZaloSent {
@@ -75,20 +74,4 @@ export async function startFakeZalo(port = 0, names: Record<string, string> = {}
     sent: () => sent.map((item) => ({ ...item })),
     stop: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
-}
-
-// zaloEvent is a customer's message as Zalo delivers it: one to one, or in a group with groupOf (the
-// OA's id then names the OA). id is the message's msg_id.
-export function zaloEvent(appID: string, oa: string, sender: string, id: string, text: string, group?: string, at = new Date()): string {
-  const name = group ? 'user_send_group_text' : 'user_send_text';
-  const body: Record<string, unknown> = { app_id: appID, event_name: name, timestamp: String(at.getTime()),
-    sender: { id: sender }, recipient: { id: group ?? oa }, message: { msg_id: id, text, attachments: [] } };
-  if (group) body.oa_id = oa;
-  return JSON.stringify(body);
-}
-
-// signZaloEvent is the X-ZEvent-Signature header of body, as Zalo computes it (server/internal/channels/zalo/webhook.go Sign).
-export function signZaloEvent(appID: string, body: string, oaSecretKey: string): string {
-  const timestamp = String((JSON.parse(body) as { timestamp?: string }).timestamp ?? '');
-  return 'mac=' + createHash('sha256').update(appID + body + timestamp + oaSecretKey).digest('hex');
 }
