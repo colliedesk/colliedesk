@@ -54,8 +54,8 @@
 }
 .bt-runs .status { display: inline-flex; align-items: center; gap: 6px; }
 .bt-runs .status::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--dot, var(--line-control)); }
-:is(.bt-entry, .bt-tab-top) a.button.primary-action { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
-:is(.bt-entry, .bt-tab-top) a.button.primary-action:hover { border-color: var(--accent-hover); background: var(--accent-hover); color: var(--on-accent); }
+.bt-tab-top a.button.primary-action { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.bt-tab-top a.button.primary-action:hover { border-color: var(--accent-hover); background: var(--accent-hover); color: var(--on-accent); }
 /* The ⋯ of a run sits at the right edge: its tip opens leftward, so it never widens the page (390 px). */
 .bt-runs .row-menu-wrap [data-tip]::after { left: auto; right: 0; translate: 0 0; }
 .bt-model-name { overflow-wrap: break-word; word-break: normal; }

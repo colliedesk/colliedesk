@@ -8,7 +8,7 @@ import { formatDateTime } from '../../lib/format-date';
 import { LockedReason } from '../../ui/help-tip';
 import { Part, PartUnavailable } from '../../ui/lazy-part';
 import { RowMenu } from '../settings/row-menu';
-import { isLive, noRun, retryAnswered, useBacktestOffer, useBacktestRuns } from './backtest-data';
+import { backtests, isLive, noRun, retryAnswered, useBacktestOffer, useBacktestRuns } from './backtest-data';
 import type { NoRun } from './backtest-data';
 import { backtestEntryMessages as m, replayed } from './backtest-entry-messages';
 import { backtestPart } from './backtest-part';
@@ -18,8 +18,6 @@ import './backtest-entry.css';
 // The AI backtest where people already are: its card on Results, its line on a finished import, and the Backtest tab
 // of Settings → AI. Each says where the newest run is, or why none ran, with its one next step. The report, its
 // dialog and its words load with their own chunk (backtest-part.ts).
-
-const backtests = (items: Backtest[]) => items.filter((item) => item.purpose !== 'procedures');
 
 // shownRun is the run an entry tells of: the newest comparison's model that runs now, or, once none runs, its first
 // model with scores (one cancelled or stopped at 0 has no number), or its first.
@@ -38,11 +36,13 @@ export interface SettingsSteps { openFeatures: () => void; addProvider: () => vo
 
 interface Line { title: string; help?: string; action?: ReactNode }
 
-// noRunLine is the line of a workspace with no run, in the words every entry uses; primary marks the one next step.
+// noRunLine is the line of a workspace with no run, in the words every entry uses. Its step is a plain key on Results and on
+// an import, where a backtest is one thing among others; Settings draws it as the primary.
 function noRunLine(state: NoRun | undefined, isAdmin: boolean, waitsForKey: boolean, short: boolean, steps?: SettingsSteps): Line | undefined {
-  const button = (label: string, to: string, step?: () => void) => step
-    ? <button type="button" className="primary-action" onClick={step}>{label}</button>
-    : <Link to={to} className={short ? 'button' : 'button primary-action'}>{label}</Link>;
+  const button = (label: string, to: string, onClick?: () => void) => onClick
+    ? <button type="button" className="primary-action" onClick={onClick}>{label}</button>
+    : <Link to={to} className="button">{label}</Link>;
+  const step = steps ? 'button primary-action' : 'button';
   if (!isAdmin) return waitsForKey ? { title: m.waitsForAdmin, help: short ? undefined : m.adminConfirmsShort, action: <Link to="/results/backtest" className="button">{short ? m.open : m.openBacktest}</Link> }
     : { title: m.noRunYet, help: m.adminRunsOne };
   if (!state) return undefined;
@@ -53,15 +53,15 @@ function noRunLine(state: NoRun | undefined, isAdmin: boolean, waitsForKey: bool
       if (state.block === 'refused') return { title: m.cannotStartTitle, help: state.message };
       return { title: m.estimateFailed, help: m.loadFailedHelp };
     case 'allowance': return { title: m.allowanceTooLowTitle, help: m.allowanceShort(m.usd(state.left), state.replays, m.usd(state.needed)), action: button(m.addOwnProvider, '/settings/ai', steps?.addProvider) };
-    case 'nothing': return { title: m.nothingTitle, help: short ? undefined : m.nothingHelp, action: <Link to="/settings/data" className={short ? 'button' : 'button primary-action'}>{m.openImport}</Link> };
+    case 'nothing': return { title: m.nothingTitle, help: short ? undefined : m.nothingHelp, action: <Link to="/settings/data" className={step}>{m.openImport}</Link> };
     case 'allowance_sort': return { title: m.allowanceTooLowTitle, help: m.allowanceNoSort(m.usd(state.left)), action: button(m.addOwnProvider, '/settings/ai', steps?.addProvider) };
     case 'own_key': {
       const cost = state.estimate.estimate_micro_usd !== null ? m.usd(state.estimate.estimate_micro_usd) : null;
       return { title: m.confirmTitle, help: short ? m.importConfirmHelp(cost) : steps ? m.confirmLineFull(state.estimate.sample_size, state.estimate.draft.provider_label, cost)
-        : m.confirmLine(state.estimate.sample_size, cost), action: <Link to="/results/backtest" className={short ? 'button' : 'button primary-action'}>{m.reviewConfirm}</Link> };
+        : m.confirmLine(state.estimate.sample_size, cost), action: <Link to="/results/backtest" className={step}>{m.reviewConfirm}</Link> };
     }
     case 'offer': return { title: short ? m.importOffer : m.draftsOffTitle, help: state.draftsOff && short ? m.draftsOffShort : state.sortOnly ? m.sortOnlyLead : m.tabLead,
-      action: steps ? undefined : <Link to="/results/backtest" className={short ? 'button' : 'button primary-action'}>{m.runBacktest}</Link> };
+      action: steps ? undefined : <Link to="/results/backtest" className="button">{m.runBacktest}</Link> };
   }
 }
 

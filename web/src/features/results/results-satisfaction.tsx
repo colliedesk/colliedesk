@@ -23,6 +23,15 @@ export interface ResultsSatisfactionProps {
   shared?: boolean;
 }
 
+// satisfactionEmpty says the card has no number: ratings are off, or none was asked for. A setting that blocks the
+// requests is something to act on, so that card keeps its place.
+export function satisfactionEmpty(snapshot: ResultsSnapshot | undefined, key: WindowKey, settings?: ResultsSatisfactionProps['settings']): boolean {
+  if (!snapshot) return false;
+  if (settings && !settings.enabled) return true;
+  if (settings?.blocked_reason) return false;
+  return !snapshot.windows[key].satisfaction?.asked;
+}
+
 const dash = <p className="results-value"><span aria-hidden="true">–</span><span className="sr-only">{m.noValue}</span></p>;
 
 // ResultsSatisfaction is the Customer satisfaction card: the rating requests sent in the window and the customers' last

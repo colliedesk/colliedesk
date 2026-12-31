@@ -141,6 +141,11 @@ operator console and the customer's help center do not use keys.
   the customer). Where a status may tell, **Tell the customer** comes first, ticked each time it opens.
   Every Priority value has a mark before its word, on the field and in its menu: red ↑ Urgent, grey ↑ High,
   a quiet dash for Normal, ↓ Low. The mark column has no gap (Linear marks every priority); list rows still hide Normal.
+- Reports: the blocks with numbers come first, at up to 1200 px. A block without a number yet (no import to compare with,
+  no time logged, no rating asked for, no AI draft, no backtest) is a row of one card at the end: its name, what is
+  missing, its next step as a plain key. It moves to its own card with its first number (`results-page.tsx`,
+  `web/e2e/results-first-numbers.spec.ts`). A share page keeps its order and 960 px: a visitor has no next step. The
+  weeks of Help center carry a grey bar beside the count, never colour.
 - Sign-in: a dark brand side (mascot, wordmark, one line of promise, one line of links: what general
   availability guarantees and, on Colliedesk Cloud, the status page) beside the form; on narrow screens the brand side becomes a header. The page has one h1:
   Clerk's own first-step header is hidden through its appearance config, and its card fills the panel.

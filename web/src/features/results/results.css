@@ -1,11 +1,12 @@
 /* The results page. Loaded with its lazy part; scrollbars follow base.css. */
 .results-page { display: grid; gap: var(--space-6); align-content: start; min-width: 0; }
-/* Paper "18 Reports": a 960px column; every block below is a card with the shared 1px ring. */
-.results-page > * { width: 100%; max-width: 960px; }
+/* The page uses the width of a desktop window (design.md, Direction); every block below is a card with the shared 1px ring. */
+.results-page > * { width: 100%; max-width: 1200px; }
+.results-page.results-shared > * { max-width: 960px; }
 /* A view's panel holds the page's blocks, spaced as the page spaces them. */
 .results-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); align-content: start; min-width: 0; }
 .results-page > header.results-header, .results-panel > header.results-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap;
-  max-width: 960px; margin-bottom: 0; }
+  margin-bottom: 0; }
 /* The public page of a share link has no sidebar: its column sits in the middle (Paper RP1-b). */
 .results-page.results-shared { justify-items: center; }
 .results-title { min-width: 0; flex: 1 1 32rem; }
@@ -47,7 +48,7 @@
 .results-number:hover { color: var(--text-1); text-decoration-color: currentColor; }
 .results-number-plain { text-decoration: none; }
 /* A one-digit number ("0") is still a 32px-wide target; phones get 44px below. */
-.results-number { display: inline-block; min-width: 32px; }
+.results-number { display: inline-block; min-width: 32px; text-align: start; }
 /* A turned-off share link: one card in the middle of the page, the credit under it (Paper P42). */
 .results-page.results-share-off { justify-items: center; padding-top: var(--space-24); }
 .results-share-off > .results-card { max-width: 560px; padding: var(--space-8); }
@@ -66,6 +67,32 @@
 .results-change[data-direction="better"] .results-change-headline { color: var(--ok); }
 .results-change[data-direction="worse"] .results-change-headline { color: var(--warn); }
 .results-change-none { margin: 0; color: var(--text-2); font-size: var(--fs-small); font-weight: 500; }
+
+/* Without a comparison a metric is one line: its value, then what it says or still needs. */
+@media (min-width: 44.01rem) {
+  .results-table:not([data-baseline]) .results-row { align-items: baseline; padding-block: var(--space-3); }
+  .results-table:not([data-baseline]) .results-cell { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); }
+}
+
+/* The blocks without a number yet: one card at the end, a short row each — name, what is missing, next step. */
+/* The backtest's row comes after its estimate: no empty card until then. */
+.results-waiting:not(:has(> section)) { display: none; }
+.results-waiting > section { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); min-width: 0; min-height: 52px; padding: var(--space-3) var(--space-5); border-radius: 0; background: none; box-shadow: none; }
+.results-waiting > .results-time[data-empty] { gap: var(--space-1) var(--space-4); }
+.results-waiting > section + section { border-top: 1px solid var(--line); }
+/* One size of name in every row: each block's own card gives its heading 16 px. */
+.results-waiting.results-waiting > section h2 { margin: 0; font: 600 var(--fs-ui)/20px var(--font-sans); }
+.results-waiting > section > :is(header, h2) { flex: 0 0 18rem; margin: 0; }
+.results-waiting > section > :is(p, .bt-entry) { flex: 1 1 20rem; margin: 0; max-width: none; min-width: 0; }
+.results-waiting > section .results-muted, .results-waiting > .results-time p.results-time-next { color: var(--text-2); font-size: var(--fs-small); line-height: 20px; }
+/* Its own line says the days already ("in these 30 days"). */
+.results-waiting > .results-satisfaction > header .results-muted { display: none; }
+.results-waiting .bt-entry strong { font-weight: 400; font-size: var(--fs-small); color: var(--text-2); }
+.results-waiting .bt-entry > .button-row { flex: 0 0 auto; }
+@media (max-width: 44rem) {
+  .results-waiting > section { padding: var(--space-3) var(--space-4); }
+  .results-waiting > section > :is(header, h2, p, .bt-entry) { flex: 1 1 100%; }
+}
 
 /* AI drafts */
 .results-ai { display: grid; gap: var(--space-3); padding: var(--space-5); }
@@ -90,6 +117,18 @@
 .results-helpcenter-table th { color: var(--text-2); font-weight: 500; text-align: left; }
 .results-helpcenter-table :is(th, td) { padding: var(--space-2) var(--space-3) var(--space-2) 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 .results-helpcenter-table :is(th, td):not(:first-child) { text-align: right; }
+/* How the weeks compare, before reading them: the count's own bar, in ink, drawn from the number beside it. */
+.results-week-bar { display: inline-block; vertical-align: middle; height: 8px; border-radius: 2px; background: var(--line-strong); }
+.results-week-count { display: inline-block; min-width: 4ch; }
+.results-week-track { display: inline-flex; justify-content: flex-end; width: 8rem; }
+@media (max-width: 44rem) {
+  .results-week-track { display: none; }
+  .results-week-count { min-width: 0; }
+  .results-helpcenter-table:not(.results-helpcenter-articles) { font-size: var(--fs-small); }
+  .results-helpcenter-table:not(.results-helpcenter-articles) :is(th, td) { padding-right: var(--space-1); }
+  .results-helpcenter-table:not(.results-helpcenter-articles) :is(th, td):last-child { padding-right: 0; }
+}
+.results-helpcenter-table .results-week { white-space: nowrap; }
 .results-helpcenter-table td[colspan] { text-align: left; }
 .results-helpcenter-replies { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .results-helpcenter-replies li { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: baseline; }
@@ -189,6 +228,7 @@
   .results-helpcenter-grid { grid-template-columns: minmax(0, 1fr); }
   .results-number, .results-sublink, .results-footer a, .results-notice a { display: inline-flex; align-items: center; min-height: var(--touch); }
   .results-number, .results-sublink { min-width: var(--touch); }
+  .results-number { justify-content: flex-start; }
   .results-admin-grid { grid-template-columns: minmax(0, 1fr); }
   .results-admin-card { padding: var(--space-4); }
   .results-admin-card .button-row button { flex: 1; min-height: var(--touch); }
