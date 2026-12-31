@@ -53,10 +53,10 @@ export function ResultsShareRoute() {
     </main>;
   }
   if (shared.isError) {
-    return <main className="settings-page results-page"><section className="results-card results-state" role="alert"><h1>{m.share.failed}</h1>
+    return <main className="settings-page results-page results-shared"><section className="results-card results-state" role="alert"><h1>{m.share.failed}</h1>
       <button type="button" onClick={() => void shared.refetch()}>{m.tryAgain}</button></section></main>;
   }
-  if (!shared.data) return <main className="settings-page results-page" aria-busy="true"><p role="status" className="results-muted">{m.share.loading}</p></main>;
+  if (!shared.data) return <main className="settings-page results-page results-shared" aria-busy="true"><p role="status" className="results-muted">{m.share.loading}</p></main>;
   return <ResultsPage results={asResults(shared.data)} loading={false} failed={false} onRetry={() => void shared.refetch()} window={period} onWindow={setPeriod}
     timezone={timezone} isAdmin={false} now={new Date()} link={plainNumber} importLink={null} shared={{ workspace: shared.data.workspace_name }}
     sharedHistory={shared.data.history && <HistoryShare history={shared.data.history} timezone={timezone} />} />;

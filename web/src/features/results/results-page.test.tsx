@@ -399,6 +399,16 @@ describe('ResultsPage', () => {
     expect(group).not.toContainElement(screen.getByRole('region', { name: 'Time by company' }));
   });
 
+  it('says the import uses the rules of this page, whatever stands above or below the row', () => {
+    renderPage({ results: young() });
+    expect(screen.getByText(/the same rules as this page/)).toBeVisible();
+  });
+
+  it.each([['loading', { loading: true }], ['failed', { failed: true }]])('a share page is as wide while %s as once loaded', (_state, props) => {
+    renderPage({ shared: { workspace: 'Acme' }, ...props });
+    expect(screen.getByRole('main')).toHaveClass('results-shared');
+  });
+
   it('leaves a share page as it is: no group of missing numbers for a visitor', () => {
     renderPage({ results: young(), shared: { workspace: 'Acme' } });
     expect(screen.queryByRole('group', { name: 'No numbers yet' })).toBeNull();
