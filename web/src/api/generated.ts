@@ -8242,6 +8242,8 @@ export interface components {
              * @enum {string}
              */
             not_applied_reason: "level_suggest" | "below_threshold" | "too_old" | "credential" | "person_first" | "target_changed" | "lane_blocked" | "gate_closed" | "limit" | "error" | "several_candidates" | "no_content" | "other_customers";
+            /** @description AI read every message the card holds now. false: the customer added to the card since, so the suggestion covers only the earlier messages; read the card before following it. */
+            reads_whole_card: boolean;
             /** Format: date-time */
             created_at: string;
         };
@@ -8356,6 +8358,20 @@ export interface components {
             updated_at: string;
             /** @description Joining it reopens it. */
             resolved: boolean;
+            /** @description The code people know it by ("CHD-2026-0008", "#12"). */
+            conversation_ref: string | null;
+            /** Format: uuid */
+            assignee_id: string | null;
+            assignee_name: string | null;
+            /** @description Its public messages: from the customer and replies. */
+            message_count: number;
+            /** @description Its last public message, the first 200 characters; null when it has none. */
+            last_message: {
+                body: string;
+                from_team: boolean;
+                /** Format: date-time */
+                at: string;
+            } | null;
         };
         IntakeSummary: {
             /** @description The workspace has a chat channel whose type collects messages for intake. */
@@ -8431,9 +8447,23 @@ export interface components {
             candidates: components["schemas"]["IntakeCandidate"][];
             /** @description The channel's commands that open a request, for create. */
             commands: string[];
+            /** @description What was said around the card in the same place, by the team, another customer or this one on another card, oldest first: up to 10 messages before it, up to 20 between its own and up to 3 after it. The channel's own notices are left out. Empty once it is decided. */
+            context: components["schemas"]["ChatItem"][];
+            /** @description The team's last answer in the place after the card's last message; null when nobody on the team wrote since, or once it is decided. */
+            team_reply: {
+                name: string | null;
+                /** Format: date-time */
+                at: string;
+                /** @description The card's customer wrote again after that answer. */
+                customer_wrote_since: boolean;
+            } | null;
         };
         IntakeGatheringPage: {
             items: components["schemas"]["IntakeGathering"][];
+            next_cursor: string | null;
+        };
+        IntakeGatheringDetailPage: {
+            items: components["schemas"]["IntakeGatheringDetail"][];
             next_cursor: string | null;
         };
         IntakeDecideInput: {
@@ -8451,7 +8481,7 @@ export interface components {
             ignore_reason?: components["schemas"]["IntakeIgnoreReason"];
             /**
              * Format: uuid
-             * @description The AI suggestion of this card the decision follows (Follow suggestion); its reply_kind comes with it. Another card's, or no AI decision, is refused.
+             * @description The AI suggestion of this card the decision follows (the choice under AI suggests); its reply_kind comes with it. Another card's, or no AI decision, is refused.
              */
             follows_decision_id?: string;
             /** @description The card's item_count as the decider read it. When the customer added messages since (at auto they join their waiting card), nothing is decided: 409 gathering_changed. Left out, the decision is of what the card holds. */
@@ -21881,7 +21911,10 @@ export interface operations {
                 /** @description Only cards decided by the rules, AI or a person (agent); with ignored, decided by ai is what AI set aside. */
                 decided_by?: "rules" | "ai" | "agent";
                 cursor?: string;
+                /** @description At most 10 with detail, which is then the default. */
                 limit?: number;
+                /** @description true: every card comes as GET /api/v1/intake/gatherings/{id} answers it (its messages, what was said around it, the conversations it may join), at most 10 a page. */
+                detail?: boolean;
             };
             header?: never;
             path?: never;
@@ -21889,13 +21922,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A page of cards */
+            /** @description A page of cards; with detail=true, IntakeGatheringDetailPage */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["IntakeGatheringPage"];
+                    "application/json": components["schemas"]["IntakeGatheringPage"] | components["schemas"]["IntakeGatheringDetailPage"];
                 };
             };
             400: components["responses"]["BadRequest"];

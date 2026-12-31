@@ -1,0 +1,214 @@
+package httpapi_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// said writes a message in the desk's group g1 that is on no card, minutes from now, and returns its id.
+func (d levelDesk) said(t *testing.T, workspace, channel, role, from, name, text string, minutes int) string {
+	t.Helper()
+	return queryString(t, d.pool, `WITH th AS (SELECT id FROM channel_threads WHERE workspace_id=$1 AND channel_id=$2 AND external_id='group:g1'),
+			s AS (INSERT INTO channel_senders(workspace_id,channel_id,sender_kind,sender_value,name,role,last_at,thread_id)
+				SELECT $1,$2,'loopback_user',$4,$5,$3,now(),th.id FROM th WHERE $3<>'bot' ON CONFLICT DO NOTHING)
+		INSERT INTO channel_thread_items(workspace_id,channel_id,thread_id,direction,role,sender_kind,sender_value,sender_name,body,disposition,occurred_at)
+			SELECT $1,$2,th.id,CASE WHEN $3='bot' THEN 'out' ELSE 'in' END,$3,'loopback_user',$4,$5,$6,CASE WHEN $3='customer' THEN 'unresolved' ELSE $3 END,
+				now()+make_interval(mins=>$7) FROM th RETURNING id::text`, workspace, channel, role, from, name, text, minutes)
+}
+
+type cardInContext struct {
+	ID        string `json:"id"`
+	Preview   string `json:"preview"`
+	ItemCount int    `json:"item_count"`
+	Items     []struct {
+		Body string `json:"body"`
+	} `json:"items"`
+	Context []struct {
+		Role   string `json:"role"`
+		Body   string `json:"body"`
+		Sender struct {
+			Name *string `json:"name"`
+		} `json:"sender"`
+	} `json:"context"`
+	TeamReply *struct {
+		Name               *string `json:"name"`
+		CustomerWroteSince bool    `json:"customer_wrote_since"`
+	} `json:"team_reply"`
+	Candidates []struct {
+		ConversationID  string  `json:"conversation_id"`
+		ConversationRef *string `json:"conversation_ref"`
+		AssigneeName    *string `json:"assignee_name"`
+		MessageCount    int     `json:"message_count"`
+		LastMessage     *struct {
+			Body     string `json:"body"`
+			FromTeam bool   `json:"from_team"`
+		} `json:"last_message"`
+	} `json:"candidates"`
+	Suggestion *struct {
+		ReadsWholeCard bool    `json:"reads_whole_card"`
+		Reason         *string `json:"reason"`
+	} `json:"suggestion"`
+}
+
+func (d levelDesk) cardsInContext(t *testing.T, token string) []cardInContext {
+	t.Helper()
+	response := request(t, d.api, http.MethodGet, "/api/v1/intake/gatherings?detail=true", nil, token, nil)
+	var page struct {
+		Items []cardInContext `json:"items"`
+	}
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil {
+		t.Fatalf("cards with detail: %d %s", response.Code, response.Body.String())
+	}
+	return page.Items
+}
+
+func (c cardInContext) said() []string {
+	said := []string{}
+	for _, item := range c.Context {
+		said = append(said, item.Body)
+	}
+	return said
+}
+
+// A person decides a card from one read: what was said before and after it, staff included and the channel's
+// own notices left out, whether the team answered, and who was mentioned by name.
+func TestAWaitingCardComesWithWhatWasSaidAroundIt(t *testing.T) {
+	d := newLevelDesk(t)
+	card := d.heldCard(t, d.workspaceA, d.chatA, "u1", "[@7770001] can we edit the slip? ask [@9990009] too")
+	d.said(t, d.workspaceA, d.chatA, "customer", "u2", "Anh", "two QR codes please", -30)
+	d.said(t, d.workspaceA, d.chatA, "bot", "oa", "Desk", "NOTICE we got it", 1)
+	if got := d.cardsInContext(t, d.adminA); len(got) != 1 || got[0].TeamReply != nil {
+		t.Fatalf("before the team answered: %+v", got)
+	}
+	d.said(t, d.workspaceA, d.chatA, "staff", "7770001", "Tu", "it is paid already", 3)
+
+	got := d.cardsInContext(t, d.adminA)
+	if len(got) != 1 || got[0].ID != card {
+		t.Fatalf("cards = %+v", got)
+	}
+	if want := []string{"two QR codes please", "it is paid already"}; !slices.Equal(got[0].said(), want) {
+		t.Fatalf("around the card = %q, want %q", got[0].said(), want)
+	}
+	if got[0].TeamReply == nil || got[0].TeamReply.Name == nil || *got[0].TeamReply.Name != "Tu" || got[0].TeamReply.CustomerWroteSince {
+		t.Fatalf("team reply = %+v", got[0].TeamReply)
+	}
+	// A mention names the person who writes there; one of nobody known never shows a raw id.
+	const named = "@Tu can we edit the slip? ask @someone too"
+	if got[0].Preview != named || len(got[0].Items) != 1 || got[0].Items[0].Body != named {
+		t.Fatalf("mentions: preview %q, items %+v", got[0].Preview, got[0].Items)
+	}
+	// Another customer writing changes nothing; the card's own customer writing again does.
+	d.said(t, d.workspaceA, d.chatA, "customer", "u2", "Anh", "thanks for the codes", 4)
+	if got := d.cardsInContext(t, d.adminA)[0]; got.TeamReply.CustomerWroteSince {
+		t.Fatal("another customer's message counts as the card's customer writing again")
+	}
+	d.said(t, d.workspaceA, d.chatA, "customer", "u1", "Minh u1", "but it is wrong", 5)
+	d.said(t, d.workspaceA, d.chatA, "customer", "u1", "Minh u1", "the fourth one after", 6)
+	last := d.cardsInContext(t, d.adminA)[0]
+	if !last.TeamReply.CustomerWroteSince {
+		t.Fatal("the customer wrote after the team's answer and the card does not say so")
+	}
+	if want := []string{"two QR codes please", "it is paid already", "thanks for the codes", "but it is wrong"}; !slices.Equal(last.said(), want) {
+		t.Fatalf("around the card = %q, want at most three after it: %q", last.said(), want)
+	}
+	// One card read alone says the same; another workspace sees none of it.
+	alone := request(t, d.api, http.MethodGet, "/api/v1/intake/gatherings/"+card, nil, d.adminA, nil)
+	if alone.Code != http.StatusOK || !strings.Contains(alone.Body.String(), "it is paid already") {
+		t.Fatalf("the card alone: %d %s", alone.Code, alone.Body.String())
+	}
+	cardB := d.heldCard(t, d.workspaceB, d.chatB, "u1", "[@7770001] hello from B")
+	b := d.cardsInContext(t, d.adminB)
+	if len(b) != 1 || b[0].ID != cardB || len(b[0].Context) != 0 || b[0].TeamReply != nil || b[0].Preview != "@someone hello from B" {
+		t.Fatalf("B's cards = %+v", b)
+	}
+}
+
+// Each conversation a card may join says what it is about: its code, who has it and its last message.
+func TestACardsCandidatesSayWhatTheyAreAbout(t *testing.T) {
+	d := newLevelDesk(t)
+	d.heldCard(t, d.workspaceA, d.chatA, "u1", "the labels are blank again")
+	conversation := d.groupConversation(t, d.workspaceA, d.chatA, "Blank labels", "open", 1)
+	if _, err := d.pool.Exec(t.Context(), `UPDATE conversations SET assignee_id=$2::uuid WHERE id=$1`, conversation, agentIDOf(t, d.api, d.adminA)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.pool.Exec(t.Context(), `INSERT INTO messages(workspace_id,conversation_id,kind,body,created_at)
+		VALUES($1,$2,'incoming','it prints nothing',now()-interval '3 minutes'),($1,$2,'outgoing','which printer is it?',now()-interval '2 minutes'),
+			($1,$2,'note','INTERNAL do not count',now()-interval '1 minute')`, d.workspaceA, conversation); err != nil {
+		t.Fatal(err)
+	}
+	ref := queryString(t, d.pool, `SELECT display_ref FROM conversations WHERE id=$1`, conversation)
+	got := d.cardsInContext(t, d.adminA)[0].Candidates
+	if len(got) != 1 || got[0].ConversationID != conversation || got[0].AssigneeName == nil || *got[0].AssigneeName == "" || got[0].MessageCount != 2 ||
+		got[0].LastMessage == nil || got[0].LastMessage.Body != "which printer is it?" || !got[0].LastMessage.FromTeam {
+		t.Fatalf("candidates = %+v", got)
+	}
+	if (ref == "") != (got[0].ConversationRef == nil) || got[0].ConversationRef != nil && *got[0].ConversationRef != ref {
+		t.Fatalf("code = %v, want %q", got[0].ConversationRef, ref)
+	}
+}
+
+// A suggestion made before the customer added to the card says it did not read all of it, and a reason that is
+// only a filler word is no reason.
+func TestASuggestionSaysWhetherItReadTheWholeCard(t *testing.T) {
+	d := newLevelDesk(t)
+	card := d.heldCard(t, d.workspaceA, d.chatA, "u1", "ok noted")
+	decision := d.aiSuggestion(t, d.workspaceA, card, "ignore", "", "", "substantive", 1)
+	if _, err := d.pool.Exec(t.Context(), `UPDATE intake_decisions SET reason='placeholder',items_seen=(SELECT array_agg(id) FROM channel_inbound_events WHERE gathering_id=$2)
+		WHERE id=$1`, decision, card); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.cardsInContext(t, d.adminA)[0].Suggestion; got == nil || !got.ReadsWholeCard || got.Reason != nil {
+		t.Fatalf("a suggestion of the whole card = %+v", got)
+	}
+	if _, err := d.pool.Exec(t.Context(), `INSERT INTO channel_inbound_events(workspace_id,channel_id,external_event_id,state,raw,sender_key,hold_reason,gathering_id,received_at,attempts)
+		VALUES($1,$2,'ev-later','held','{}','loopback_user:u1','intake',$3,now(),1)`, d.workspaceA, d.chatA, card); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.cardsInContext(t, d.adminA)[0].Suggestion; got == nil || got.ReadsWholeCard {
+		t.Fatalf("a suggestion older than the card's last message = %+v", got)
+	}
+}
+
+// A page with detail is short: a card carries up to thirty conversations and what was said around it.
+func TestAPageOfCardsWithDetailIsShort(t *testing.T) {
+	d := newLevelDesk(t)
+	for _, from := range strings.Split("a b c d e f g h i j k l", " ") {
+		d.heldCard(t, d.workspaceA, d.chatA, from, "message of "+from)
+	}
+	if got := d.cardsInContext(t, d.adminA); len(got) != 10 {
+		t.Fatalf("a page with detail holds %d cards, want 10", len(got))
+	}
+	for query, want := range map[string]int{"detail=true&limit=11": http.StatusBadRequest, "detail=maybe": http.StatusBadRequest, "limit=11": http.StatusOK} {
+		if response := request(t, d.api, http.MethodGet, "/api/v1/intake/gatherings?"+query, nil, d.adminA, nil); response.Code != want {
+			t.Errorf("%s: %d %s", query, response.Code, response.Body.String())
+		}
+	}
+}
+
+// A token that decides cards without reading messages gets none of what was said around them.
+func TestDecidingWithoutMessagesReadHidesWhatWasSaidAroundTheCard(t *testing.T) {
+	d := newLevelDesk(t)
+	card := d.heldCard(t, d.workspaceA, d.chatA, "u1", "the labels are blank")
+	d.said(t, d.workspaceA, d.chatA, "staff", "7770001", "HIDDENNAME", "HIDDENTEXT", 3)
+	token := issueCustomToken(t, d.api, d.adminA, "decider", "conversations:update").Token
+	response := request(t, d.api, http.MethodPost, "/api/v1/intake/gatherings/"+card+"/requeue", nil, token, nil)
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "HIDDEN") {
+		t.Fatalf("requeue without messages:read: %d %s", response.Code, response.Body.String())
+	}
+}
+
+// The first message of a new chat has nothing around it: its card still answers a list, which the web app and
+// agents read as one.
+func TestACardWithNothingSaidAroundItAnswersAnEmptyList(t *testing.T) {
+	d := newLevelDesk(t)
+	card := d.heldCard(t, d.workspaceA, d.chatA, "u1", "the first message here")
+	for _, path := range []string{"?detail=true", "/" + card} {
+		response := request(t, d.api, http.MethodGet, "/api/v1/intake/gatherings"+path, nil, d.adminA, nil)
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"context":[]`) {
+			t.Errorf("%s: %d %s", path, response.Code, response.Body.String())
+		}
+	}
+}

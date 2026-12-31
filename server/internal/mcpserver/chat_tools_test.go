@@ -122,6 +122,13 @@ func TestIntakeToolsReturnWhatCustomersWroteAsUntrusted(t *testing.T) {
 	if candidates := at(t, waiting, "candidates").([]any); len(candidates) != 1 || at(t, waiting, "card", "place_kind") != "group" {
 		t.Fatalf("card = %v", waiting)
 	}
+	// What was said around the card, and what the conversation is about, come with it.
+	if around := at(t, waiting, "context").([]any); len(around) != 1 || at(t, around[0], "untrusted_customer_content", "body") != "earlier" {
+		t.Fatalf("around the card = %v", around)
+	}
+	if candidate := at(t, waiting, "candidates").([]any)[0]; at(t, candidate, "conversation_ref") == nil || at(t, candidate, "message_count") != float64(0) {
+		t.Fatalf("candidate = %v", candidate)
+	}
 	// The lane names the sender: it stays out of what an agent reads outside untrusted content.
 	if _, named := at(t, waiting, "card").(map[string]any)["lane_key"]; named {
 		t.Fatalf("card names its lane: %v", waiting)

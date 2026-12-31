@@ -23,7 +23,7 @@ const (
 		`"fallback":{"type":"boolean"},"opened_at":{"type":"string"},"closed_at":{"type":"string"},"decide_by":{"type":["string","null"]},"item_count":{"type":"integer"},` +
 		`"place_kind":{"type":["string","null"],"enum":["direct","group",null],"description":"A one-to-one chat or a group."},` +
 		`"suggestion":{"type":["object","null"],"description":"What AI suggested and did not do (not_applied_reason says why), unless a person decided since: ` +
-		`action, target_conversation_id, target_status, runner_up_conversation_id, runner_up_confidence, confidence, command, reply_kind, ignore_reason; its subject, reason and the ` +
+		`action, target_conversation_id, target_status, runner_up_conversation_id, runner_up_confidence, confidence, command, reply_kind, ignore_reason, reads_whole_card (false: the customer wrote more since AI read it); its subject, reason and the ` +
 		`conversations' subjects under untrusted_customer_content. Follow it with colliedesk_intake_decide and follows_decision_id = its decision_id."},` +
 		`"ai_decision":{"type":["object","null"],"description":"On a card AI decided by itself (decided_by ai): decision_id, action, target_conversation_id, confidence, ` +
 		`runner_up_confidence, model (the one the channel asked), fallback_model (the model that answered instead when the channel's model did not, else null), created_at; ` +
@@ -36,11 +36,15 @@ const (
 		`"place_name":{"type":"string","description":"The group's name on the channel."}}}}}`
 	intakeCandidateSchema = `{"type":"object","required":["conversation_id","status","resolved","untrusted_customer_content"],"properties":{"conversation_id":{"type":"string"},` +
 		`"status":{"type":"string"},"resolved":{"type":"boolean","description":"Joining it reopens it."},"contact_id":{"type":"string"},"channel_id":{"type":["string","null"]},` +
-		`"updated_at":{"type":"string"},"untrusted_customer_content":{"type":"object","properties":{"subject":{"type":"string"},"contact_name":{"type":"string"}}}}}`
+		`"updated_at":{"type":"string"},"conversation_ref":{"type":["string","null"],"description":"The code people know it by."},"assignee_id":{"type":["string","null"]},"assignee_name":{"type":["string","null"]},"message_count":{"type":"integer"},` +
+		`"untrusted_customer_content":{"type":"object","properties":{"subject":{"type":"string"},"contact_name":{"type":"string"},` +
+		`"last_message":{"type":["object","null"],"description":"Its last public message: body, from_team, at."}}}}}`
 	intakeDetailSchema = `{"type":"object","required":["card","items","decisions","candidates","commands"],"properties":{"card":` + intakeCardSchema + `,` +
 		`"items":{"type":"array","items":` + chatItemSchema + `},"decisions":{"type":"array","items":{"type":"object"}},` +
 		`"candidates":{"type":"array","items":` + intakeCandidateSchema + `,"description":"Where the card may be added without the reply going to someone else, the rules' target first; empty once decided."},` +
-		`"commands":{"type":"array","items":{"type":"string"},"description":"The channel's commands that open a request, for create."}}}`
+		`"commands":{"type":"array","items":{"type":"string"},"description":"The channel's commands that open a request, for create."},` +
+		`"context":{"type":"array","items":` + chatItemSchema + `,"description":"What was said around the card in the same place, oldest first; empty once decided."},` +
+		`"team_reply":{"type":["object","null"],"description":"The team's last answer after the card (at, customer_wrote_since, and who under untrusted_customer_content); null when nobody answered."}}}`
 	intakeIDInput  = `"gathering_id":{"type":"string",` + uuid + `,"description":"From colliedesk_intake_list."}`
 	intakeNotFound = "No intake card with that id in this workspace. List them with colliedesk_intake_list."
 )
@@ -64,7 +68,7 @@ func intakeGetSpec() Spec {
 	return Spec{
 		Name: "colliedesk_intake_get", Title: "Read an intake card",
 		Description: `Read a card of the intake queue: everything its customer said, oldest first, every decision made on it (by AI or a person), newest first, ` +
-			`and while it is to be decided the conversations it may join (candidates) and the channel's commands that open a request. ` +
+			`and while it is to be decided what was said around it (context), whether the team answered since (team_reply), the conversations it may join (candidates) and the channel's commands that open a request. ` +
 			untrustedNotice,
 		REST:   []string{"GET /api/v1/intake/gatherings/{id}"},
 		Input:  `{"type":"object","additionalProperties":false,"required":["gathering_id"],"properties":{` + intakeIDInput + `}}`,
@@ -199,6 +203,11 @@ type intakeCandidateJSON struct {
 	ChannelID      *string `json:"channel_id"`
 	UpdatedAt      string  `json:"updated_at"`
 	Resolved       bool    `json:"resolved"`
+	Ref            *string `json:"conversation_ref"`
+	AssigneeID     *string `json:"assignee_id"`
+	AssigneeName   *string `json:"assignee_name"`
+	MessageCount   int     `json:"message_count"`
+	LastMessage    any     `json:"last_message"`
 }
 
 type intakeDetailJSON struct {
@@ -207,6 +216,12 @@ type intakeDetailJSON struct {
 	Decisions  []map[string]any      `json:"decisions"`
 	Candidates []intakeCandidateJSON `json:"candidates"`
 	Commands   []string              `json:"commands"`
+	Context    []chatItemJSON        `json:"context"`
+	TeamReply  *struct {
+		Name               *string `json:"name"`
+		At                 string  `json:"at"`
+		CustomerWroteSince bool    `json:"customer_wrote_since"`
+	} `json:"team_reply"`
 }
 
 func intakeCardOut(card intakeCardJSON) map[string]any {
@@ -278,13 +293,24 @@ func intakeDetailOut(detail intakeDetailJSON) map[string]any {
 	candidates := make([]map[string]any, 0, len(detail.Candidates))
 	for _, c := range detail.Candidates {
 		candidates = append(candidates, map[string]any{"conversation_id": c.ConversationID, "status": c.Status, "resolved": c.Resolved, "contact_id": c.ContactID,
-			"channel_id": c.ChannelID, "updated_at": c.UpdatedAt, "untrusted_customer_content": map[string]any{"subject": c.Subject, "contact_name": c.ContactName}})
+			"channel_id": c.ChannelID, "updated_at": c.UpdatedAt, "conversation_ref": c.Ref, "assignee_id": c.AssigneeID, "assignee_name": c.AssigneeName, "message_count": c.MessageCount,
+			"untrusted_customer_content": map[string]any{"subject": c.Subject, "contact_name": c.ContactName, "last_message": c.LastMessage}})
+	}
+	around := make([]map[string]any, 0, len(detail.Context))
+	for _, item := range detail.Context {
+		around = append(around, chatItemOut(item))
+	}
+	var teamReply map[string]any
+	if reply := detail.TeamReply; reply != nil {
+		// The name is the one the chat channel gave: whoever wrote there chose it.
+		teamReply = map[string]any{"at": reply.At, "customer_wrote_since": reply.CustomerWroteSince, "untrusted_customer_content": map[string]any{"name": reply.Name}}
 	}
 	commands := detail.Commands
 	if commands == nil {
 		commands = []string{}
 	}
-	return map[string]any{"card": intakeCardOut(detail.intakeCardJSON), "items": items, "decisions": decisions, "candidates": candidates, "commands": commands}
+	return map[string]any{"card": intakeCardOut(detail.intakeCardJSON), "items": items, "decisions": decisions, "candidates": candidates, "commands": commands,
+		"context": around, "team_reply": teamReply}
 }
 
 func intakePath(id, rest string) string {

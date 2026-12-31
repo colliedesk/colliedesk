@@ -36,7 +36,7 @@ const intakeSuggestionSchema = z.object({
   ignore_reason: ignoreReasonSchema.nullable(), reason: z.string().nullable(),
   not_applied_reason: z.enum(['level_suggest', 'below_threshold', 'too_old', 'credential', 'person_first', 'target_changed', 'lane_blocked', 'gate_closed', 'limit', 'error',
     'several_candidates', 'no_content', 'other_customers']),
-  created_at: date,
+  reads_whole_card: z.boolean(), created_at: date,
 }) satisfies z.ZodType<Generated<'IntakeSuggestion'>>;
 
 // What AI decided by itself of a card: how sure, why, the model asked and the one that answered.
@@ -71,14 +71,18 @@ export const intakeDecisionSchema = z.object({
 
 export const intakeCandidateSchema = z.object({
   conversation_id: uuid, subject: z.string(), status: statusSchema, contact_id: uuid, contact_name: z.string(), channel_id: uuid.nullable(),
-  updated_at: date, resolved: z.boolean(),
+  updated_at: date, resolved: z.boolean(), conversation_ref: z.string().nullable(), assignee_id: uuid.nullable(), assignee_name: z.string().nullable(),
+  message_count: z.number().int(), last_message: z.object({ body: z.string(), from_team: z.boolean(), at: date }).nullable(),
 }) satisfies z.ZodType<Generated<'IntakeCandidate'>>;
 
 export const intakeGatheringDetailSchema = intakeGatheringSchema.extend({
   items: z.array(chatItemSchema), decisions: z.array(intakeDecisionSchema), candidates: z.array(intakeCandidateSchema), commands: z.array(z.string()),
+  // What was said around the card, and the team's last answer after it, while it is to be decided.
+  context: z.array(chatItemSchema), team_reply: z.object({ name: z.string().nullable(), at: date, customer_wrote_since: z.boolean() }).nullable(),
 }) satisfies z.ZodType<Generated<'IntakeGatheringDetail'>>;
 
 const intakeGatheringPageSchema = z.object({ items: z.array(intakeGatheringSchema), next_cursor: z.string().nullable() }) satisfies z.ZodType<Generated<'IntakeGatheringPage'>>;
+const intakeGatheringDetailPageSchema = z.object({ items: z.array(intakeGatheringDetailSchema), next_cursor: z.string().nullable() }) satisfies z.ZodType<Generated<'IntakeGatheringDetailPage'>>;
 
 export const intakeStatsSchema = z.object({
   days: z.number().int(), gatherings: z.number().int(), by_state: z.record(z.string(), z.number().int()), decided_by: z.record(z.string(), z.number().int()),
@@ -106,6 +110,8 @@ const query = (values: object) => {
 
 export const intakeApi = {
   list: (filter: IntakeListQuery) => request(`/api/v1/intake/gatherings?${query(filter)}`, intakeGatheringPageSchema),
+  // Cards with their detail, ten a page: what a person reads to decide them.
+  listDetailed: (filter: IntakeListQuery) => request(`/api/v1/intake/gatherings?${query({ ...filter, detail: 'true' })}`, intakeGatheringDetailPageSchema),
   get: (id: string) => request(`/api/v1/intake/gatherings/${id}`, intakeGatheringDetailSchema),
   // A decision takes the key of its press (Idempotency-Key, from api/use-create): a repeat answers the first.
   decide: (id: string, input: IntakeDecideInput, key: string) => request(`/api/v1/intake/gatherings/${id}/decide`, intakeGatheringDetailSchema,

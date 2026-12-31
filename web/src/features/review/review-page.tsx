@@ -10,7 +10,7 @@ import './review.css';
 
 export type ReviewTab = 'waiting' | 'dismissed' | 'decided';
 
-interface ReviewPageProps {
+interface ReviewPageProps<Card extends IntakeGathering> {
   // available is false when the workspace has no chat channel that collects messages.
   available: boolean;
   tab: ReviewTab;
@@ -23,13 +23,13 @@ interface ReviewPageProps {
   // decidingCount is how many cards wait for AI (intake on) before they are applied or wait for a person.
   decidingCount?: number;
   stats?: IntakeStats;
-  items?: IntakeGathering[];
+  items?: Card[];
   loading?: boolean;
   failed?: boolean;
   onRetry?: () => void;
   hasMore?: boolean;
   onMore?: () => void;
-  renderCard: (item: IntakeGathering) => ReactNode;
+  renderCard: (item: Card) => ReactNode;
   // notice says what the last decision on this page did; its card has left the list by then.
   notice?: ReactNode;
 }
@@ -41,8 +41,8 @@ const empty: Record<ReviewTab, string> = { waiting: m.emptyWaiting, dismissed: m
 
 // inLaneOrder puts a card that waits behind an earlier card of the same customer and place right under
 // that card, so the two are decided in the order they were written.
-export function inLaneOrder(items: IntakeGathering[]) {
-  const ordered: IntakeGathering[] = [];
+export function inLaneOrder<Card extends IntakeGathering>(items: Card[]) {
+  const ordered: Card[] = [];
   for (const item of items) {
     let at = -1;
     if (item.review_reason === 'lane_blocked') ordered.forEach((entry, index) => { if (entry.lane_key === item.lane_key) at = index; });
@@ -61,7 +61,7 @@ function StatsLine({ stats }: { stats: IntakeStats }) {
 
 // ReviewPage is the intake queue of chat channels (docs/user/review.md): Waiting, what AI set aside, and
 // what was decided, filtered by channel and scope.
-export function ReviewPage({ available, tab, onTab, filter, onFilter, scopes, waitingCount, decidingCount, stats, items, loading, failed, onRetry, hasMore, onMore, renderCard, notice }: ReviewPageProps) {
+export function ReviewPage<Card extends IntakeGathering>({ available, tab, onTab, filter, onFilter, scopes, waitingCount, decidingCount, stats, items, loading, failed, onRetry, hasMore, onMore, renderCard, notice }: ReviewPageProps<Card>) {
   const shown = tab === 'waiting' && items ? inLaneOrder(items) : items ?? [];
   const filters = [{ value: '', label: m.allChannels }, ...scopes.map((entry) => ({ value: `${entry.channel_id}:${entry.scope}`, label: m.place(entry.channel_name, scopeName(entry.scope)) }))];
   return (

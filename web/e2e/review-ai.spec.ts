@@ -68,26 +68,29 @@ test('review with AI: a person follows what AI suggests, and a thank-you after i
   };
   const review = page.getByRole('article', { name: 'Minh' });
 
-  // No conversation yet: AI suggests opening one, and Follow opens it.
+  // No conversation yet: AI suggests opening one, and its button opens it.
   await sendLoopback(page.request, origin, account, [{ id: `a1-${suffix}`, from: 'a', name: 'Minh', group: 'g1', text: 'The stock export fails' }]);
   await waitForCards(page.request, origin, channel, 1);
   await suggested('The stock export fails');
   await page.goto(`${origin}/review`);
-  const first = review.getByRole('group', { name: 'Suggested by AI' });
-  await expect(first).toContainText('New conversation: “Stock export fails” · 81%');
+  const first = review.getByRole('listitem').filter({ hasText: 'AI suggests' });
+  await expect(first).toContainText('AI suggests · 81% sure');
+  await expect(first).toContainText('New conversation: Stock export fails');
   await expect(first).toContainText('A new problem with the export.');
-  await first.getByRole('button', { name: 'Follow suggestion' }).click();
+  await first.getByRole('button', { name: 'Create conversation' }).click();
   await expect(page.getByText("Minh's card opened a conversation.")).toBeVisible();
   const conversations = await (await page.request.get(`${origin}/api/v1/conversations?page=1&page_size=50`)).json() as { items: { id: string; subject: string }[] };
   const conversation = conversations.items.find((item) => item.subject === 'Stock export fails')!.id;
 
-  // The next message joins it when followed.
+  // The next message joins it when a person presses AI's pick.
   await sendLoopback(page.request, origin, account, [{ id: `a2-${suffix}`, from: 'a', name: 'Minh', group: 'g1', text: 'It fails on every page since this morning' }]);
   await suggested('It fails on every page');
   await page.reload();
-  const second = review.getByRole('group', { name: 'Suggested by AI' });
-  await expect(second).toContainText('Add to “Stock export fails” · 93%');
-  await second.getByRole('button', { name: 'Follow suggestion' }).click();
+  const second = review.getByRole('listitem').filter({ hasText: 'AI suggests' });
+  await expect(second).toContainText('AI suggests · 93% sure');
+  // What the conversation is about shows without opening it.
+  await expect(second.getByRole('list')).toContainText('The stock export fails');
+  await second.getByRole('button', { name: /^Add to/ }).click();
   await expect(page.getByText("Minh's card was added to a conversation.")).toBeVisible();
 
   // Resolved, then thanked: following keeps it resolved, and the conversation says so with Reopen.
@@ -95,9 +98,9 @@ test('review with AI: a person follows what AI suggests, and a thank-you after i
   await sendLoopback(page.request, origin, account, [{ id: `a3-${suffix}`, from: 'a', name: 'Minh', group: 'g1', text: 'Thank you, it works now' }]);
   await suggested('Thank you');
   await page.reload();
-  const third = review.getByRole('group', { name: 'Suggested by AI' });
+  const third = review.getByRole('listitem').filter({ hasText: 'AI suggests' });
   await expect(third).toContainText('Resolved: a thank-you, so it stays resolved');
-  await third.getByRole('button', { name: 'Follow suggestion' }).click();
+  await third.getByRole('button', { name: /^Add to/ }).click();
   await expect(page.getByText("Minh's card was added to a conversation.")).toBeVisible();
   expect(await (await page.request.get(`${origin}/api/v1/conversations/${conversation}`)).json()).toMatchObject({ status: 'resolved' });
   await page.goto(`${origin}/conversations/${conversation}`);
