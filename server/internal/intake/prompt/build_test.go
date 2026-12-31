@@ -326,3 +326,11 @@ func TestParseNamesConversationsByTheirCodeNotTheirLabel(t *testing.T) {
 		t.Errorf("subject = %q, %v", answer.Subject, err)
 	}
 }
+
+// A model that fills the reason with a stand-in gave none, and the rest of its answer stands.
+func TestParseDropsAFillerReason(t *testing.T) {
+	answer, err := Build(groupSnapshot()).Parse(`{"action":"attach","target":"C2","runner_up":"","runner_up_confidence":0,"command":"","subject":"","reply_kind":"substantive","ignore_reason":"","confidence":0.5,"reason":"placeholder"}`)
+	if err != nil || answer.Reason != "" || answer.ConversationID != "conv-printer" || answer.Confidence != 0.5 {
+		t.Fatalf("answer = %+v, %v; want no reason and the decision kept", answer, err)
+	}
+}

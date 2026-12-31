@@ -153,6 +153,9 @@ func (s *Store) ListTimeline(ctx context.Context, workspaceID, conversationID st
 		if err != nil {
 			return Timeline{}, err
 		}
+		if err := nameMessageMentions(ctx, tx, workspaceID, conversationID, messages); err != nil {
+			return Timeline{}, err
+		}
 		arrival, waited, err := arrivalRuleRuns(ctx, tx, workspaceID, conversationID)
 		if err != nil {
 			return Timeline{}, err

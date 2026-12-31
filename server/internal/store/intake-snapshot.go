@@ -130,7 +130,7 @@ func (s *Store) IntakeSnapshotOf(ctx context.Context, workspaceID, gatheringID s
 		for _, candidate := range candidates {
 			c := IntakeSnapshotCandidate{IntakeCandidate: candidate}
 			if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT body FROM messages WHERE workspace_id=$1 AND conversation_id=$2::uuid AND kind IN ('incoming','outgoing')
-					AND detached_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1),''),
+					AND notice_kind IS NULL AND detached_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1),''),
 					COALESCE((SELECT display_ref FROM conversations WHERE workspace_id=$1 AND id=$2::uuid),'')`, workspaceID, candidate.ConversationID).Scan(&c.LastMessage, &c.DisplayRef); err != nil {
 				return snap, fmt.Errorf("read candidate's last message: %w", err)
 			}

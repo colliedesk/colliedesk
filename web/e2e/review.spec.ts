@@ -36,21 +36,17 @@ test('review: the rail counts the cards, a person opens one as a conversation, s
   await expect(page.getByRole('heading', { level: 1, name: 'Review' })).toBeVisible();
   const minh = page.getByRole('article', { name: 'Minh' });
   const lan = page.getByRole('article', { name: 'Lan' });
-  await expect(minh).toContainText('No command');
-  await expect(minh).toContainText('2 messages');
-
-  // Open Minh's card: both messages, the subject from the first line; Create opens the conversation.
-  await minh.getByRole('button', { name: 'Decide' }).click();
+  // The card asks its question with both messages in sight; the subject is the first line. Create opens the conversation.
+  await expect(minh.getByRole('heading')).toHaveText('Minh sent 2 messages. What should happen with them?');
   await expect(minh).toContainText('Since this morning');
-  await expect(minh.getByLabel('Subject')).toHaveValue('The stock export fails');
+  await expect(minh).toContainText('Nobody on the team has answered since.');
+  await expect(minh).toContainText('New conversation: The stock export fails');
   await minh.getByRole('button', { name: 'Create conversation' }).click();
   await expect(minh).toHaveCount(0);
   await expect(page.getByText("Minh's card opened a conversation.")).toBeVisible();
 
-  // Set Lan's card aside, answered in chat.
-  await lan.getByRole('button', { name: 'Decide' }).click();
-  await lan.getByRole('radio', { name: 'Not a request' }).check();
-  await lan.getByRole('radio', { name: 'Answered in chat' }).check();
+  // Lan's card may join Minh's conversation, of the same group; it is only chat, so it is set aside.
+  await expect(lan.getByRole('button', { name: /^Add to/ })).toBeVisible();
   await lan.getByRole('button', { name: 'Set aside' }).click();
   await expect(page.getByText('Nothing waits for a person.', { exact: false })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Review' })).toBeVisible();
@@ -65,7 +61,7 @@ test('review: the rail counts the cards, a person opens one as a conversation, s
   await expect(page.getByRole('heading', { name: 'The stock export fails' })).toBeVisible();
   await page.goBack();
   const setAside = page.getByRole('article', { name: 'Lan' });
-  await expect(setAside).toContainText('Set aside: Answered in chat');
+  await expect(setAside).toContainText('Set aside: Just chat');
   await setAside.getByRole('button', { name: 'Put back in queue' }).click();
   await expect(page.getByText("Lan's card is back in Waiting.")).toBeVisible();
   await expect(setAside).toHaveCount(0);

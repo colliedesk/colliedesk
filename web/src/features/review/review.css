@@ -22,8 +22,6 @@
 .intake-head h3 { font-size: var(--fs-ui); font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
 .intake-head p { margin: 0; color: var(--text-3); font-size: var(--fs-small); line-height: 20px; overflow-wrap: anywhere; }
 .intake-head .badge { flex: 0 1 auto; max-width: 100%; min-height: 20px; border-radius: var(--radius-sm); padding: 0 var(--space-2); font-size: var(--fs-label); line-height: 16px; overflow-wrap: anywhere; }
-.badge-intake { border: 0; background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--text-2); font-weight: 500; }
-.badge-intake[data-reason="credential"] { background: var(--danger-soft); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
 .badge-intake-done { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--text-2); font-weight: 500; }
 .intake-preview { margin: 0; color: var(--text-1); font-size: var(--fs-ui); line-height: 20px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .intake-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: 0; color: var(--text-3); font-size: var(--fs-small); line-height: 20px; }
@@ -50,7 +48,6 @@
 .intake-files .message-attachments { margin: 0; }
 .intake-files-missing { margin: 0; padding: 0; list-style: none; color: var(--text-3); font-size: var(--fs-label); line-height: 16px; overflow-wrap: anywhere; }
 
-.intake-form { display: grid; gap: var(--space-3); border-top: 1px solid var(--line); padding-top: var(--space-3); }
 .intake-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-3); }
 .intake-fields .field { display: grid; gap: var(--space-1); min-width: 0; }
 .intake-fields input, .intake-fields select { width: 100%; }
@@ -59,18 +56,16 @@
   .intake-card { padding: var(--space-3); }
   .intake-fields { grid-template-columns: minmax(0, 1fr); }
   .review-bar { align-items: stretch; flex-direction: column; }
-  .intake-form .primary-action { width: 100%; }
 }
 .review-filter select { max-width: 100%; }
 .review-notice:empty { display: none; }
 .review-notice { margin: 0 0 var(--space-3); border-left: 3px solid var(--accent); padding-left: var(--space-3); font-size: var(--fs-small); }
 .review-notice a { margin-left: var(--space-2); }
 
-/* What AI suggested for a card a person decides. */
+/* What AI would have done with a card the rules filed. */
 .intake-suggestion { display: grid; gap: var(--space-1); border: 0; border-radius: var(--radius); background: var(--surface-2); padding: var(--space-3); }
 .intake-suggestion p { margin: 0; color: var(--text-3); font-size: var(--fs-small); line-height: 20px; overflow-wrap: anywhere; }
 .intake-suggestion .intake-suggestion-head { color: var(--text-1); font-size: var(--fs-ui); }
-.intake-suggestion .request-actions { padding-top: var(--space-2); }
 .intake-suggestion-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .intake-ai-chip { display: inline-flex; align-items: center; gap: var(--space-1); height: 20px; border-radius: var(--radius-sm); background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--line); padding: 0 var(--space-1); color: var(--text-2); font-size: var(--fs-label); font-weight: 600; }
 .intake-ai-chip svg { width: 12px; height: 12px; }
@@ -81,3 +76,52 @@
 @media (pointer: coarse), (max-width: 37.5rem) { .review-bar .seg-tabs-underline button { min-height: var(--touch); } }
 .intake-conversation > a { display: inline-flex; align-items: center; min-height: 28px; }
 @media (pointer: coarse), (max-width: 30rem) { .intake-conversation > a { min-height: var(--touch); } }
+
+/* A card that waits (Paper "17 Review", R2-a and R2-b): the question, what was said, then the choices. */
+.question-card { gap: var(--space-4); }
+.question-head { display: grid; gap: var(--space-1); }
+.question-head h3 { font-size: var(--fs-body); font-weight: 600; line-height: 22px; overflow-wrap: anywhere; }
+.question-head p { margin: 0; color: var(--text-3); font-size: var(--fs-small); line-height: 16px; overflow-wrap: anywhere; }
+.question-link { --key: initial; justify-self: start; min-height: 24px; border: 0; background: none; box-shadow: none; padding: 0; color: var(--accent-text); font-size: var(--fs-small); font-weight: 600; line-height: 16px; text-align: left; }
+.question-link:hover { background: none; text-decoration: underline; }
+
+.question-thread, .question-messages { display: grid; gap: var(--space-3); min-width: 0; }
+.question-messages { margin: 0; padding: 0; list-style: none; }
+.question-said { display: grid; gap: var(--space-1); min-width: 0; border-left: 2px solid var(--line); padding-left: var(--space-3); }
+.question-said[data-part="new"] { gap: var(--space-2); border-left-color: var(--line-strong); }
+.question-said-head { margin: 0; color: var(--text-3); font-size: var(--fs-small); line-height: 16px; overflow-wrap: anywhere; }
+.question-said-head strong { font-weight: 600; }
+.question-said[data-part="new"] .question-said-head strong { color: var(--text-1); }
+.question-said-body { display: grid; gap: var(--space-2); min-width: 0; color: var(--text-2); font-size: var(--fs-ui); line-height: 20px; overflow-wrap: anywhere; }
+.question-said-body p { margin: 0; }
+.question-said[data-part="new"] .question-said-body { color: var(--text-1); font-size: var(--fs-body); line-height: 22px; }
+.question-answered { color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+.question-stale { color: var(--text-2); font-size: var(--fs-small); line-height: 20px; overflow-wrap: anywhere; }
+
+.question-choices { display: grid; gap: var(--space-2); margin: 0; border-top: 1px solid var(--line); padding: var(--space-4) 0 0; list-style: none; }
+.question-choice { display: grid; gap: var(--space-3); min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3); }
+.question-choice[data-suggested] { border-color: var(--line-strong); }
+.question-choice-main { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.question-choice-main > div { display: grid; flex: 1 1 0; gap: var(--space-1); min-width: 0; }
+.question-choice-main > button { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.question-choice p { margin: 0; color: var(--text-3); font-size: var(--fs-small); line-height: 16px; overflow-wrap: anywhere; }
+.question-choice .question-choice-title { color: var(--text-1); font-size: var(--fs-ui); font-weight: 600; line-height: 20px; }
+.question-choice .question-ai { color: var(--text-2); font-weight: 600; }
+.question-choice .question-why { color: var(--text-2); line-height: 20px; }
+/* The messages of a conversation the card may join. Its frame keeps the height of a short one while they load, so
+   the buttons under it do not move far. */
+.question-candidate-messages { display: grid; align-content: start; gap: var(--space-3); min-width: 0; border-radius: var(--radius); background: var(--surface-2); padding: var(--space-3); }
+.question-candidate-messages[aria-busy="true"] { min-height: 120px; }
+.question-candidate-messages ol { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.question-candidate-messages li { display: grid; gap: var(--space-1); min-width: 0; }
+.question-candidate-messages .plain-text-body { color: var(--text-1); font-size: var(--fs-ui); line-height: 20px; }
+.question-candidate-messages > a { justify-self: start; font-size: var(--fs-small); font-weight: 600; }
+
+@media (max-width: 40rem) {
+  .question-choice-main { align-items: stretch; flex-direction: column; gap: var(--space-3); }
+  .question-choice-main > button { width: 100%; max-width: none; min-height: var(--touch); }
+}
+@media (pointer: coarse), (max-width: 40rem) {
+  .question-link { min-height: var(--touch); }
+  .question-candidate-messages > a { display: inline-flex; align-items: center; min-height: var(--touch); }
+}

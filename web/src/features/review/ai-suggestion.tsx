@@ -11,9 +11,9 @@ export function followInput(suggestion: IntakeSuggestion): IntakeDecideInput | u
   return { action: 'create', ...(suggestion.subject ? { subject: suggestion.subject } : {}), ...(suggestion.command ? { command: suggestion.command } : {}), ...follows };
 }
 
-// AISuggestion is what AI suggested for a card a person decides: the decision, how sure it was, the
-// runner-up, why, and why it did not do it alone; Follow suggestion decides the card that way.
-export function AISuggestion({ suggestion, busy, onFollow }: { suggestion: IntakeSuggestion; busy: boolean; onFollow?: (input: IntakeDecideInput) => void }) {
+// AISuggestion is what AI would have done with a card the rules filed: the decision, how sure it was, the
+// runner-up, why, and why it did not do it alone. A card that waits offers it as a choice (QuestionCard).
+export function AISuggestion({ suggestion }: { suggestion: IntakeSuggestion }) {
   const what = suggestion.action === 'attach' ? m.suggestAttach(suggestion.target_subject)
     : suggestion.action === 'ignore' ? m.suggestIgnore(suggestion.ignore_reason && m.ignoreReasons[suggestion.ignore_reason])
       : [m.suggestCreate(suggestion.subject), suggestion.command].filter(Boolean).join(' · ');
@@ -21,7 +21,6 @@ export function AISuggestion({ suggestion, busy, onFollow }: { suggestion: Intak
   // A thank-you keeps a resolved conversation resolved; a closed one reopens all the same.
   const stays = closed && suggestion.target_status === 'resolved' && suggestion.reply_kind === 'acknowledgement';
   const why = m.notApplied[suggestion.not_applied_reason];
-  const input = followInput(suggestion);
   return <div className="intake-suggestion" role="group" aria-label={m.suggested}>
     <p className="intake-suggestion-head"><span className="intake-ai-chip" aria-hidden="true"><SparklesIcon />AI</span>
       <span><strong>{what}</strong>{suggestion.confidence !== null && <> · {m.sure(suggestion.confidence)}</>}</span></p>
@@ -29,6 +28,5 @@ export function AISuggestion({ suggestion, busy, onFollow }: { suggestion: Intak
     {suggestion.action === 'attach' && suggestion.runner_up_conversation_id && <p className="muted-copy">{m.runnerUp(suggestion.runner_up_subject, suggestion.runner_up_confidence)}</p>}
     {suggestion.reason && <p className="intake-suggestion-reason">{suggestion.reason}</p>}
     {why && <p className="muted-copy">{why}</p>}
-    {input && onFollow && <div className="request-actions"><button type="button" disabled={busy} onClick={() => onFollow(input)}>{m.follow}</button></div>}
   </div>;
 }

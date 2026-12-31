@@ -8,12 +8,11 @@ never wait here: every message there opens or continues a conversation by the ch
 What one customer writes in one go on such a scope is a **card** (see [Intake queue](channels.md#intake-queue)
 for how cards are collected and what the rules decide by themselves). A card waits in Review when:
 
-- a group message has no command (**No command**);
-- intake is at Suggest: every card waits here with AI's suggestion (**AI suggests, a person decides**);
+- a group message has no command;
+- intake is at Suggest: every card waits here with AI's suggestion;
 - at Auto, AI was not sure, did not answer in time, or may not decide this yet;
 - at Auto, AI would set a group card aside while another customer wrote in what it read: their words
-  may ask for that, so a person decides (under AI's suggestion: **Another customer wrote here; a person
-  decides what to set aside**);
+  may ask for that, so a person decides;
 - it is too old to decide alone, or its conversation changed meanwhile;
 - it holds a password or a one-time code, hidden from AI (the card shows it to people): ask the customer to
   change it;
@@ -21,37 +20,43 @@ for how cards are collected and what the rules decide by themselves). A card wai
 
 At Auto, what a customer writes while their card waits joins that card, and AI reads the whole card again:
 it may decide it alone then, and otherwise it comes back here with every message in it. At Suggest, a card of
-a customer who has an earlier card still waiting in the same place sits right under that card (**Waiting for
-the card above**). Decide the upper one first, so their messages stay in order.
+a customer who has an earlier card still waiting in the same place sits right under that card and
+says so. Decide the upper one first, so their messages stay in order.
 
 A picture, a video or a file a customer sent shows on the card itself, as in a conversation: a picture to
 look at, a video or a voice clip to play, any other file to download, and the gallery opens at the one you
 press. A file the channel could not fetch says why, for example when it is larger than the channel accepts
-(25 MB a file on Zalo). The card shows its first 8 files; **Decide** shows every file under the message that
-carried it.
+(25 MB a file on Zalo).
 
 ## Decide a card
 
-Press **Decide** on a card to read every message of it, then pick one:
+A card asks one question: what should happen with what this customer wrote? Read it top to bottom.
 
-- **New conversation**: opens one conversation with everything the card said, as one message. The
-  subject starts as the customer's first line (without a command they typed); a **command** of the
-  channel adds its tags and priority. When the channel tells customers their request was received, it
-  does so here too.
-- **Add to a conversation**: adds the card to a conversation of the same place, so a reply never goes
-  to someone else: in a group, its open or pending conversations active in the last 72 hours; one-to-one,
-  that customer's on the same channel; then the ones resolved lately, which reopen when a card joins
-  them. The conversation the rules would pick comes first. Nothing is sent to the customer.
-- **Not a request**: sets the card aside, with why (just chat, answered in chat, already reported,
-  something else). Nothing is sent.
+1. **What was said.** Every message on the card, in order, with its pictures and files; after the fifth, the
+   rest is one press away. Around them, greyed, is what others said in the same chat: the last 2 messages
+   before (up to 10 with **Show earlier messages**) and up to 3 after, your team's included. A mention shows
+   the person's name.
+2. **Whether the team answered.** One line says who on the team wrote in that chat since, and whether the
+   customer wrote again after that.
+3. **What to do.** Each choice has its own button, and one press decides the card:
+   - **AI suggests**, first, when AI intake runs on the channel
+     ([AI per channel](ai.md#what-ai-does-by-itself-per-channel)): what it would do, how sure it is and why.
+     A conversation it picked shows its last messages.
+   - **Add to #12**, for each conversation the card may join: who has it, its last message, and **Show
+     messages** to read it on the card. They are conversations of the same place, so a reply never goes to
+     someone else: in a group, its open or pending conversations active in the last 72 hours; one-to-one, that
+     customer's on the same channel; then the ones resolved lately, which reopen when a card joins them (a
+     thank-you AI suggested to add keeps it resolved). Nothing is sent to the customer.
+   - **Create conversation**: opens one conversation with everything the card said, as one message. The
+     subject is the customer's first line (without a command they typed), or AI's; **Change subject** edits it
+     and picks a **command** of the channel, which adds its tags and priority. When the channel tells
+     customers their request was received, it does so here too.
+   - **Set aside**: nothing to do. The card keeps why: answered in chat when your team wrote since, just chat
+     otherwise. Nothing is sent.
 
-When AI intake runs on the channel ([AI per channel](ai.md#what-ai-does-by-itself-per-channel)), a card
-it did not decide alone shows **Suggested by AI**: what it would do (open a conversation with a subject and
-command, add it to a conversation, or set it aside), how sure it is, the runner-up conversation, its reason,
-and why it did not do it alone (not sure enough, too old, a password in it, not allowed yet). **Follow
-suggestion** decides the card that way; a suggestion to join a resolved conversation says that following
-it reopens it. The decide form also starts from the suggestion. Whether a person followed or changed what
-AI suggested is kept with the card's decisions, to measure how often AI is right.
+When the customer wrote more after AI read the card, its suggestion is no button: the card says AI read only
+the earlier messages, and what it suggested then. Whether a person followed or changed what AI suggested is
+kept with the card's decisions, to measure how often AI is right.
 
 Each decision is one press and is saved once: when a teammate (or AI) decided the card first, the card
 leaves Waiting and the page says who decided it, with the conversation it opened or joined. When the
@@ -85,6 +90,9 @@ cards.
 ## For developers and AI agents
 
 - Cards and decisions: the same cards and decisions are in [Intake queue](channels.md#intake-queue).
+- Everything a person reads to decide a card comes in one call: the MCP tool `colliedesk_intake_get`, or
+  `GET /api/v1/intake/gatherings?detail=true` for ten cards at a time: `context` (what was said around it),
+  `team_reply`, and each candidate's code, assignee and last message.
 - Files on a card: an AI agent reads a file a customer sent with the MCP tool `colliedesk_attachment_get`
   (`gathering_id`, `item_id`, `file_index`) or with
   `GET /api/v1/intake/gatherings/{id}/items/{itemId}/files/{index}`. Both need the `messages:read`

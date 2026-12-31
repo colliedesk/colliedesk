@@ -402,8 +402,10 @@ Chat threads:
 Intake queue:
 
 - `GET /api/v1/intake/gatherings` lists cards. Filters: `state` (`review`, `deciding`, `ignored` or
-  `decided`), `channel_id`, `scope`, and `decided_by` (`rules`, `ai` or `agent`).
-- `GET /api/v1/intake/gatherings/{id}` reads a card with its `candidates` and `commands`.
+  `decided`), `channel_id`, `scope`, and `decided_by` (`rules`, `ai` or `agent`). `detail=true` answers each
+  card as the next route does, ten a page.
+- `GET /api/v1/intake/gatherings/{id}` reads a card with its `candidates` and `commands`, what was said around it
+  (`context`) and the team's last answer after it (`team_reply`).
 - `POST /api/v1/intake/gatherings/{id}/decide` decides a card. `action` is `create`, `attach` with
   `conversation_id`, or `ignore` with an optional `ignore_reason` (`chat`, `handled_in_chat`, `duplicate`
   or `other`). `follows_decision_id` names the card's `suggestion` it follows.

@@ -6,6 +6,7 @@ import { useCreateAction } from '../../api/use-create';
 import type { IntakeDecideInput, IntakeGathering, IntakeGatheringDetail, IntakeListQuery } from '../../api/intake';
 import { intakeSummaryKey, useIntakeSummary } from './use-intake-summary';
 import { IntakeCard } from './intake-card';
+import { QuestionCard } from './question-card';
 import { ReviewPage } from './review-page';
 import type { ReviewTab } from './review-page';
 import { reviewMessages as m } from './review-messages';
@@ -36,7 +37,11 @@ export function ReviewRoute({ tab, filter, onChange }: ReviewRouteProps) {
   const scope = scopeOf || undefined;
   const list = useInfiniteQuery({
     queryKey: ['intake', tab, filter],
-    queryFn: ({ pageParam }) => intakeApi.list({ ...listOf[tab], channel_id: channelID, scope, cursor: pageParam }),
+    // A card that waits is decided where it stands, so it comes with everything a person reads to decide it.
+    queryFn: ({ pageParam }): Promise<{ items: (IntakeGathering | IntakeGatheringDetail)[]; next_cursor: string | null }> => {
+      const filterOf = { ...listOf[tab], channel_id: channelID, scope, cursor: pageParam };
+      return tab === 'waiting' ? intakeApi.listDetailed(filterOf) : intakeApi.list(filterOf);
+    },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.next_cursor ?? undefined,
     refetchInterval: tab === 'waiting' ? pollMilliseconds : false,
@@ -52,6 +57,7 @@ export function ReviewRoute({ tab, filter, onChange }: ReviewRouteProps) {
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ['intake'] });
     void client.invalidateQueries({ queryKey: ['intake-card'] });
+    void client.invalidateQueries({ queryKey: ['intake-candidate'] });
     void client.invalidateQueries({ queryKey: ['intake-stats'] });
     void client.invalidateQueries({ queryKey: intakeSummaryKey });
   };
@@ -86,15 +92,17 @@ export function ReviewRoute({ tab, filter, onChange }: ReviewRouteProps) {
   const names = new Map((team.data?.items ?? []).map((agent) => [agent.id, agent.display_name || agent.email]));
   const channels = new Map((summary.data?.scopes ?? []).map((entry) => [entry.channel_id, entry.channel_name]));
   const items = list.data?.pages.flatMap((page) => page.items);
-  const renderCard = (item: IntakeGathering) => {
+  const channelName = (id: string) => channels.get(id) ?? '';
+  const agentName = (id: string | null) => (id && names.get(id)) || m.aTeammate;
+  const renderCard = (item: IntakeGathering | IntakeGatheringDetail) => {
+    // item_count is what the person read of the card: a decision of fewer messages than it holds now is refused.
+    if ('context' in item) return <QuestionCard key={item.id} item={item} timezone={me.data?.timezone ?? 'UTC'} channelName={channelName} agentName={agentName}
+      onDecide={(input: IntakeDecideInput) => after(item, decide.run({ id: item.id, input: { ...input, item_count: item.item_count } }), m.done[input.action === 'create' ? 'created' : input.action === 'attach' ? 'attached' : 'ignored'])} />;
     const open = openID === item.id;
-    // What the person read of the card: a decision of fewer messages than it holds now is refused.
-    const read = open && detail.data?.id === item.id ? detail.data.item_count : item.item_count;
     return <IntakeCard key={item.id} item={item} open={open} timezone={me.data?.timezone ?? 'UTC'}
       detail={open && detail.data?.id === item.id ? detail.data : undefined} detailFailed={open && detail.isError} onRetryDetail={() => void detail.refetch()}
       onToggle={() => setOpenID(open ? undefined : item.id)}
-      channelName={(id) => channels.get(id) ?? ''} agentName={(id) => (id && names.get(id)) || m.aTeammate}
-      onDecide={(input: IntakeDecideInput) => after(item, decide.run({ id: item.id, input: { ...input, item_count: read } }), m.done[input.action === 'create' ? 'created' : input.action === 'attach' ? 'attached' : 'ignored'])}
+      channelName={channelName} agentName={agentName}
       onRequeue={() => after(item, requeue.run(item.id), m.done.requeued)} />;
   };
   return <ReviewPage available={summary.data?.available ?? true} tab={tab} onTab={(next) => onChange(next, filter)} filter={filter} onFilter={(next) => onChange(tab, next)}
