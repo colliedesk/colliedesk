@@ -216,6 +216,10 @@ describe('the entries', () => {
       { runs: [], firstRun: { reason: 'own_key', import_finished_at: '2026-11-29T01:40:00Z' } });
     expect(await screen.findAllByText('Confirm the estimate to run your backtest')).toHaveLength(3);
     expect(screen.getAllByRole('link', { name: 'Review and confirm' })).toHaveLength(3);
+    // It is the one thing to do in the Settings tab, so it is that tab's primary; on Results and an import it is a plain key.
+    const primary = (link: HTMLElement) => link.classList.contains('primary-action');
+    expect(screen.getAllByRole('link', { name: 'Review and confirm' }).filter(primary)).toHaveLength(1);
+    expect(primary(within(screen.getByRole('region', { name: 'Backtest' })).getByRole('link', { name: 'Review and confirm' }))).toBe(true);
     expect(screen.getByText('Your drafts use your own key: about $0.71.')).toBeInTheDocument();
     expect(screen.getByText('200 conversations · OpenRouter · about $0.71 on your key')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Run backtest' })).not.toBeInTheDocument();

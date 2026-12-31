@@ -14,6 +14,10 @@ test('Reports of a new team: blocks without numbers are short rows in one group,
   const group = page.getByRole('group', { name: 'No numbers yet' });
   await expect(group.getByRole('heading', { name: 'AI backtest' })).toBeVisible();
   for (const row of await group.locator(':scope > section').all()) expect((await row.boundingBox())!.height).toBeLessThanOrEqual(72);
+  // A short row still says why it is empty and how to change that.
+  await expect(group.getByText('Drafts and scores come from a model you choose.')).toBeVisible();
+  await group.getByRole('button', { name: 'Change days' }).click();
+  await expect(page.getByRole('region', { name: 'Team report' }).getByRole('combobox')).toBeFocused();
   // The next step is a button of its own width, not a bar across the card.
   for (const step of await group.locator('.button').all()) expect((await step.boundingBox())!.width).toBeLessThan(200);
   expect((await page.getByRole('region', { name: 'Team report' }).boundingBox())!.width).toBeGreaterThan(1080);
