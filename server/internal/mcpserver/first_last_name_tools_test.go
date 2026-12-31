@@ -77,11 +77,15 @@ func TestARefusedMemberNameChangesNoRole(t *testing.T) {
 	w := e.newWorkspace("Whole Member Desk", "admin@whole-member.example.com")
 	joinTeam(t, e, w, "agent@whole-member.example.com")
 	admin := e.connect(w.adminTier, "")
+	e.ok(admin, "colliedesk_team_member_update", map[string]any{"member": "agent@whole-member.example.com", "first_name": "Ada", "last_name": "Tran"})
 	member := func() string {
 		found := e.ok(admin, "colliedesk_agents_list", nil)
 		for _, person := range found["agents"].([]any) {
 			if person := person.(map[string]any); person["email"] == "agent@whole-member.example.com" {
-				return stringify(map[string]any{"roles": person["roles"], "first": person["first_name"], "last": person["last_name"], "display": person["display_name"]})
+				if got := person["name"]; got != "Ada Tran" {
+					t.Fatalf("listed name = %v, want Ada Tran", got)
+				}
+				return stringify(map[string]any{"roles": person["roles"], "first": person["first_name"], "last": person["last_name"]})
 			}
 		}
 		t.Fatal("the member is not listed")
