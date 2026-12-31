@@ -1067,9 +1067,11 @@ test('a note the server stored before a reload is dropped from the box, decided 
   const findSent = vi.fn().mockResolvedValue(true);
   const onSubmit = vi.fn();
   render(<ReplyComposer draftKey="ws-1:agent-1:conv-10" agentId="agent-1" onSubmit={onSubmit} findSent={findSent} />);
-  await waitFor(() => expect(screen.getByLabelText('Message body')).toHaveValue(''));
+  await waitFor(() => {
+    expect(screen.getByLabelText('Message body')).toHaveValue('');
+    expect(keptDraft('ws-1:agent-1:conv-10')).toBeNull();
+  });
   expect(findSent).toHaveBeenCalledWith(sendKey);
-  expect(keptDraft('ws-1:agent-1:conv-10')).toBeNull();
   expect(onSubmit).not.toHaveBeenCalled();
 });
 

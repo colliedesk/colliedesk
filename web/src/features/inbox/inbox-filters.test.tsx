@@ -535,8 +535,10 @@ test('clearing a search the address drops a moment later still leaves the focus 
   }
   render(<Lagging />);
   fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
-  await waitFor(() => expect(screen.queryByRole('searchbox')).not.toBeInTheDocument());
-  expect(screen.getByRole('button', { name: 'Search' })).toHaveFocus();
+  await waitFor(() => {
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Search' })).toHaveFocus();
+  });
 });
 
 test('a search field with words in it stays open when the focus leaves it', () => {
