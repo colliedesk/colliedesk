@@ -790,7 +790,7 @@ func (l *lookupSession) warnings() []DraftWarning {
 
 // withLookups fills each draft's lookups: those its last writing had, or, while it is being written, all
 // it asked for so far. A call left open by a server that stopped is not running: an open one shows only
-// when the try that holds the draft's task asked it. cut shortens the results, for a list.
+// when the try that holds the draft's task asked it (a killed server holds it until its lease ends). cut shortens the results, for a list.
 func withLookups(ctx context.Context, tx pgx.Tx, workspaceID string, drafts []Draft, cutResults bool) error {
 	ids := make([]string, len(drafts))
 	writing := []string{}
