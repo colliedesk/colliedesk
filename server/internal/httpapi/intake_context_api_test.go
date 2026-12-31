@@ -212,3 +212,72 @@ func TestACardWithNothingSaidAroundItAnswersAnEmptyList(t *testing.T) {
 		}
 	}
 }
+
+// The channel's own notice ("we received your request") is no answer of the team: a conversation nobody answered
+// shows what its customer wrote, and a mention cut at the end of a long message leaves no raw id.
+func TestACandidatesLastMessageIsWhatAPersonWrote(t *testing.T) {
+	d := newLevelDesk(t)
+	d.heldCard(t, d.workspaceA, d.chatA, "u1", strings.Repeat("p", 270)+" [@2435403143937537556] hi")
+	conversation := d.groupConversation(t, d.workspaceA, d.chatA, "Blank labels", "open", 1)
+	long := strings.Repeat("a", 185)
+	if _, err := d.pool.Exec(t.Context(), `INSERT INTO messages(workspace_id,conversation_id,kind,body,notice_kind,created_at)
+		VALUES($1,$2,'incoming',$3,NULL,now()-interval '3 minutes'),($1,$2,'outgoing','We received your request #1','received',now()-interval '2 minutes')`,
+		d.workspaceA, conversation, long+" [@2435403143937537556] hi"); err != nil {
+		t.Fatal(err)
+	}
+	got := d.cardsInContext(t, d.adminA)[0]
+	if c := got.Candidates[0]; c.MessageCount != 1 || c.LastMessage == nil || c.LastMessage.FromTeam || c.LastMessage.Body != long {
+		t.Fatalf("candidate = %+v, last message %+v", c, c.LastMessage)
+	}
+	if got.Preview != strings.Repeat("p", 270) {
+		t.Fatalf("preview = %q", got.Preview)
+	}
+}
+
+// The team's answer is found however much the group wrote before it.
+func TestTheTeamsAnswerIsFoundInABusyGroup(t *testing.T) {
+	d := newLevelDesk(t)
+	d.heldCard(t, d.workspaceA, d.chatA, "u1", "the labels are blank")
+	if _, err := d.pool.Exec(t.Context(), `INSERT INTO channel_thread_items(workspace_id,channel_id,thread_id,direction,role,sender_kind,sender_value,sender_name,body,disposition,occurred_at)
+		SELECT $1,$2,t.id,'in','customer','loopback_user','u9','Anh','chatter','unresolved',now()+n*interval '1 second' FROM channel_threads t, generate_series(1,250) n
+		WHERE t.workspace_id=$1 AND t.channel_id=$2`, d.workspaceA, d.chatA); err != nil {
+		t.Fatal(err)
+	}
+	d.said(t, d.workspaceA, d.chatA, "staff", "7770001", "Tu", "fixed", 10)
+	if got := d.cardsInContext(t, d.adminA)[0].TeamReply; got == nil || *got.Name != "Tu" || got.CustomerWroteSince {
+		t.Fatalf("team reply = %+v", got)
+	}
+}
+
+// A card's decisions read like its suggestion: no filler reason, and names in place of mention ids.
+func TestACardsDecisionsHoldNoFillerReasonAndNoRawMention(t *testing.T) {
+	d := newLevelDesk(t)
+	card := d.heldCard(t, d.workspaceA, d.chatA, "u1", "the labels are blank")
+	decision := d.aiSuggestion(t, d.workspaceA, card, "create", "", "", "substantive", 1)
+	if _, err := d.pool.Exec(t.Context(), `UPDATE intake_decisions SET reason='placeholder',subject='[@2435403143937537556] labels' WHERE id=$1`, decision); err != nil {
+		t.Fatal(err)
+	}
+	response := request(t, d.api, http.MethodGet, "/api/v1/intake/gatherings/"+card, nil, d.adminA, nil)
+	if body := response.Body.String(); response.Code != http.StatusOK || strings.Contains(body, "placeholder") || strings.Contains(body, "2435403143937537556") || !strings.Contains(body, "@someone labels") {
+		t.Fatalf("card: %d %s", response.Code, body)
+	}
+}
+
+// Why AI decided a card by itself names people too, wherever the card is read; text that only looks like the start
+// of a mention stays when nothing was cut.
+func TestWhyAIDecidedACardHoldsNoRawMention(t *testing.T) {
+	d := newLevelDesk(t)
+	card := d.heldCard(t, d.workspaceA, d.chatA, "u1", "thanks, see [@Tu")
+	decision := d.aiSuggestion(t, d.workspaceA, card, "ignore", "", "", "substantive", 1)
+	if _, err := d.pool.Exec(t.Context(), `WITH a AS (UPDATE intake_decisions SET applied=true,not_applied_reason=NULL,reason='Thanks [@2435403143937537556] only' WHERE id=$1)
+		UPDATE intake_gatherings SET state='ignored',decided_by='ai',decided_at=now(),review_reason=NULL WHERE id=$2`, decision, card); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"?state=ignored", "?state=ignored&detail=true", "/" + card} {
+		response := request(t, d.api, http.MethodGet, "/api/v1/intake/gatherings"+path, nil, d.adminA, nil)
+		if body := response.Body.String(); response.Code != http.StatusOK || strings.Contains(body, "2435403143937537556") || !strings.Contains(body, "Thanks @someone only") ||
+			!strings.Contains(body, `"preview":"thanks, see [@Tu"`) {
+			t.Errorf("%s: %d %s", path, response.Code, body)
+		}
+	}
+}

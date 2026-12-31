@@ -590,6 +590,9 @@ func gatheringDecisions(ctx context.Context, tx pgx.Tx, workspaceID string, ids 
 			&d.Subject, &d.ReplyKind, &d.Confidence, &d.Reason, &d.Applied, &d.IgnoreReason, &d.NotAppliedReason, &d.Fallback, &d.CorrectsDecisionID, &d.FollowsDecisionID, &d.ErrorCode, &d.Model, &d.FallbackModel, &d.AgentID,
 			&d.ViaToken, &d.CreatedAt)
 		d.CreatedAt = domain.UTC(d.CreatedAt)
+		if d.Reason != nil && domain.IsFillerReason(*d.Reason) {
+			d.Reason = nil
+		}
 		return d, err
 	})
 }
@@ -720,7 +723,7 @@ func (s *Store) ConversationIntakeOf(ctx context.Context, workspaceID, conversat
 			if detail.Decisions, err = gatheringDecisions(ctx, tx, workspaceID, []string{g.ID}); err != nil {
 				return out, err
 			}
-			if err := nameMentions(ctx, tx, workspaceID, g.ChannelID, detailTexts(&detail)); err != nil {
+			if err := nameDetailMentions(ctx, tx, workspaceID, &detail); err != nil {
 				return out, err
 			}
 			out.Gatherings = append(out.Gatherings, detail)

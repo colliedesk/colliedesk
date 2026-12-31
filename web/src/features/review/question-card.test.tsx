@@ -98,7 +98,7 @@ test('another conversation says who has it and its last message, and one press a
 
 test("a conversation's messages open in place, the last four with their pictures, with a link to all of it", async () => {
   const message = (n: number, body: string, attachments: unknown[] = []) => ({ id: uuid(n), kind: 'incoming', body, author_name: null, created_at: '2026-10-25T02:00:00Z', attachments });
-  api.messages.mockResolvedValue({ items: [message(1, 'one'), { ...message(2, 'INTERNAL'), kind: 'note' }, message(3, 'two'), message(4, 'three'), message(5, 'four'),
+  api.messages.mockResolvedValue({ items: [message(1, 'one'), { ...message(2, 'INTERNAL'), kind: 'note' }, message(3, 'two'), message(4, 'three'), message(5, 'four'), { ...message(7, 'We received your request #1'), kind: 'outgoing', notice_kind: 'received' },
     message(6, 'five', [{ id: uuid(9), message_id: uuid(6), filename: 'label.png', content_type: 'image/png', size: 10, sha256: '0'.repeat(64), inline: false, created_at: '2026-10-25T02:00:00Z' }])] });
   show({ item: detail({ candidates: [candidate({ conversation_ref: '#139', message_count: 5 })] }) });
   expect(api.messages).not.toHaveBeenCalled();
@@ -106,6 +106,9 @@ test("a conversation's messages open in place, the last four with their pictures
   expect(await screen.findByText('five')).toBeInTheDocument();
   expect(screen.queryByText('one')).not.toBeInTheDocument();
   expect(screen.queryByText('INTERNAL')).not.toBeInTheDocument();
+  // The channel's automatic notice is no message of the team, and takes no place of one.
+  expect(screen.queryByText('We received your request #1')).not.toBeInTheDocument();
+  expect(screen.getByText('two')).toBeInTheDocument();
   expect(screen.getByText('label.png')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open #139 in full' })).toHaveAttribute('href', `/conversations/${CONVERSATION}`);
 });

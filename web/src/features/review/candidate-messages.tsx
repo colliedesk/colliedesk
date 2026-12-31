@@ -12,7 +12,7 @@ export const lastMessages = 4;
 // included, and a link to all of it.
 export function CandidateMessages({ conversationID, name, timezone }: { conversationID: string; name: string; timezone: string }) {
   const query = useQuery({ queryKey: ['intake-candidate', conversationID], queryFn: () => api.messages(conversationID), staleTime: 20_000 });
-  const shown = query.data?.items.filter((message) => message.kind !== 'note').slice(-lastMessages);
+  const shown = query.data?.items.filter((message) => message.kind !== 'note' && !message.notice_kind).slice(-lastMessages);
   return <div className="question-candidate-messages" aria-busy={query.isPending}>
     {query.isError && <p role="alert" className="error-copy">{m.candidateFailed} <button type="button" className="question-link" onClick={() => void query.refetch()}>{m.tryAgain}</button></p>}
     {shown && <ol aria-label={m.messagesOf(name)}>{shown.map((message) => <li key={message.id}>
