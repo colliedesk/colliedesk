@@ -16904,7 +16904,7 @@ components:
           description: >-
             What AI read from the workspace's MCP servers while writing this draft: the lookups the last writing
             used, and the ones that failed, oldest first; empty when none. While the draft is queued or running, what
-            it asked for so far, the one being asked now with status `started`. A draft with lookups is never sent by
+            it asked for so far, each one being asked now with status `started`. A draft with lookups is never sent by
             itself (`auto_send_excluded` looked_up). In a list, `result` is cut at 300 characters
             (`result_cut`); GET one draft for the whole stored result. The lines are written by the server, never
             by the model, and input and result are erased with the draft's text.

@@ -99,6 +99,8 @@ type lookupSession struct {
 	service *Service
 	task    Task
 	draftID string
+	// claim is the claim of the task this try holds.
+	claim string
 	// procedure, when the draft follows one, limits the tools to those it names.
 	procedure *draftProcedure
 	// turnsEnd is when the turns that may call a tool end.
@@ -128,7 +130,7 @@ type lookupSession struct {
 // the address (they would read someone else's data at once).
 func (s *Service) lookupSessionFor(ctx context.Context, run *Run, draftID string, procedure *draftProcedure) (*lookupSession, error) {
 	ws, conversation := run.Task.WorkspaceID, run.Task.ConversationID
-	l := &lookupSession{service: s, task: run.Task, draftID: draftID, procedure: procedure, named: map[string]lookupChoice{},
+	l := &lookupSession{service: s, task: run.Task, draftID: draftID, claim: run.claim.token, procedure: procedure, named: map[string]lookupChoice{},
 		listed: map[string]listedTools{}, done: map[string]*lookupAnswer{}}
 	err := s.db.InWorkspace(ctx, ws, func(tx pgx.Tx) error {
 		var sandbox bool
@@ -618,10 +620,10 @@ func (l *lookupSession) reserve(ctx context.Context, choice lookupChoice, input 
 			status, finished = "error", &now
 		}
 		return tx.QueryRow(ctx, `INSERT INTO ai_lookup_calls(workspace_id,draft_id,task_id,server_id,server_label,tool,tool_title,any_customer,input,
-				filled_by_colliedesk,sent,automatic,status,error_code,started_at,finished_at)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id::text`,
+				filled_by_colliedesk,sent,automatic,status,error_code,started_at,finished_at,claim_token)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NULLIF($17,'')::uuid) RETURNING id::text`,
 			ws, l.draftID, l.task.ID, choice.server.ID, choice.server.Label, choice.tool.Name, choice.tool.Title, choice.tool.AnyCustomer, encoded,
-			choice.tool.CustomerArgument, answer.code == "", l.task.Automatic, status, nullable(answer.code), now, finished).Scan(&answer.id)
+			choice.tool.CustomerArgument, answer.code == "", l.task.Automatic, status, nullable(answer.code), now, finished, l.claim).Scan(&answer.id)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("record the lookup before sending it: %w", err)
@@ -787,24 +789,21 @@ func (l *lookupSession) warnings() []DraftWarning {
 }
 
 // withLookups fills each draft's lookups: those its last writing had, or, while it is being written, all
-// it asked for so far. A call left open by a server that stopped is not running: it shows only while its
-// draft runs and nothing was asked after it. cut shortens the results, for a list.
+// it asked for so far. A call left open by a server that stopped is not running: an open one shows only
+// when the try that holds the draft's task asked it. cut shortens the results, for a list.
 func withLookups(ctx context.Context, tx pgx.Tx, workspaceID string, drafts []Draft, cutResults bool) error {
 	ids := make([]string, len(drafts))
-	writing, running := []string{}, []string{}
+	writing := []string{}
 	for i, draft := range drafts {
 		ids[i] = draft.ID
 		if draft.Status == DraftQueued || draft.Status == DraftRunning {
 			writing = append(writing, draft.ID)
 		}
-		if draft.Status == DraftRunning {
-			running = append(running, draft.ID)
-		}
 	}
 	rows, err := tx.Query(ctx, `SELECT draft_id::text,id::text,server_label,tool,tool_title,any_customer,filled_by_colliedesk,input,status,error_code,result,result_cut,started_at
 		FROM ai_lookup_calls c WHERE workspace_id=$1 AND draft_id=ANY($2::uuid[]) AND (used OR (draft_id=ANY($3::uuid[]) AND (status<>'started'
-			OR (draft_id=ANY($4::uuid[]) AND NOT EXISTS(SELECT 1 FROM ai_lookup_calls later WHERE later.workspace_id=$1 AND later.draft_id=c.draft_id AND later.seq>c.seq)))))
-		ORDER BY seq`, workspaceID, ids, writing, running)
+			OR claim_token=(SELECT t.claim_token FROM ai_tasks t WHERE t.workspace_id=$1 AND t.id=c.task_id))))
+		ORDER BY seq`, workspaceID, ids, writing)
 	if err != nil {
 		return err
 	}

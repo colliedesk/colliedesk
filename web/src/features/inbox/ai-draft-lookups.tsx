@@ -12,7 +12,7 @@ import './ai-draft-lookups.css';
 const text = {
   lookedUp: 'Looked up',
   lookups: (n: number) => `${n} lookups`,
-  asking: (tool: string, server: string) => `Looking up ${tool} in ${server}…`,
+  asking: (tool: string, server: string, more: number) => `Looking up ${tool} in ${server}${more > 0 ? ` and ${more} more` : ''}…`,
   waiting: 'Waiting for the answer…',
   failed: 'failed',
   failedCount: (n: number) => `${n} failed`,
@@ -107,8 +107,8 @@ export function lookedFlag(draft: AIDraft) {
 
 // askingNow says what a draft being written is asking another system, for the panel's status line.
 export function askingNow(draft: AIDraft) {
-  const call = draft.lookups.find((item) => item.status === 'started');
-  return call && text.asking(call.title ?? call.tool, call.server_label);
+  const [call, ...more] = draft.lookups.filter((item) => item.status === 'started');
+  return call && text.asking(call.title ?? call.tool, call.server_label, more.length);
 }
 
 export function AILookups({ draft, canManage }: { draft: AIDraft; canManage: boolean }) {

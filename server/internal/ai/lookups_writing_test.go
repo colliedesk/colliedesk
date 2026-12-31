@@ -106,7 +106,10 @@ func TestALookupLeftOpenByAStopIsNotShownAsRunning(t *testing.T) {
 		}
 		again = errorCodes(draft)
 	})
-	l.fake.Script(asks(lookupTool, `{}`), asks(lookupTool, `{}`), writes("Hello."))
+	thinking := make(chan struct{})
+	second := asks(lookupTool, `{}`)
+	second.Hold = thinking
+	l.fake.Script(asks(lookupTool, `{}`), second, writes("Hello."))
 	id = l.draftOn(t, l.a, conversation)
 	if err := l.worker.Tick(ctx); err != nil {
 		t.Fatal(err)
@@ -115,8 +118,56 @@ func TestALookupLeftOpenByAStopIsNotShownAsRunning(t *testing.T) {
 	if draft := l.read(t, l.a, conversation, id); draft.Status != ai.DraftQueued || len(draft.Lookups) != 0 {
 		t.Fatalf("%s shows %v", draft.Status, errorCodes(draft))
 	}
-	l.tick(t)
+	if err := l.worker.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// The second try is with the model: it has asked nothing yet.
+	draft := l.read(t, l.a, conversation, id)
+	close(thinking)
+	l.worker.Wait()
+	if draft.Status != ai.DraftRunning || len(draft.Lookups) != 0 {
+		t.Fatalf("before the second try asks, %s shows %v", draft.Status, errorCodes(draft))
+	}
 	if !reflect.DeepEqual(again, []string{"started"}) {
 		t.Fatalf("the second try shows %v", again)
+	}
+}
+
+// A model may ask several things in one turn, sent at the same time: each shows until its own answer is in.
+func TestLookupsSentAtTheSameTimeEachShowUntilAnswered(t *testing.T) {
+	l := newLookupEnv(t)
+	conversation := l.conversation(t, l.a)
+	var id string
+	slowIsOut, seen := make(chan struct{}), make(chan struct{})
+	l.stand.Add(lookuptest.Tool{Name: "get_subscription", ReadOnly: true, Schema: lookuptest.Object("email", "n"),
+		Answer: func(args map[string]any) (*mcp.CallToolResult, error) {
+			if args["n"] == "slow" {
+				close(slowIsOut)
+				<-seen
+			} else {
+				<-slowIsOut
+			}
+			return lookuptest.Text("Plan Pro")
+		}})
+	checked, err := l.service.CheckLookupServer(context.Background(), l.a.id, l.actor(l.a), l.server.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.allow(t, l.a, checked, map[string]string{"get_subscription": "email"})
+	l.fake.Script(asks(lookupTool, `{"n":"slow"}`, lookupTool, `{"n":"fast"}`), writes("Hello."))
+	id = l.draftOn(t, l.a, conversation)
+	if err := l.worker.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if got = errorCodes(l.read(t, l.a, conversation, id)); reflect.DeepEqual(got, []string{"started", "ok"}) {
+			break
+		}
+	}
+	close(seen)
+	l.worker.Wait()
+	if !reflect.DeepEqual(got, []string{"started", "ok"}) {
+		t.Fatalf("while the slow one is out: %v", got)
 	}
 }

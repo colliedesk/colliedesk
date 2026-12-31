@@ -153,7 +153,7 @@ export function AIDraftPanel({ conversationId, agentId, hasText, canManage = fal
           {refused}
         </form>
       )}
-      {draft && writing(draft) && <AILookups draft={draft} canManage={canManage ?? false} />}
+      {draft && writing(draft) && <AILookups draft={draft} canManage={canManage} />}
       {draft && writing(draft) && (
         <div className="ai-draft-row ai-draft-writing">
           <span role="status"><span className="ai-draft-pulse" aria-hidden="true" />{askingNow(draft) ?? text.writing}</span>

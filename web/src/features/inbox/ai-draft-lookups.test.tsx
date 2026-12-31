@@ -129,6 +129,8 @@ test('while a draft is written, the panel lists what was looked up and says what
   const steps = [
     draft({ status: 'running', text: null, lookups: [] }),
     draft({ status: 'running', text: null, lookups: [call(), asking] }),
+    // Asked at the same time as another one.
+    draft({ status: 'running', text: null, lookups: [call(), asking, { ...asking, id: id(3), title: 'Get invoice', tool: 'get_invoice' }] }),
     draft({ status: 'running', text: null, lookups: [call(), { ...asking, status: 'ok', result: '{"charges":2}' }] }),
   ];
   const waits: string[] = [];
@@ -163,6 +165,9 @@ test('while a draft is written, the panel lists what was looked up and says what
   expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
 
   await show(2);
-  expect(await screen.findByRole('list', { name: 'Looked up' })).toHaveTextContent('charges: 2');
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Looking up Get order in Shop and 1 more'));
+
+  await show(3);
+  await waitFor(() => expect(screen.getByRole('list', { name: 'Looked up' })).toHaveTextContent('charges: 2'));
   expect(screen.getByRole('status')).toHaveTextContent('Drafting a reply');
 });
