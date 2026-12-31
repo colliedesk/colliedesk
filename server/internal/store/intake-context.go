@@ -22,9 +22,10 @@ const (
 	contextBefore  = 10
 	contextBetween = 20
 	contextAfter   = 3
-	// replyWindow bounds how many messages after the card are read for the team's answer.
-	replyWindow = 200
 )
+
+// previewLength is how much of the first message a card's preview holds, in characters (gatheringColumns).
+const previewLength = 280
 
 // candidateMessageLength is how much of a conversation's last message a candidate shows, in characters.
 const candidateMessageLength = 200
@@ -97,12 +98,11 @@ func gatheringContext(ctx context.Context, tx pgx.Tx, workspaceID string, detail
 	detail.Context = append(append(detail.Context, before...), append(between, after...)...)
 
 	var reply IntakeTeamReply
-	err = tx.QueryRow(ctx, `WITH later AS (SELECT i.occurred_at,i.id,i.role,i.sender_kind,i.sender_value,i.sender_name,i.agent_id FROM channel_thread_items i
-				WHERE i.workspace_id=$1 AND i.thread_id=$2::uuid AND (i.occurred_at,i.id)>($3,$4::uuid) ORDER BY i.occurred_at,i.id LIMIT $5),
-			reply AS (SELECT * FROM later WHERE role='staff' ORDER BY occurred_at DESC,id DESC LIMIT 1)
+	err = tx.QueryRow(ctx, `WITH reply AS (SELECT i.occurred_at,i.id,i.sender_name,i.agent_id FROM channel_thread_items i
+				WHERE i.workspace_id=$1 AND i.thread_id=$2::uuid AND i.role='staff' AND (i.occurred_at,i.id)>($3,$4::uuid) ORDER BY i.occurred_at DESC,i.id DESC LIMIT 1)
 		SELECT COALESCE(r.sender_name,(SELECT COALESCE(NULLIF(a.display_name,''),a.email) FROM agents a WHERE a.workspace_id=$1 AND a.id=r.agent_id)),r.occurred_at,
-			EXISTS(SELECT 1 FROM later l WHERE l.role='customer' AND l.sender_kind=$6 AND l.sender_value=$7 AND (l.occurred_at,l.id)>(r.occurred_at,r.id))
-		FROM reply r`, workspaceID, first.ThreadID, last.OccurredAt, last.ID, replyWindow, detail.Sender.Kind, detail.Sender.Value).
+			EXISTS(SELECT 1 FROM channel_thread_items l WHERE l.workspace_id=$1 AND l.thread_id=$2::uuid AND l.role='customer' AND l.sender_kind=$5 AND l.sender_value=$6 AND (l.occurred_at,l.id)>(r.occurred_at,r.id))
+		FROM reply r`, workspaceID, first.ThreadID, last.OccurredAt, last.ID, detail.Sender.Kind, detail.Sender.Value).
 		Scan(&reply.Name, &reply.At, &reply.CustomerWroteSince)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -115,8 +115,8 @@ func gatheringContext(ctx context.Context, tx pgx.Tx, workspaceID string, detail
 	return nil
 }
 
-// describeCandidates gives each conversation a card may join its code, who has it, how many public messages it
-// holds and the last one.
+// describeCandidates gives each conversation a card may join its code, who has it, how many messages its
+// customer and the team wrote and the last one. The channel's own notices are neither.
 func describeCandidates(ctx context.Context, tx pgx.Tx, workspaceID string, candidates []IntakeCandidate) error {
 	if len(candidates) == 0 {
 		return nil
@@ -128,10 +128,10 @@ func describeCandidates(ctx context.Context, tx pgx.Tx, workspaceID string, cand
 	}
 	rows, err := tx.Query(ctx, `SELECT c.id::text,NULLIF(c.display_ref,''),c.assignee_id::text,
 			(SELECT COALESCE(NULLIF(a.display_name,''),a.email) FROM agents a WHERE a.workspace_id=c.workspace_id AND a.id=c.assignee_id),
-			(SELECT count(*) FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.kind IN ('incoming','outgoing') AND m.detached_at IS NULL),
+			(SELECT count(*) FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id AND m.kind IN ('incoming','outgoing') AND m.notice_kind IS NULL AND m.detached_at IS NULL),
 			l.body,l.kind,l.created_at
 		FROM conversations c LEFT JOIN LATERAL (SELECT left(m.body,$3) AS body,m.kind,m.created_at FROM messages m WHERE m.workspace_id=c.workspace_id AND m.conversation_id=c.id
-			AND m.kind IN ('incoming','outgoing') AND m.detached_at IS NULL ORDER BY m.created_at DESC,m.id DESC LIMIT 1) l ON true
+			AND m.kind IN ('incoming','outgoing') AND m.notice_kind IS NULL AND m.detached_at IS NULL ORDER BY m.created_at DESC,m.id DESC LIMIT 1) l ON true
 		WHERE c.workspace_id=$1 AND c.id=ANY($2::uuid[])`, workspaceID, ids, candidateMessageLength)
 	if err != nil {
 		return fmt.Errorf("describe intake candidates: %w", err)
@@ -156,6 +156,8 @@ func describeCandidates(ctx context.Context, tx pgx.Tx, workspaceID string, cand
 
 // A mention as a chat channel writes it in a message: the person's id on the channel ("[@2435403143937537556]").
 var (
+	// cutMention is one whose end was cut off with the text it stood in.
+	cutMention    = regexp.MustCompile(`\s*\[@[^\[\]\s]*$`)
 	mentionMark   = regexp.MustCompile(`\[@([^\[\]\s]{1,200})\]`)
 	channelUserID = regexp.MustCompile(`^[0-9]{6,}$`)
 )
@@ -209,6 +211,12 @@ func nameMentions(ctx context.Context, tx pgx.Tx, workspaceID, channel string, t
 	return nil
 }
 
+// trimCut finishes a text the database cut to size, once its mentions are named: without the half of a mention at
+// its end, and no longer than size, which a name may have made it.
+func trimCut(text *string, size int) {
+	*text = clip(cutMention.ReplaceAllString(*text, ""), size)
+}
+
 // cardTexts are the texts of a card a mention may stand in.
 func cardTexts(g *IntakeGathering) []*string {
 	texts := []*string{&g.Preview}
@@ -230,6 +238,13 @@ func detailTexts(detail *IntakeGatheringDetail) []*string {
 	for i := range detail.Context {
 		texts = append(texts, &detail.Context[i].Body)
 	}
+	for i := range detail.Decisions {
+		for _, text := range []*string{detail.Decisions[i].Subject, detail.Decisions[i].Reason} {
+			if text != nil {
+				texts = append(texts, text)
+			}
+		}
+	}
 	for i := range detail.Candidates {
 		texts = append(texts, &detail.Candidates[i].Subject)
 		if detail.Candidates[i].LastMessage != nil {
@@ -248,6 +263,23 @@ func nameCardMentions(ctx context.Context, tx pgx.Tx, workspaceID string, cards 
 	for channel, texts := range byChannel {
 		if err := nameMentions(ctx, tx, workspaceID, channel, texts); err != nil {
 			return err
+		}
+	}
+	for i := range cards {
+		trimCut(&cards[i].Preview, previewLength)
+	}
+	return nil
+}
+
+// nameDetailMentions names the mentions of everything a card's detail shows.
+func nameDetailMentions(ctx context.Context, tx pgx.Tx, workspaceID string, detail *IntakeGatheringDetail) error {
+	if err := nameMentions(ctx, tx, workspaceID, detail.ChannelID, detailTexts(detail)); err != nil {
+		return err
+	}
+	trimCut(&detail.Preview, previewLength)
+	for i := range detail.Candidates {
+		if last := detail.Candidates[i].LastMessage; last != nil {
+			trimCut(&last.Body, candidateMessageLength)
 		}
 	}
 	return nil
@@ -273,7 +305,7 @@ func (s *Store) gatheringDetail(ctx context.Context, tx pgx.Tx, workspaceID stri
 	if err = describeCandidates(ctx, tx, workspaceID, detail.Candidates); err != nil {
 		return detail, err
 	}
-	if err = nameMentions(ctx, tx, workspaceID, g.ChannelID, detailTexts(&detail)); err != nil {
+	if err = nameDetailMentions(ctx, tx, workspaceID, &detail); err != nil {
 		return detail, err
 	}
 	detail.Commands, err = s.openCommands(ctx, tx, workspaceID, g.ChannelID)
