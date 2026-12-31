@@ -321,3 +321,27 @@ func TestAIReadsWhatAPersonLastWroteInACandidate(t *testing.T) {
 		t.Fatalf("candidates = %+v", snapshot.Candidates)
 	}
 }
+
+// A conversation's messages name the people a chat message mentions, as a card does: the card shows them, and so does
+// the inbox. An email that happens to hold the same characters is left as it was written.
+func TestAConversationsMessagesNameWhoAChatMessageMentions(t *testing.T) {
+	d := newLevelDesk(t)
+	d.heldCard(t, d.workspaceA, d.chatA, "u1", "the labels are blank again")
+	d.said(t, d.workspaceA, d.chatA, "staff", "2435403143937537556", "Tu", "hello", -5)
+	chat := d.groupConversation(t, d.workspaceA, d.chatA, "Blank labels", "open", 1)
+	mail := queryString(t, d.pool, `WITH c AS (INSERT INTO contacts(workspace_id,name,email) VALUES($1,'Bo','bo@example.com') RETURNING id)
+		INSERT INTO conversations(workspace_id,contact_id,subject) SELECT $1,c.id,'By email' FROM c RETURNING id::text`, d.workspaceA)
+	const raw = "[@2435403143937537556] please check, or [@9990009]"
+	if _, err := d.pool.Exec(t.Context(), `INSERT INTO messages(workspace_id,conversation_id,kind,body) SELECT $1,c,'incoming',$4 FROM unnest(ARRAY[$2,$3]::uuid[]) c`, d.workspaceA, chat, mail, raw); err != nil {
+		t.Fatal(err)
+	}
+	for conversation, want := range map[string]string{chat: "@Tu please check, or @someone", mail: raw} {
+		response := request(t, d.api, http.MethodGet, "/api/v1/conversations/"+conversation+"/messages", nil, d.adminA, nil)
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"body":"`+want+`"`) {
+			t.Errorf("messages: %d %s, want %q", response.Code, response.Body.String(), want)
+		}
+	}
+	if got := queryString(t, d.pool, `SELECT body FROM messages WHERE conversation_id=$1`, chat); got != raw {
+		t.Errorf("the stored message became %q", got)
+	}
+}

@@ -1502,7 +1502,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description The conversation's timeline. With `idempotency_key`, only the message a send with that Idempotency-Key stored in this conversation, or no item when none did: a page reloaded while a send was in flight asks whether it arrived before offering the text again. A send under that key still running is waited for, so the answer is final. The timeline is one page, with every message, and with the rules that ran on the conversation (`arrival_rules`, `time_rules`, as on GET /conversations/{id}), so a conversation opened from a list shows what they did without another request; with `idempotency_key` they are left out. */
+        /** @description The conversation's timeline. In a chat message a mention reads as the person's name ("@Tu"), never as the channel's id. With `idempotency_key`, only the message a send with that Idempotency-Key stored in this conversation, or no item when none did: a page reloaded while a send was in flight asks whether it arrived before offering the text again. A send under that key still running is waited for, so the answer is final. The timeline is one page, with every message, and with the rules that ran on the conversation (`arrival_rules`, `time_rules`, as on GET /conversations/{id}), so a conversation opened from a list shows what they did without another request; with `idempotency_key` they are left out. */
         get: operations["listMessages"];
         put?: never;
         /**

@@ -87,7 +87,7 @@ export const reviewMessages = {
   noCommand: 'No command',
   createButton: 'Create conversation',
   ignoreButton: 'Set aside',
-  resolvedCandidate: 'Resolved: adding reopens it',
+  addingReopens: (status: string) => `${status}: adding reopens it`,
   ignoreReasons: { chat: 'Just chat', handled_in_chat: 'Answered in chat', duplicate: 'Already reported', other: 'Something else' } satisfies Record<IntakeIgnoreReason, string>,
   failedAction: 'It was not saved. Check your connection, then try again.',
   decidedElsewhere: (who: string, name: string) => `${who} decided ${name}'s card first.`,

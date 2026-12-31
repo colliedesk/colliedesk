@@ -99,11 +99,13 @@ test('another conversation says who has it and its last message, and one press a
 test("a conversation's messages open in place, the last four with their pictures, with a link to all of it", async () => {
   const message = (n: number, body: string, attachments: unknown[] = []) => ({ id: uuid(n), kind: 'incoming', body, author_name: null, created_at: '2026-10-25T02:00:00Z', attachments });
   api.messages.mockResolvedValue({ items: [message(1, 'one'), { ...message(2, 'INTERNAL'), kind: 'note' }, message(3, 'two'), message(4, 'three'), message(5, 'four'), { ...message(7, 'We received your request #1'), kind: 'outgoing', notice_kind: 'received' },
-    message(6, 'five', [{ id: uuid(9), message_id: uuid(6), filename: 'label.png', content_type: 'image/png', size: 10, sha256: '0'.repeat(64), inline: false, created_at: '2026-10-25T02:00:00Z' }])] });
+    message(6, '[picture]', [{ id: uuid(9), message_id: uuid(6), filename: 'label.png', content_type: 'image/png', size: 10, sha256: '0'.repeat(64), inline: false, created_at: '2026-10-25T02:00:00Z' }])] });
   show({ item: detail({ candidates: [candidate({ conversation_ref: '#139', message_count: 5 })] }) });
   expect(api.messages).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Show last 4 messages of #139' }));
-  expect(await screen.findByText('five')).toBeInTheDocument();
+  expect(await screen.findByText('four')).toBeInTheDocument();
+  // "[picture]" says nothing the picture does not.
+  expect(screen.queryByText('[picture]')).not.toBeInTheDocument();
   expect(screen.queryByText('one')).not.toBeInTheDocument();
   expect(screen.queryByText('INTERNAL')).not.toBeInTheDocument();
   // The channel's automatic notice is no message of the team, and takes no place of one.
@@ -129,11 +131,31 @@ test('a conversation that adding reopens says so; a thank-you keeps it resolved'
   expect(screen.getByText(/Resolved: a thank-you, so it stays resolved/)).toBeInTheDocument();
 });
 
-test('a new conversation takes the first line without the command typed first; the subject and command can be changed', () => {
+test('a new conversation takes the first line without the command typed first; both can be changed', () => {
   const values = show({ item: detail({ items: [chatItem({ body: 'Bug The printer jams\nsecond line' })], commands: ['bug'], candidates: [] }) });
   expect(screen.getByText('New conversation: The printer jams')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Create conversation' }));
   expect(values.onDecide).toHaveBeenLastCalledWith({ action: 'create', subject: 'The printer jams' });
+});
+
+test('a person picks the command of a new conversation', () => {
+  const values = show({ item: detail({ candidates: [] }) });
+  fireEvent.click(screen.getByRole('button', { name: 'Change subject' }));
+  fireEvent.change(screen.getByLabelText('Command (optional)'), { target: { value: 'question' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create conversation' }));
+  expect(values.onDecide).toHaveBeenCalledWith({ action: 'create', subject: 'The scale stopped printing labels', command: 'question' });
+});
+
+test('a suggestion to join a conversation the card no longer lists still says what the press does to it', () => {
+  const values = props({ item: detail({ candidates: [], suggestion: suggestion({ target_status: 'closed' }) }) });
+  const { rerender } = render(view(values));
+  expect(screen.getByText('Closed: adding reopens it')).toBeInTheDocument();
+  // A closed conversation reopens whatever joins it; a resolved one stays resolved on a thank-you.
+  for (const [target_status, reply_kind, says] of [['closed', 'acknowledgement', 'Closed: adding reopens it'], ['resolved', 'substantive', 'Resolved: adding reopens it'],
+    ['resolved', 'acknowledgement', 'Resolved: a thank-you, so it stays resolved'], ['open', 'substantive', 'Open']] as const) {
+    rerender(view({ ...values, item: detail({ candidates: [], suggestion: suggestion({ target_status, reply_kind }) }) }));
+    expect(screen.getByText(says)).toBeInTheDocument();
+  }
 });
 
 test('changing the subject keeps following what AI suggested', () => {

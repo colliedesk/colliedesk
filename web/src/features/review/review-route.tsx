@@ -57,6 +57,7 @@ export function ReviewRoute({ tab, filter, onChange }: ReviewRouteProps) {
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ['intake'] });
     void client.invalidateQueries({ queryKey: ['intake-card'] });
+    void client.invalidateQueries({ queryKey: ['intake-candidate'] });
     void client.invalidateQueries({ queryKey: ['intake-stats'] });
     void client.invalidateQueries({ queryKey: intakeSummaryKey });
   };

@@ -2716,7 +2716,8 @@ paths:
       operationId: listMessages
       x-permission: messages:read
       description: >
-        The conversation's timeline. With `idempotency_key`, only the message a send with that
+        The conversation's timeline. In a chat message a mention reads as the person's name ("@Tu"), never as the
+        channel's id. With `idempotency_key`, only the message a send with that
         Idempotency-Key stored in this conversation, or no item when none did: a page reloaded while a
         send was in flight asks whether it arrived before offering the text again. A send under that key
         still running is waited for, so the answer is final. The timeline is one page, with

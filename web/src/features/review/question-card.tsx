@@ -107,7 +107,7 @@ export function QuestionCard({ item, timezone, channelName, agentName, onDecide 
           <CandidateMessages conversationID={picked} name={target(suggestion)?.conversation_ref ?? m.thisConversation} timezone={timezone} />
         </>}>
         <p>{target(suggestion) ? describe(target(suggestion)!, timezone, suggestion.reply_kind === 'acknowledgement')
-          : suggestion.target_status && messages.statuses[suggestion.target_status]}</p>
+          : suggestion.target_status && standing(suggestion.target_status, suggestion.reply_kind === 'acknowledgement')}</p>
       </Choice>}
       {suggestion?.action === 'create' && create(suggestion)}
       {suggestion?.action === 'ignore' && follow && <Choice suggested title={suggestedTitle(suggestion)} before={suggestedBy} after={why} button={m.ignoreButton} busy={busy} onPress={() => void decide(follow)} />}
@@ -122,10 +122,17 @@ export function QuestionCard({ item, timezone, channelName, agentName, onDecide 
   </article>;
 }
 
+// standing is how a conversation stands and what adding to it changes: a resolved or closed one reopens, but a
+// thank-you keeps a resolved one resolved.
+function standing(status: IntakeCandidate['status'], thanks: boolean) {
+  if (status === 'resolved' && thanks) return m.staysResolved;
+  return status === 'resolved' || status === 'closed' ? m.addingReopens(messages.statuses[status]) : messages.statuses[status];
+}
+
 // describe is the line under a conversation: how it stands, who has it and its last message.
 function describe(candidate: IntakeCandidate, timezone: string, thanks = false) {
   const last = candidate.last_message;
-  return [candidate.resolved ? thanks ? m.staysResolved : m.resolvedCandidate : messages.statuses[candidate.status], candidate.assignee_name,
+  return [standing(candidate.status, thanks), candidate.assignee_name,
     last?.body && `“${last.body.replace(/\s+/g, ' ').trim()}”`, formatShortDate(last?.at ?? candidate.updated_at, timezone)].filter(Boolean).join(' · ');
 }
 
