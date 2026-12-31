@@ -103,11 +103,11 @@ export function ResultsPage(props: ResultsPageProps) {
   if (failed) {
     const alert = <section className="results-card results-state" role="alert"><h2>{m.loadFailed}</h2><p>{m.loadFailedBody}</p>
       <button type="button" onClick={onRetry}>{m.tryAgain}</button></section>;
-    return shared ? <main className="settings-page results-page results-shared">{header}{alert}</main> : teamPage(alert);
+    return shared ? <main className="settings-page results-page">{header}{alert}</main> : teamPage(alert);
   }
   if (loading || !results) {
     const waiting = <p role="status" className="results-muted">{m.loading}</p>;
-    return shared ? <main className="settings-page results-page results-shared">{header}{waiting}</main> : teamPage(waiting);
+    return shared ? <main className="settings-page results-page">{header}{waiting}</main> : teamPage(waiting);
   }
   const current = results.current ?? undefined;
   const baseline = results.baseline ?? undefined;
