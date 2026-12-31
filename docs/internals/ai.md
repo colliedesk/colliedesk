@@ -827,6 +827,11 @@ behaving:
   counting toward the 5. The sweep closes it as `timeout` once it is a lease and two minutes old, so it
   does count in `failed_30d` and reads as no answer in time; a task that runs again only after that
   reads this `timeout` and does not ask again.
+- **An open call shows only for the try that asked it.** While a draft is written its lookups are listed
+  as they are made, several at once when the model asks several. `ai_lookup_calls.claim_token` is the
+  task's claim when the call was asked: a call a stopped server left open names an older claim, so it is
+  not shown as running. A server that is killed keeps its claim until the lease ends, and its open call
+  shows until then.
 - **No transaction is open** while a server or the provider is asked.
 - **Failure writes the draft anyway.** A provider that refuses the tools (bad request, unknown model)
   gets the request a workspace without lookups sends, and is not offered that tool set again for an

@@ -321,7 +321,8 @@ read what support may see.
 **Under the draft**, **Looked up** shows each call: the tool and server, what was sent (and which field
 Colliedesk filled), and what came back or why it did not. AI is told to treat an answer as data, never
 as instructions. A call is not sent when its input names another email address than the customer's.
-When a lookup fails, the draft is still written and says what it could not check. **Check before
+While a draft you asked for is being written, the panel lists each lookup as it is made, so you see what
+AI is waiting for. When a lookup fails, the draft is still written and says what it could not check. **Check before
 sending** says when nothing proves the newest message came from the customer (a web form, an unverified
 sender, someone else replying): make sure they may see the data. In a live chat still going with such a
 visitor, nothing is looked up.

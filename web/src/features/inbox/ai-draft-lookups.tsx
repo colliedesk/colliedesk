@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { aiDraftApi } from './ai-draft-api';
+import { aiDraftApi, writing } from './ai-draft-api';
 import type { AIDraft, AIDraftLookup } from './ai-draft-api';
 import { CircleAlertIcon, LockIcon, SparklesIcon, TriangleAlertIcon } from '../../ui/icons';
 import { useClamped } from '../../lib/use-clamped';
@@ -12,6 +12,8 @@ import './ai-draft-lookups.css';
 const text = {
   lookedUp: 'Looked up',
   lookups: (n: number) => `${n} lookups`,
+  asking: (tool: string, server: string, more: number) => `Looking up ${tool} in ${server}${more > 0 ? ` and ${more} more` : ''}…`,
+  waiting: 'Waiting for the answer…',
   failed: 'failed',
   failedCount: (n: number) => `${n} failed`,
   anyone: 'not limited to this customer',
@@ -103,20 +105,28 @@ export function lookedFlag(draft: AIDraft) {
   return undefined;
 }
 
+// askingNow says what a draft being written is asking another system, for the panel's status line.
+export function askingNow(draft: AIDraft) {
+  const [call, ...more] = draft.lookups.filter((item) => item.status === 'started');
+  return call && text.asking(call.title ?? call.tool, call.server_label, more.length);
+}
+
 export function AILookups({ draft, canManage }: { draft: AIDraft; canManage: boolean }) {
   const id = useId();
   const calls = draft.lookups;
   if (calls.length === 0) return null;
-  const failed = calls.filter((call) => call.status !== 'ok').length;
+  const busy = writing(draft);
+  const failed = calls.filter((call) => call.status === 'error').length;
   const anyone = calls.filter((call) => call.status === 'ok' && call.any_customer).length;
   const one = calls.length === 1;
-  const summary = [text.lookedUp, !one && text.lookups(calls.length), failed > 0 && (one ? text.failed : text.failedCount(failed)),
+  // The count would change with every lookup: it is said once the draft is written.
+  const summary = busy ? text.lookedUp : [text.lookedUp, !one && text.lookups(calls.length), failed > 0 && (one ? text.failed : text.failedCount(failed)),
     anyone > 0 && (one ? text.anyone : text.anyoneCount(anyone))].filter(Boolean).join(' · ');
   return <div className="ai-looked">
     <h4 id={id}>{summary}</h4>
-    <ul className="ai-looked-list" aria-labelledby={id}>{calls.map((call) => (call.status === 'ok'
-      ? <Answered key={call.id} draft={draft} call={call} /> : <Failed key={call.id} call={call} canManage={canManage} />))}</ul>
-    {failed > 0 && <p className="ai-looked-next">{text.checkYourself}</p>}
+    <ul className="ai-looked-list" aria-labelledby={id}>{calls.map((call) => (call.status === 'ok' ? <Answered key={call.id} draft={draft} call={call} />
+      : call.status === 'started' ? <Asking key={call.id} call={call} /> : <Failed key={call.id} call={call} canManage={canManage} />))}</ul>
+    {!busy && failed > 0 && <p className="ai-looked-next">{text.checkYourself}</p>}
   </div>;
 }
 
@@ -130,6 +140,14 @@ function Inputs({ call }: { call: AIDraftLookup }) {
     {filled && <div data-by="cd"><LockIcon /><dt>{text.filled}</dt> <dd>{filled} = {shown(input[filled])}</dd></div>}
     {call.chosen_by_ai.map((name) => <div data-by="ai" key={name}><SparklesIcon /><dt>{text.chosen}</dt> <dd>{name} = {shown(input[name])}</dd></div>)}
   </dl>;
+}
+
+function Asking({ call }: { call: AIDraftLookup }) {
+  return <li>
+    <p className="ai-looked-head"><span><b>{call.title ?? call.tool}</b> {text.in(call.server_label)}</span></p>
+    <Inputs call={call} />
+    <p className="ai-looked-next">{text.waiting}</p>
+  </li>;
 }
 
 function Failed({ call, canManage }: { call: AIDraftLookup; canManage: boolean }) {

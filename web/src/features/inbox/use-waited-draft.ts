@@ -7,15 +7,16 @@ const longPoll = 20;
 
 // useWaitedDraft follows one draft while it is written: one request waits for it (up to 20 s), which the
 // server answers as soon as it ends, and the next starts when it returns. The draft lands in the
-// conversation's list too. A failed read stops the loop, or starts it again after retryAfter.
+// conversation's list too. A failed read stops the loop, or starts it again after retryAfter. The server
+// answers a wait when the draft ends, not at each lookup: a screen that lists them waits a shorter time.
 export function useWaitedDraft(conversationId: string, id: string | undefined, initial: AIDraft | undefined,
-  { retryAfter = false }: { retryAfter?: number | false } = {}) {
+  { retryAfter = false, wait = longPoll }: { retryAfter?: number | false; wait?: number } = {}) {
   const client = useQueryClient();
   const current = useQuery({
     queryKey: ['ai-draft', conversationId, id], enabled: Boolean(id),
     // The signal gives the held request up when nobody waits for it, so they never pile up.
     queryFn: ({ signal }) => aiDraftApi.get(conversationId, id!,
-      writing(client.getQueryData<AIDraft>(['ai-draft', conversationId, id]) ?? initial) ? longPoll : 0, signal),
+      writing(client.getQueryData<AIDraft>(['ai-draft', conversationId, id]) ?? initial) ? wait : 0, signal),
     // A refused read must not repeat at once.
     initialData: initial,
     refetchInterval: (query) => (query.state.status === 'error' ? retryAfter : writing(query.state.data) ? 1 : false), refetchOnWindowFocus: false,
