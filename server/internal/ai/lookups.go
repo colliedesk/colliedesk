@@ -786,15 +786,25 @@ func (l *lookupSession) warnings() []DraftWarning {
 	return []DraftWarning{{Kind: "unverified_customer", Value: *l.unproven}}
 }
 
-// withLookups fills each draft's lookups: those its last writing had. cut shortens the results, for
-// a list.
+// withLookups fills each draft's lookups: those its last writing had, or, while it is being written, all
+// it asked for so far. A call left open by a server that stopped is not running: it shows only while its
+// draft runs and nothing was asked after it. cut shortens the results, for a list.
 func withLookups(ctx context.Context, tx pgx.Tx, workspaceID string, drafts []Draft, cutResults bool) error {
 	ids := make([]string, len(drafts))
+	writing, running := []string{}, []string{}
 	for i, draft := range drafts {
 		ids[i] = draft.ID
+		if draft.Status == DraftQueued || draft.Status == DraftRunning {
+			writing = append(writing, draft.ID)
+		}
+		if draft.Status == DraftRunning {
+			running = append(running, draft.ID)
+		}
 	}
 	rows, err := tx.Query(ctx, `SELECT draft_id::text,id::text,server_label,tool,tool_title,any_customer,filled_by_colliedesk,input,status,error_code,result,result_cut,started_at
-		FROM ai_lookup_calls WHERE workspace_id=$1 AND draft_id=ANY($2::uuid[]) AND used ORDER BY seq`, workspaceID, ids)
+		FROM ai_lookup_calls c WHERE workspace_id=$1 AND draft_id=ANY($2::uuid[]) AND (used OR (draft_id=ANY($3::uuid[]) AND (status<>'started'
+			OR (draft_id=ANY($4::uuid[]) AND NOT EXISTS(SELECT 1 FROM ai_lookup_calls later WHERE later.workspace_id=$1 AND later.draft_id=c.draft_id AND later.seq>c.seq)))))
+		ORDER BY seq`, workspaceID, ids, writing, running)
 	if err != nil {
 		return err
 	}

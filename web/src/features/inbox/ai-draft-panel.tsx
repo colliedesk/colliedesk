@@ -6,7 +6,7 @@ import type { AIDraft } from './ai-draft-api';
 import { aiDraftMessages as text } from './ai-draft-messages';
 import { SparklesIcon, XIcon } from '../../ui/icons';
 import { AISources } from './ai-sources';
-import { AILookups, otherWarnings, warningTexts, WriterWarning } from './ai-draft-lookups';
+import { AILookups, askingNow, otherWarnings, warningTexts, WriterWarning } from './ai-draft-lookups';
 import { refusalCode, SettingsWay } from './ai-failure';
 import { choiceOf, createDraft, HandOff, ProcedureLine, ProcedureSelect, useLiveProcedures, useProcedureWish } from './ai-draft-procedure';
 import type { ProcedureChoice } from './ai-draft-procedure';
@@ -14,6 +14,9 @@ import { useWaitedDraft } from './use-waited-draft';
 import './ai-draft.css';
 
 export type DraftUse = 'replace' | 'below';
+
+// While a draft is written, how long each read waits: a lookup shows at most this many seconds late.
+const lookupsEvery = 2;
 
 interface AIDraftPanelProps {
   conversationId: string;
@@ -56,7 +59,7 @@ export function AIDraftPanel({ conversationId, agentId, hasText, canManage = fal
   const found = openDraft(list.data?.items, agentId);
   const id = asking ? undefined : activeId ?? found?.id;
   const initial = list.data?.items.find((draft) => draft.id === id);
-  const current = useWaitedDraft(conversationId, id, initial);
+  const current = useWaitedDraft(conversationId, id, initial, { wait: lookupsEvery });
   const draft = id ? current.data : undefined;
   const busyWriting = writing(draft);
   useEffect(() => { onWriting?.(busyWriting); }, [busyWriting, onWriting]);
@@ -150,9 +153,10 @@ export function AIDraftPanel({ conversationId, agentId, hasText, canManage = fal
           {refused}
         </form>
       )}
+      {draft && writing(draft) && <AILookups draft={draft} canManage={canManage ?? false} />}
       {draft && writing(draft) && (
         <div className="ai-draft-row ai-draft-writing">
-          <span role="status"><span className="ai-draft-pulse" aria-hidden="true" />{text.writing}</span>
+          <span role="status"><span className="ai-draft-pulse" aria-hidden="true" />{askingNow(draft) ?? text.writing}</span>
           <button type="button" disabled={discard.isPending} onClick={() => discard.mutate(draft)}>{text.stop}</button>
         </div>
       )}

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { AutoDraftCard } from './ai-auto-draft';
 import type { AIDraft, AIDraftLookup } from './ai-draft-api';
@@ -122,4 +122,47 @@ test('the automatic card, open, warns who wrote and shows what was looked up', a
   render(wrap(<AutoDraftCard conversationId={conversation} timezone="UTC" hasText={false} onUse={vi.fn()} />));
   expect(await screen.findByRole('heading', { name: 'Looked up' })).toBeInTheDocument();
   expect(screen.getByRole('alert')).toHaveTextContent('The sender is not confirmed. The newest message says it is from anna@example.com, but nothing proves it.');
+});
+
+test('while a draft is written, the panel lists what was looked up and says what is being asked now', async () => {
+  const asking = call({ id: id(2), server_label: 'Shop', tool: 'get_order', title: 'Get order', status: 'started', result: null, chosen_by_ai: ['order_id'], input: { order_id: '4812' }, filled_by_colliedesk: null });
+  const steps = [
+    draft({ status: 'running', text: null, lookups: [] }),
+    draft({ status: 'running', text: null, lookups: [call(), asking] }),
+    draft({ status: 'running', text: null, lookups: [call(), { ...asking, status: 'ok', result: '{"charges":2}' }] }),
+  ];
+  const waits: string[] = [];
+  let step = 0;
+  let next: () => void = () => {};
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/ai-drafts')) return Response.json({ next_before: null, items: [steps[0]] });
+    waits.push(url);
+    await new Promise<void>((resolve) => { next = resolve; });
+    return Response.json(steps[step]);
+  }));
+  const show = async (n: number) => {
+    const asked = waits.length;
+    step = n;
+    next();
+    await waitFor(() => expect(waits.length).toBeGreaterThan(asked));
+  };
+  render(wrap(<AIDraftPanel conversationId={conversation} agentId={agent} hasText={false} onUse={vi.fn()} onClose={vi.fn()} />));
+  expect(await screen.findByRole('status')).toHaveTextContent('Drafting a reply');
+  expect(screen.queryByRole('list')).toBeNull();
+  await waitFor(() => expect(waits.length).toBe(1));
+  // Asked again every two seconds, so a lookup shows while the draft is still being written.
+  expect(waits[0]).toMatch(/\?wait=2$/);
+
+  await show(1);
+  const list = await screen.findByRole('list', { name: 'Looked up' });
+  expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+  expect(list).toHaveTextContent('plan: Pro · seats: 8');
+  expect(within(list).getByText('Get order')).toBeInTheDocument();
+  expect(list).not.toHaveTextContent('Could not look up');
+  expect(screen.getByRole('status')).toHaveTextContent('Looking up Get order in Shop');
+  expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+
+  await show(2);
+  expect(await screen.findByRole('list', { name: 'Looked up' })).toHaveTextContent('charges: 2');
+  expect(screen.getByRole('status')).toHaveTextContent('Drafting a reply');
 });

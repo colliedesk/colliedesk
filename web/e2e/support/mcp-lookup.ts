@@ -11,8 +11,8 @@ export interface LookupTool {
   inputSchema: Record<string, unknown>;
   // readOnly is the server's readOnlyHint; left out, the tool cannot be allowed.
   readOnly?: boolean;
-  // answer is the text the tool returns for the arguments it was called with.
-  answer: (args: Record<string, unknown>) => string;
+  // answer is the text the tool returns for the arguments it was called with; a promise keeps the call open.
+  answer: (args: Record<string, unknown>) => string | Promise<string>;
 }
 
 export interface LookupCall { name: string; arguments: Record<string, unknown> }
@@ -50,7 +50,7 @@ export async function startLookupServer(tools: LookupTool[], options: { token?: 
           const tool = state.tools.find((item) => item.name === name);
           if (!tool) { send({ error: { code: -32602, message: `unknown tool ${name}` } }); return; }
           calls.push({ name, arguments: args });
-          send({ result: { content: [{ type: 'text', text: tool.answer(args) }] } });
+          void Promise.resolve(tool.answer(args)).then((text) => send({ result: { content: [{ type: 'text', text }] } }));
           return;
         }
         default:

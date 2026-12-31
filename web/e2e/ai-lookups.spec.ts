@@ -14,9 +14,12 @@ test('lookups: an admin connects an MCP server and allows one tool, a draft show
   test.setTimeout(180_000);
   const suffix = uniqueSuffix();
   const workspace = createWorkspaceWithSlug(`E2E Lookups ${suffix}`, `alice-${suffix}@acme.example`);
+  // The first answer waits until the person has seen what is being asked.
+  let answerNow: () => void = () => {};
+  const seen = new Promise<void>((resolve) => { answerNow = resolve; });
   const billing = await startLookupServer([
     { name: 'get_subscription', title: 'Get subscription', description: 'Returns the plan of a customer.', inputSchema: email, readOnly: true,
-      answer: () => JSON.stringify({ plan: 'Pro', seats: 8 }) },
+      answer: () => seen.then(() => JSON.stringify({ plan: 'Pro', seats: 8 })) },
     { name: 'refund_payment', title: 'Refund a payment', description: 'Refunds a payment.', inputSchema: email, answer: () => 'refunded' },
   ], { token });
   const model = await startToolModel(() => [{ tool: 'get_subscription' }]);
@@ -53,8 +56,14 @@ test('lookups: an admin connects an MCP server and allows one tool, a draft show
     await page.getByRole('button', { name: /^Draft with AI/ }).click();
     const panel = page.getByRole('region', { name: 'Draft with AI' });
     await panel.getByRole('button', { name: 'Write draft' }).click();
-    await expect(panel.getByRole('heading', { name: 'Looked up', exact: true })).toBeVisible({ timeout: 30_000 });
+    // While it is written, the panel says what is being asked, and Stop stays in reach.
     const looked = panel.getByRole('list', { name: 'Looked up' });
+    await expect(panel.getByRole('status')).toContainText('Looking up Get subscription in Billing', { timeout: 9_000 });
+    await expect(looked).toContainText('Waiting for the answer');
+    await expect(panel.getByRole('button', { name: 'Stop' })).toBeInViewport();
+    answerNow();
+    await expect(panel.getByRole('button', { name: 'Use draft' })).toBeVisible({ timeout: 30_000 });
+    await expect(panel.getByRole('heading', { name: 'Looked up', exact: true })).toBeVisible();
     await expect(looked).toContainText(`Filled in by Colliedesk: email = anna-${suffix}@customer.example`);
     await expect(looked).toContainText('plan: Pro · seats: 8');
     await expect(panel.getByText(/^Here is what we have:/)).toBeVisible();
@@ -71,6 +80,7 @@ test('lookups: an admin connects an MCP server and allows one tool, a draft show
     await page.goto(`${baseURL}/settings/ai#lookups`);
     await expect(page.getByRole('region', { name: 'Recent lookups' }).getByRole('listitem')).toHaveCount(2);
   } finally {
+    answerNow();
     model.close();
     billing.close();
   }
