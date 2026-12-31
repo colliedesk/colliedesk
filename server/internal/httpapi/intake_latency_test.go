@@ -104,6 +104,13 @@ func TestIntakeQueueLatencyBudget(t *testing.T) {
 		}
 		return err
 	})
+	measure("review page with detail", intakeQueueBudget, func() error {
+		got, err := st.IntakeGatheringDetails(ctx, d.workspaceA, store.IntakeListReview, "", "", "", "", 0, time.Now())
+		if err == nil && (len(got.Items) != store.MaxIntakeDetailPage || len(got.Items[0].Context) == 0) {
+			t.Fatalf("review page with detail has %d cards", len(got.Items))
+		}
+		return err
+	})
 	measure("summary", intakeCardBudget, func() error {
 		_, err := st.IntakeSummaryOf(ctx, d.workspaceA)
 		return err

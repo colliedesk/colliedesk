@@ -85,6 +85,9 @@ cards.
 ## For developers and AI agents
 
 - Cards and decisions: the same cards and decisions are in [Intake queue](channels.md#intake-queue).
+- Everything a person reads to decide a card comes in one call: the MCP tool `colliedesk_intake_get`, or
+  `GET /api/v1/intake/gatherings?detail=true` for ten cards at a time: `context` (what was said around it),
+  `team_reply`, and each candidate's code, assignee and last message.
 - Files on a card: an AI agent reads a file a customer sent with the MCP tool `colliedesk_attachment_get`
   (`gathering_id`, `item_id`, `file_index`) or with
   `GET /api/v1/intake/gatherings/{id}/items/{itemId}/files/{index}`. Both need the `messages:read`

@@ -102,22 +102,24 @@ const fallbackModel = `COALESCE((SELECT u.model FROM ai_usage u WHERE u.workspac
 
 // IntakeSuggestion is what AI suggested of a card and did not do, with the conversations it names.
 type IntakeSuggestion struct {
-	DecisionID             string    `json:"decision_id"`
-	Action                 string    `json:"action"`
-	TargetConversationID   *string   `json:"target_conversation_id"`
-	TargetSubject          *string   `json:"target_subject"`
-	TargetStatus           *string   `json:"target_status"`
-	RunnerUpConversationID *string   `json:"runner_up_conversation_id"`
-	RunnerUpSubject        *string   `json:"runner_up_subject"`
-	RunnerUpConfidence     *float64  `json:"runner_up_confidence"`
-	Confidence             *float64  `json:"confidence"`
-	Command                *string   `json:"command"`
-	Subject                *string   `json:"subject"`
-	ReplyKind              *string   `json:"reply_kind"`
-	IgnoreReason           *string   `json:"ignore_reason"`
-	Reason                 *string   `json:"reason"`
-	NotAppliedReason       string    `json:"not_applied_reason"`
-	CreatedAt              time.Time `json:"created_at"`
+	DecisionID             string   `json:"decision_id"`
+	Action                 string   `json:"action"`
+	TargetConversationID   *string  `json:"target_conversation_id"`
+	TargetSubject          *string  `json:"target_subject"`
+	TargetStatus           *string  `json:"target_status"`
+	RunnerUpConversationID *string  `json:"runner_up_conversation_id"`
+	RunnerUpSubject        *string  `json:"runner_up_subject"`
+	RunnerUpConfidence     *float64 `json:"runner_up_confidence"`
+	Confidence             *float64 `json:"confidence"`
+	Command                *string  `json:"command"`
+	Subject                *string  `json:"subject"`
+	ReplyKind              *string  `json:"reply_kind"`
+	IgnoreReason           *string  `json:"ignore_reason"`
+	Reason                 *string  `json:"reason"`
+	NotAppliedReason       string   `json:"not_applied_reason"`
+	// ReadsWholeCard: AI read every message the card holds now. False when the customer added to it since.
+	ReadsWholeCard bool      `json:"reads_whole_card"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
 // IntakeRules is what the channel's rules decided when the gathering closed.
@@ -146,6 +148,12 @@ type IntakeCandidate struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 	// Resolved says joining it reopens it.
 	Resolved bool `json:"resolved"`
+	// What it is about, on a card's detail: its code, who has it, how many public messages it holds and the last.
+	ConversationRef *string                 `json:"conversation_ref"`
+	AssigneeID      *string                 `json:"assignee_id"`
+	AssigneeName    *string                 `json:"assignee_name"`
+	MessageCount    int                     `json:"message_count"`
+	LastMessage     *IntakeCandidateMessage `json:"last_message"`
 }
 
 // IntakeDecisionView is one decision of a gathering as the API shows it.
@@ -186,6 +194,10 @@ type IntakeGatheringDetail struct {
 	Candidates []IntakeCandidate    `json:"candidates"`
 	// Commands are the channel's commands that open a request.
 	Commands []string `json:"commands"`
+	// Context is what others, or the customer on another card, said around it, while it is to be decided.
+	Context []ChatItem `json:"context"`
+	// TeamReply is the team's last answer in the place after the card; nil when nobody answered.
+	TeamReply *IntakeTeamReply `json:"team_reply"`
 }
 
 // IntakeGatheringPage is a page of cards.
@@ -220,7 +232,7 @@ const gatheringColumns = `g.id::text,g.channel_id::text,g.scope,g.thread_id::tex
 	(SELECT count(*) FROM ` + gatheringItemRows + `),
 	f.sender_kind,f.sender_value,f.sender_name,t.kind,t.name,COALESCE(left(f.body,280),''),
 	s.id::text,s.action,s.target_conversation_id::text,s.target_subject,s.target_status,s.runner_up_conversation_id::text,s.runner_up_subject,
-	s.runner_up_confidence::float8,s.confidence::float8,s.command,s.subject,s.reply_kind,s.ignore_reason,s.reason,s.not_applied_reason,s.created_at,
+	s.runner_up_confidence::float8,s.confidence::float8,s.command,s.subject,s.reply_kind,s.ignore_reason,s.reason,s.not_applied_reason,s.reads_whole_card,s.created_at,
 	(SELECT NULLIF(c.display_ref,'') FROM conversations c WHERE c.workspace_id=g.workspace_id AND c.id=g.conversation_id),
 	a.id::text,a.action,a.target_conversation_id::text,a.confidence::float8,a.runner_up_confidence::float8,a.reason,a.model,a.fallback_model,a.created_at,
 	(SELECT COALESCE(json_agg(json_build_object('item_id',y.item_id,'index',y.n,'name',y.name,'content_type',y.content_type,'status',y.status,'size',y.size,'error',y.error)
@@ -234,7 +246,8 @@ const gatheringFrom = `FROM intake_gatherings g LEFT JOIN LATERAL (SELECT i.send
 	ORDER BY i.occurred_at,i.id LIMIT 1) f ON true
 	LEFT JOIN channel_threads t ON t.workspace_id=g.workspace_id AND t.id=g.thread_id
 	LEFT JOIN LATERAL (SELECT d.id,d.action,d.target_conversation_id,tc.subject AS target_subject,tc.status AS target_status,d.runner_up_conversation_id,
-			rc.subject AS runner_up_subject,d.runner_up_confidence,d.confidence,d.command,d.subject,d.reply_kind,d.ignore_reason,d.reason,d.not_applied_reason,d.created_at
+			rc.subject AS runner_up_subject,d.runner_up_confidence,d.confidence,d.command,d.subject,d.reply_kind,d.ignore_reason,d.reason,d.not_applied_reason,d.created_at,
+			NOT EXISTS(SELECT 1 FROM channel_inbound_events e WHERE e.workspace_id=d.workspace_id AND e.gathering_id=d.gathering_id AND NOT e.id=ANY(d.items_seen)) AS reads_whole_card
 		FROM intake_decisions d
 		LEFT JOIN conversations tc ON tc.workspace_id=d.workspace_id AND tc.id=d.target_conversation_id
 		LEFT JOIN conversations rc ON rc.workspace_id=d.workspace_id AND rc.id=d.runner_up_conversation_id
@@ -251,6 +264,7 @@ func scanGathering(row pgx.Row) (IntakeGathering, error) {
 	var placeKind, placeName, suggestionID, suggestionAction, notApplied *string
 	var suggestion IntakeSuggestion
 	var suggestedAt *time.Time
+	var readsWholeCard *bool
 	var decisionID, decisionAction *string
 	var decision IntakeAIDecision
 	var decidedAt *time.Time
@@ -261,7 +275,7 @@ func scanGathering(row pgx.Row) (IntakeGathering, error) {
 		&placeKind, &placeName, &g.Preview,
 		&suggestionID, &suggestionAction, &suggestion.TargetConversationID, &suggestion.TargetSubject, &suggestion.TargetStatus, &suggestion.RunnerUpConversationID,
 		&suggestion.RunnerUpSubject, &suggestion.RunnerUpConfidence, &suggestion.Confidence, &suggestion.Command, &suggestion.Subject, &suggestion.ReplyKind,
-		&suggestion.IgnoreReason, &suggestion.Reason, &notApplied, &suggestedAt, &g.ConversationRef,
+		&suggestion.IgnoreReason, &suggestion.Reason, &notApplied, &readsWholeCard, &suggestedAt, &g.ConversationRef,
 		&decisionID, &decisionAction, &decision.TargetConversationID, &decision.Confidence, &decision.RunnerUpConfidence, &decision.Reason, &decision.Model,
 		&decision.FallbackModel, &decidedAt, &files)
 	if err == nil {
@@ -275,10 +289,17 @@ func scanGathering(row pgx.Row) (IntakeGathering, error) {
 		if notApplied != nil {
 			suggestion.NotAppliedReason = *notApplied
 		}
+		suggestion.ReadsWholeCard = readsWholeCard != nil && *readsWholeCard
+		if suggestion.Reason != nil && domain.IsFillerReason(*suggestion.Reason) {
+			suggestion.Reason = nil
+		}
 		g.Suggestion = &suggestion
 	}
 	if decisionID != nil {
 		decision.DecisionID, decision.Action, decision.CreatedAt = *decisionID, *decisionAction, domain.UTC(*decidedAt)
+		if decision.Reason != nil && domain.IsFillerReason(*decision.Reason) {
+			decision.Reason = nil
+		}
 		g.AIDecision = &decision
 	}
 	g.DecidedAt, g.DecideBy, g.RequeuedAt = domain.UTCOptional(g.DecidedAt), domain.UTCOptional(g.DecideBy), domain.UTCOptional(g.RequeuedAt)
@@ -348,12 +369,10 @@ func (s *Store) IntakeGatherings(ctx context.Context, workspaceID, list, channel
 			next := encodeItemCursor(when, last.ID)
 			page.Next = &next
 		}
-		return page, nil
+		return page, nameCardMentions(ctx, tx, workspaceID, page.Items)
 	})
 }
 
-// IntakeGatheringByID reads a card with its items, oldest first, its decisions, newest first, and,
-// while it is to be decided, the conversations it may join as of now and the channel's commands.
 // IntakeGatheringFile finds the file index (from 0) of the item itemID on the card id, as the card lists it;
 // ErrGatheringNotFound when the card, the item on it, or the file is not there.
 func (s *Store) IntakeGatheringFile(ctx context.Context, workspaceID, id, itemID string, index int) (IntakeFile, error) {
@@ -373,6 +392,7 @@ func (s *Store) IntakeGatheringFile(ctx context.Context, workspaceID, id, itemID
 	})
 }
 
+// IntakeGatheringByID reads a card with its detail (gatheringDetail); ErrGatheringNotFound when it is not there.
 func (s *Store) IntakeGatheringByID(ctx context.Context, workspaceID, id string, now time.Time) (IntakeGatheringDetail, error) {
 	if !isID(id) {
 		return IntakeGatheringDetail{}, ErrGatheringNotFound
@@ -386,18 +406,7 @@ func (s *Store) IntakeGatheringByID(ctx context.Context, workspaceID, id string,
 		if err != nil {
 			return detail, err
 		}
-		detail.IntakeGathering = g
-		if detail.Items, err = gatheringItems(ctx, tx, workspaceID, id); err != nil {
-			return detail, err
-		}
-		if detail.Decisions, err = gatheringDecisions(ctx, tx, workspaceID, []string{id}); err != nil {
-			return detail, err
-		}
-		if detail.Candidates, err = s.gatheringCandidates(ctx, tx, workspaceID, g, now); err != nil {
-			return detail, err
-		}
-		detail.Commands, err = s.openCommands(ctx, tx, workspaceID, g.ChannelID)
-		return detail, err
+		return s.gatheringDetail(ctx, tx, workspaceID, g, now)
 	})
 }
 
@@ -704,11 +713,14 @@ func (s *Store) ConversationIntakeOf(ctx context.Context, workspaceID, conversat
 			return out, err
 		}
 		for _, g := range found {
-			detail := IntakeGatheringDetail{IntakeGathering: g, Candidates: []IntakeCandidate{}, Commands: []string{}}
+			detail := IntakeGatheringDetail{IntakeGathering: g, Candidates: []IntakeCandidate{}, Commands: []string{}, Context: []ChatItem{}}
 			if detail.Items, err = gatheringItems(ctx, tx, workspaceID, g.ID); err != nil {
 				return out, err
 			}
 			if detail.Decisions, err = gatheringDecisions(ctx, tx, workspaceID, []string{g.ID}); err != nil {
+				return out, err
+			}
+			if err := nameMentions(ctx, tx, workspaceID, g.ChannelID, detailTexts(&detail)); err != nil {
 				return out, err
 			}
 			out.Gatherings = append(out.Gatherings, detail)

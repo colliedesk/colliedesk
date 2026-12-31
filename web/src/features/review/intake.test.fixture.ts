@@ -25,13 +25,13 @@ export const chatItem = (overrides: Partial<ChatItem> = {}): ChatItem => ({
 
 export const candidate = (overrides: Partial<IntakeCandidate> = {}): IntakeCandidate => ({
   conversation_id: CONVERSATION, subject: 'Scale prints blank labels', status: 'open', contact_id: '88888888-8888-4888-8888-888888888888',
-  contact_name: 'Lan Nguyen', channel_id: CHANNEL, updated_at: '2026-10-25T09:00:00Z', resolved: false, ...overrides,
+  contact_name: 'Lan Nguyen', channel_id: CHANNEL, updated_at: '2026-10-25T09:00:00Z', resolved: false, conversation_ref: null, assignee_id: null, assignee_name: null, message_count: 0, last_message: null, ...overrides,
 });
 
 export const detail = (overrides: Partial<IntakeGatheringDetail> = {}): IntakeGatheringDetail => ({
   ...gathering(),
   items: [chatItem(), chatItem({ id: '99999999-9999-4999-8999-999999999999', body: 'Since this morning', external_id: 'm2', occurred_at: '2026-10-26T02:00:30Z' })],
-  decisions: [], candidates: [candidate()], commands: ['bug', 'question'], ...overrides,
+  decisions: [], candidates: [candidate()], commands: ['bug', 'question'], context: [], team_reply: null, ...overrides,
 });
 
 export const DECISION = '99999999-0000-4000-8000-000000000001';
@@ -40,5 +40,5 @@ export const suggestion = (overrides: Partial<IntakeSuggestion> = {}): IntakeSug
   decision_id: DECISION, action: 'attach', target_conversation_id: CONVERSATION, target_subject: 'Scale prints blank labels', target_status: 'open',
   runner_up_conversation_id: OTHER_CONVERSATION, runner_up_subject: 'Login fails', runner_up_confidence: 0.61, confidence: 0.92, command: null, subject: null,
   reply_kind: 'substantive', ignore_reason: null, reason: 'Same scale, same morning; she wrote about it yesterday.', not_applied_reason: 'level_suggest',
-  created_at: '2026-10-26T02:01:30Z', ...overrides,
+  reads_whole_card: true, created_at: '2026-10-26T02:01:30Z', ...overrides,
 });
