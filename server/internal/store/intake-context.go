@@ -285,6 +285,30 @@ func nameDetailMentions(ctx context.Context, tx pgx.Tx, workspaceID string, deta
 	return nil
 }
 
+// nameMessageMentions names the mentions in the messages of a conversation of a chat channel, as they are read; what
+// is stored stays as the channel wrote it. A channel without chats (email) has no such mentions.
+func nameMessageMentions(ctx context.Context, tx pgx.Tx, workspaceID, conversationID string, messages []domain.Message) error {
+	var texts []*string
+	for i := range messages {
+		if messages[i].Kind != "note" && mentionMark.MatchString(messages[i].Body) {
+			texts = append(texts, &messages[i].Body)
+		}
+	}
+	if len(texts) == 0 {
+		return nil
+	}
+	var channel string
+	err := tx.QueryRow(ctx, `SELECT c.channel_id::text FROM conversations c WHERE c.workspace_id=$1 AND c.id=$2::uuid
+		AND EXISTS(SELECT 1 FROM channel_threads t WHERE t.workspace_id=c.workspace_id AND t.channel_id=c.channel_id)`, workspaceID, conversationID).Scan(&channel)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read the conversation's chat channel: %w", err)
+	}
+	return nameMentions(ctx, tx, workspaceID, channel, texts)
+}
+
 // gatheringDetail reads all of a card: its items, oldest first, its decisions, newest first, and, while it is
 // to be decided, what was said around it, the conversations it may join as of now and the channel's commands.
 func (s *Store) gatheringDetail(ctx context.Context, tx pgx.Tx, workspaceID string, g IntakeGathering, now time.Time) (IntakeGatheringDetail, error) {

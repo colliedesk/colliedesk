@@ -5,22 +5,22 @@ import { AGENT, CARD, CHANNEL, CONVERSATION, detail, gathering } from './intake.
 import { permissionsOf, rolesOf } from '../../test-roles';
 import { ReviewRoute } from './review-route';
 
-const { api, ConflictError } = vi.hoisted(() => ({ api: { me: vi.fn(), agents: vi.fn() },
+const { api, ConflictError } = vi.hoisted(() => ({ api: { me: vi.fn(), agents: vi.fn(), messages: vi.fn() },
   ConflictError: class extends Error { constructor(message: string, readonly detail?: Record<string, unknown>) { super(message); } } }));
-const intake = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), decide: vi.fn(), requeue: vi.fn(), stats: vi.fn() }));
+const intake = vi.hoisted(() => ({ list: vi.fn(), listDetailed: vi.fn(), get: vi.fn(), decide: vi.fn(), requeue: vi.fn(), stats: vi.fn() }));
 const summary = vi.hoisted(() => vi.fn());
 vi.mock('../../api/client', () => ({ api, ConflictError }));
 vi.mock('../../api/intake', () => ({ intakeApi: intake }));
 vi.mock('../../api/intake-summary', () => ({ intakeSummary: summary }));
 
-const page = (items = [gathering()]) => ({ items, next_cursor: null });
+const page = (items = [detail()]) => ({ items, next_cursor: null });
 
 beforeEach(() => {
   vi.clearAllMocks();
   api.me.mockResolvedValue({ timezone: 'UTC', agent: { id: AGENT, roles: rolesOf('agent') } });
   api.agents.mockResolvedValue({ items: [{ id: AGENT, display_name: 'Ann Agent', email: 'ann@example.com' }] });
   summary.mockResolvedValue({ available: true, waiting: 1, deciding: 0, scopes: [{ channel_id: CHANNEL, channel_name: 'Zalo HC Labs', scope: 'group' }] });
-  intake.list.mockResolvedValue(page());
+  intake.listDetailed.mockResolvedValue(page());
   intake.stats.mockResolvedValue({ days: 7, gatherings: 1, by_state: {}, decided_by: {}, fallback: 0, ai_decisions: 0, ai_corrected: 0 });
   intake.get.mockResolvedValue(detail());
 });
@@ -29,21 +29,21 @@ const renderRoute = (tab: 'waiting' | 'dismissed' | 'decided' = 'waiting', filte
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <ReviewRoute tab={tab} filter={filter} onChange={vi.fn()} /></QueryClientProvider>);
 
-test('Waiting lists the cards for a person of the channel picked; a card opens with its messages and is decided once', async () => {
+test('Waiting lists the cards for a person of the channel picked; a card stands open with its messages and is decided once', async () => {
   intake.decide.mockResolvedValue(detail({ state: 'created', conversation_id: CONVERSATION }));
   renderRoute('waiting', `${CHANNEL}:group`);
-  expect(await screen.findByRole('article', { name: 'Lan Nguyen' })).toHaveTextContent('Zalo HC Labs');
-  expect(intake.list).toHaveBeenCalledWith({ state: 'review', channel_id: CHANNEL, scope: 'group', cursor: undefined });
+  expect(await screen.findByRole('article', { name: /Lan Nguyen/ })).toHaveTextContent('Zalo HC Labs');
+  expect(intake.listDetailed).toHaveBeenCalledWith({ state: 'review', channel_id: CHANNEL, scope: 'group', cursor: undefined });
   expect(intake.stats).toHaveBeenCalledWith(CHANNEL);
-  fireEvent.click(screen.getByRole('button', { name: 'Decide' }));
-  expect(await screen.findByLabelText('Subject')).toHaveValue('The scale stopped printing labels');
-  expect(intake.get).toHaveBeenCalledWith(CARD);
+  expect(screen.getByText('The scale stopped printing labels')).toBeInTheDocument();
+  // One read shows the whole page: no card asks for its detail again.
+  expect(intake.get).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Create conversation' }));
   await waitFor(() => expect(intake.decide).toHaveBeenCalledWith(CARD, { action: 'create', subject: 'The scale stopped printing labels', item_count: 2 }, expect.any(String)));
   expect(await screen.findByText('Lan Nguyen\'s card opened a conversation.')).toHaveAttribute('role', 'status');
   expect(screen.getByRole('link', { name: 'Open the conversation' })).toHaveAttribute('href', `/conversations/${CONVERSATION}`);
   // The lists, the counts and the badge are read again.
-  await waitFor(() => expect(intake.list.mock.calls.length).toBeGreaterThan(1));
+  await waitFor(() => expect(intake.listDetailed.mock.calls.length).toBeGreaterThan(1));
   await waitFor(() => expect(summary.mock.calls.length).toBeGreaterThan(1));
 });
 
@@ -51,10 +51,9 @@ test('a card a teammate decided first leaves Waiting and the page says who decid
   intake.decide.mockRejectedValue(new ConflictError('This card was decided already.', { code: 'gathering_decided', state: 'attached', decided_by: 'agent',
     decided_by_agent_id: AGENT, conversation_id: CONVERSATION }));
   renderRoute();
-  fireEvent.click(await screen.findByRole('button', { name: 'Decide' }));
-  await screen.findByLabelText('Subject');
-  intake.list.mockResolvedValue(page([]));
-  fireEvent.click(screen.getByRole('button', { name: 'Create conversation' }));
+  const create = await screen.findByRole('button', { name: 'Create conversation' });
+  intake.listDetailed.mockResolvedValue(page([]));
+  fireEvent.click(create);
   await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument());
   expect(screen.getByText("Ann Agent decided Lan Nguyen's card first.")).toHaveAttribute('role', 'status');
   expect(screen.getByRole('link', { name: 'Open the conversation' })).toHaveAttribute('href', `/conversations/${CONVERSATION}`);
@@ -64,10 +63,9 @@ test('a card the customer wrote again into goes back to AI, nothing decided, and
   intake.decide.mockRejectedValue(new ConflictError('The customer added messages.', { code: 'gathering_changed', state: 'deciding', decided_by: null,
     decided_by_agent_id: null, conversation_id: null }));
   renderRoute();
-  fireEvent.click(await screen.findByRole('button', { name: 'Decide' }));
-  await screen.findByLabelText('Subject');
-  intake.list.mockResolvedValue(page([]));
-  fireEvent.click(screen.getByRole('button', { name: 'Create conversation' }));
+  const create = await screen.findByRole('button', { name: 'Create conversation' });
+  intake.listDetailed.mockResolvedValue(page([]));
+  fireEvent.click(create);
   expect(await screen.findByText('Lan Nguyen wrote again and it joined their card, so nothing was decided. AI is reading the whole card now; it comes back to Waiting if AI is not sure.'))
     .toHaveAttribute('role', 'status');
   await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument());
@@ -78,16 +76,15 @@ test('a card the customer wrote again into that still waits for a person says to
   intake.decide.mockRejectedValue(new ConflictError('The customer added messages.', { code: 'gathering_changed', state: 'review', decided_by: null,
     decided_by_agent_id: null, conversation_id: null }));
   renderRoute();
-  fireEvent.click(await screen.findByRole('button', { name: 'Decide' }));
-  await screen.findByLabelText('Subject');
-  fireEvent.click(screen.getByRole('button', { name: 'Create conversation' }));
+  const create = await screen.findByRole('button', { name: 'Create conversation' });
+  fireEvent.click(create);
   expect(await screen.findByText('Lan Nguyen wrote again and it joined their card, so nothing was decided. Read the card again, then decide.')).toHaveAttribute('role', 'status');
-  expect(screen.getByRole('article', { name: 'Lan Nguyen' })).toBeInTheDocument();
-  await waitFor(() => expect(intake.get.mock.calls.length).toBeGreaterThan(1));
+  expect(screen.getByRole('article', { name: /Lan Nguyen/ })).toBeInTheDocument();
+  await waitFor(() => expect(intake.listDetailed.mock.calls.length).toBeGreaterThan(1));
 });
 
 test('AI dismissed reads what AI set aside, and Put back sends the card back', async () => {
-  intake.list.mockResolvedValue(page([gathering({ state: 'ignored', review_reason: null, decided_by: 'ai', decided_at: '2026-10-26T02:03:00Z' })]));
+  intake.list.mockResolvedValue(({ next_cursor: null, items: [gathering({ state: 'ignored', review_reason: null, decided_by: 'ai', decided_at: '2026-10-26T02:03:00Z' })] }));
   intake.requeue.mockResolvedValue(detail());
   renderRoute('dismissed');
   fireEvent.click(await screen.findByRole('button', { name: 'Put back in queue' }));
@@ -98,7 +95,7 @@ test('AI dismissed reads what AI set aside, and Put back sends the card back', a
 
 test('a workspace without a chat channel that collects messages is told why the page is empty', async () => {
   summary.mockResolvedValue({ available: false, waiting: 0, deciding: 0, scopes: [] });
-  intake.list.mockResolvedValue(page([]));
+  intake.listDetailed.mockResolvedValue(page([]));
   renderRoute();
   expect(await screen.findByText(/Email and web forms open a conversation for every message/)).toBeInTheDocument();
   expect(intake.stats).not.toHaveBeenCalled();

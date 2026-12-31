@@ -2716,7 +2716,8 @@ paths:
       operationId: listMessages
       x-permission: messages:read
       description: >
-        The conversation's timeline. With `idempotency_key`, only the message a send with that
+        The conversation's timeline. In a chat message a mention reads as the person's name ("@Tu"), never as the
+        channel's id. With `idempotency_key`, only the message a send with that
         Idempotency-Key stored in this conversation, or no item when none did: a page reloaded while a
         send was in flight asks whether it arrived before offering the text again. A send under that key
         still running is waited for, so the answer is final. The timeline is one page, with
@@ -15195,7 +15196,7 @@ components:
         command: {type: string, minLength: 1, maxLength: 40, description: 'With create: a command of the channel that opens a request, for its tags and priority.'}
         subject: {type: string, minLength: 1, maxLength: 200, description: With create.}
         ignore_reason: {$ref: '#/components/schemas/IntakeIgnoreReason'}
-        follows_decision_id: {type: string, format: uuid, description: 'The AI suggestion of this card the decision follows (Follow suggestion); its reply_kind comes with it. Another card''s, or no AI decision, is refused.'}
+        follows_decision_id: {type: string, format: uuid, description: 'The AI suggestion of this card the decision follows (the choice under AI suggests); its reply_kind comes with it. Another card''s, or no AI decision, is refused.'}
         item_count: {type: integer, minimum: 1, description: 'The card''s item_count as the decider read it. When the customer added messages since (at auto they join their waiting card), nothing is decided: 409 gathering_changed. Left out, the decision is of what the card holds.'}
     IntakeStats:
       type: object

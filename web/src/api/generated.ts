@@ -1502,7 +1502,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** @description The conversation's timeline. With `idempotency_key`, only the message a send with that Idempotency-Key stored in this conversation, or no item when none did: a page reloaded while a send was in flight asks whether it arrived before offering the text again. A send under that key still running is waited for, so the answer is final. The timeline is one page, with every message, and with the rules that ran on the conversation (`arrival_rules`, `time_rules`, as on GET /conversations/{id}), so a conversation opened from a list shows what they did without another request; with `idempotency_key` they are left out. */
+        /** @description The conversation's timeline. In a chat message a mention reads as the person's name ("@Tu"), never as the channel's id. With `idempotency_key`, only the message a send with that Idempotency-Key stored in this conversation, or no item when none did: a page reloaded while a send was in flight asks whether it arrived before offering the text again. A send under that key still running is waited for, so the answer is final. The timeline is one page, with every message, and with the rules that ran on the conversation (`arrival_rules`, `time_rules`, as on GET /conversations/{id}), so a conversation opened from a list shows what they did without another request; with `idempotency_key` they are left out. */
         get: operations["listMessages"];
         put?: never;
         /**
@@ -8481,7 +8481,7 @@ export interface components {
             ignore_reason?: components["schemas"]["IntakeIgnoreReason"];
             /**
              * Format: uuid
-             * @description The AI suggestion of this card the decision follows (Follow suggestion); its reply_kind comes with it. Another card's, or no AI decision, is refused.
+             * @description The AI suggestion of this card the decision follows (the choice under AI suggests); its reply_kind comes with it. Another card's, or no AI decision, is refused.
              */
             follows_decision_id?: string;
             /** @description The card's item_count as the decider read it. When the customer added messages since (at auto they join their waiting card), nothing is decided: 409 gathering_changed. Left out, the decision is of what the card holds. */
