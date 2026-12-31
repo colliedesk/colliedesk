@@ -8363,9 +8363,9 @@ export interface components {
             /** Format: uuid */
             assignee_id: string | null;
             assignee_name: string | null;
-            /** @description Its public messages: from the customer and replies. */
+            /** @description The messages its customer and the team wrote; the channel's automatic notices and notes are not counted. */
             message_count: number;
-            /** @description Its last public message, the first 200 characters; null when it has none. */
+            /** @description The last message its customer or the team wrote, the first 200 characters, never an automatic notice; null when it has none. */
             last_message: {
                 body: string;
                 from_team: boolean;

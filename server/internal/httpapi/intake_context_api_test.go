@@ -262,3 +262,22 @@ func TestACardsDecisionsHoldNoFillerReasonAndNoRawMention(t *testing.T) {
 		t.Fatalf("card: %d %s", response.Code, body)
 	}
 }
+
+// Why AI decided a card by itself names people too, wherever the card is read; text that only looks like the start
+// of a mention stays when nothing was cut.
+func TestWhyAIDecidedACardHoldsNoRawMention(t *testing.T) {
+	d := newLevelDesk(t)
+	card := d.heldCard(t, d.workspaceA, d.chatA, "u1", "thanks, see [@Tu")
+	decision := d.aiSuggestion(t, d.workspaceA, card, "ignore", "", "", "substantive", 1)
+	if _, err := d.pool.Exec(t.Context(), `WITH a AS (UPDATE intake_decisions SET applied=true,not_applied_reason=NULL,reason='Thanks [@2435403143937537556] only' WHERE id=$1)
+		UPDATE intake_gatherings SET state='ignored',decided_by='ai',decided_at=now(),review_reason=NULL WHERE id=$2`, decision, card); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"?state=ignored", "?state=ignored&detail=true", "/" + card} {
+		response := request(t, d.api, http.MethodGet, "/api/v1/intake/gatherings"+path, nil, d.adminA, nil)
+		if body := response.Body.String(); response.Code != http.StatusOK || strings.Contains(body, "2435403143937537556") || !strings.Contains(body, "Thanks @someone only") ||
+			!strings.Contains(body, `"preview":"thanks, see [@Tu"`) {
+			t.Errorf("%s: %d %s", path, response.Code, body)
+		}
+	}
+}

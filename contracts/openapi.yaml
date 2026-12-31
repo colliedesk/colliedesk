@@ -15089,9 +15089,9 @@ components:
         conversation_ref: {type: [string, 'null'], description: 'The code people know it by ("CHD-2026-0008", "#12").'}
         assignee_id: {type: [string, 'null'], format: uuid}
         assignee_name: {type: [string, 'null']}
-        message_count: {type: integer, minimum: 0, description: 'Its public messages: from the customer and replies.'}
+        message_count: {type: integer, minimum: 0, description: 'The messages its customer and the team wrote; the channel''s automatic notices and notes are not counted.'}
         last_message:
-          description: 'Its last public message, the first 200 characters; null when it has none.'
+          description: 'The last message its customer or the team wrote, the first 200 characters, never an automatic notice; null when it has none.'
           anyOf:
             - type: object
               required: [body, from_team, at]
