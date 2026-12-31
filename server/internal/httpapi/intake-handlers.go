@@ -90,14 +90,32 @@ func (a *API) listIntakeGatherings(response http.ResponseWriter, request *http.R
 		writeError(response, http.StatusBadRequest, "invalid_request", "decided_by is rules, ai or agent.")
 		return
 	}
+	detail, most := false, store.MaxIntakePage
+	switch query.Get("detail") {
+	case "", "false":
+	case "true":
+		detail, most = true, store.MaxIntakeDetailPage
+	default:
+		writeError(response, http.StatusBadRequest, "invalid_request", "detail is true or false.")
+		return
+	}
 	limit := 0
 	if raw := query.Get("limit"); raw != "" {
 		value, err := strconv.Atoi(raw)
-		if err != nil || value < 1 || value > store.MaxIntakePage {
-			writeError(response, http.StatusBadRequest, "invalid_request", "limit is a number from 1 to 50.")
+		if err != nil || value < 1 || value > most {
+			writeError(response, http.StatusBadRequest, "invalid_request", "limit is a number from 1 to 50, or to 10 with detail.")
 			return
 		}
 		limit = value
+	}
+	if detail {
+		page, err := a.store.IntakeGatheringDetails(request.Context(), principal(request).Workspace.ID, list, channel, scope, decidedBy, query.Get("cursor"), limit, a.now())
+		if err != nil {
+			writeIntakeError(response, err)
+			return
+		}
+		writeJSON(response, http.StatusOK, page)
+		return
 	}
 	page, err := a.store.IntakeGatherings(request.Context(), principal(request).Workspace.ID, list, channel, scope, decidedBy, query.Get("cursor"), limit)
 	if err != nil {
@@ -203,7 +221,7 @@ func (a *API) decideOnce(response http.ResponseWriter, request *http.Request, op
 // the lane names the sender, and the conversations it may join carry customers' subjects and names.
 func withoutCustomerText(detail store.IntakeGatheringDetail) store.IntakeGatheringDetail {
 	detail.Preview, detail.Sender, detail.Items, detail.LaneKey = "", store.ChatSender{}, []store.ChatItem{}, ""
-	detail.Candidates = []store.IntakeCandidate{}
+	detail.Candidates, detail.Context, detail.TeamReply = []store.IntakeCandidate{}, []store.ChatItem{}, nil
 	if detail.Place != nil {
 		detail.Place = &store.IntakePlace{Kind: detail.Place.Kind}
 	}

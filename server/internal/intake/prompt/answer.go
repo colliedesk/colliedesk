@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/colliedesk/colliedesk/server/internal/domain"
 )
 
 const frameSystem = `You sort the messages customers write in a team's chat places into support requests. A person can undo whatever you decide.
@@ -117,6 +119,10 @@ func (c Context) Parse(raw string) (Answer, error) {
 	}
 	answer := Answer{Action: wire.Action, Confidence: *wire.Confidence, ReplyKind: wire.ReplyKind,
 		Reason: clipTo(oneLine(c.RestoreConversations(c.Restore(wire.Reason))), MaxReason)}
+	// A model that fills the field without a reason ("placeholder") gave none: people read this line.
+	if domain.IsFillerReason(answer.Reason) {
+		answer.Reason = ""
+	}
 	if answer.ReplyKind != ReplyAcknowledgement {
 		answer.ReplyKind = ReplySubstantive
 	}

@@ -3180,11 +3180,17 @@ paths:
         - {name: scope, in: query, required: false, schema: {type: string, pattern: '^[a-z_]{1,40}$'}}
         - {name: decided_by, in: query, required: false, description: 'Only cards decided by the rules, AI or a person (agent); with ignored, decided by ai is what AI set aside.', schema: {type: string, enum: [rules, ai, agent]}}
         - {name: cursor, in: query, required: false, schema: {type: string, maxLength: 200}}
-        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 50, default: 50}}
+        - {name: limit, in: query, required: false, description: 'At most 10 with detail, which is then the default.', schema: {type: integer, minimum: 1, maximum: 50, default: 50}}
+        - {name: detail, in: query, required: false, description: 'true: every card comes as GET /api/v1/intake/gatherings/{id} answers it (its messages, what was said around it, the conversations it may join), at most 10 a page.', schema: {type: boolean, default: false}}
       responses:
         '200':
-          description: A page of cards
-          content: {application/json: {schema: {$ref: '#/components/schemas/IntakeGatheringPage'}}}
+          description: A page of cards; with detail=true, IntakeGatheringDetailPage
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - {$ref: '#/components/schemas/IntakeGatheringPage'}
+                  - {$ref: '#/components/schemas/IntakeGatheringDetailPage'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -14945,7 +14951,7 @@ components:
     IntakeSuggestion:
       type: object
       required: [decision_id, action, target_conversation_id, target_subject, target_status, runner_up_conversation_id, runner_up_subject, runner_up_confidence,
-        confidence, command, subject, reply_kind, ignore_reason, reason, not_applied_reason, created_at]
+        confidence, command, subject, reply_kind, ignore_reason, reason, not_applied_reason, reads_whole_card, created_at]
       properties:
         decision_id: {type: string, format: uuid}
         action: {type: string, enum: [create, attach, ignore]}
@@ -14964,6 +14970,7 @@ components:
         not_applied_reason: {type: string, enum: [level_suggest, below_threshold, too_old, credential, person_first, target_changed, lane_blocked, gate_closed, limit, error,
             several_candidates, no_content, other_customers],
           description: 'Why AI did not do it: level_suggest (the scope only suggests), gate_closed (AI may not act on its own yet), below_threshold, too_old, credential (the messages hold a credential), target_changed, person_first, limit, error, several_candidates (attach_requires_single_candidate is on and the customer has two or more unresolved conversations), no_content (nothing it could read), other_customers (it would set the card aside while another customer wrote in what it read, whose words may ask for that).'}
+        reads_whole_card: {type: boolean, description: 'AI read every message the card holds now. false: the customer added to the card since, so the suggestion covers only the earlier messages; read the card before following it.'}
         created_at: {type: string, format: date-time}
     IntakeCounts:
       type: object
@@ -15068,7 +15075,7 @@ components:
     IntakeIgnoreReason: {type: string, enum: [chat, handled_in_chat, duplicate, other], description: 'chat: not a request; handled_in_chat: the team answered it in the chat; duplicate: said in another card or conversation already.'}
     IntakeCandidate:
       type: object
-      required: [conversation_id, subject, status, contact_id, contact_name, channel_id, updated_at, resolved]
+      required: [conversation_id, subject, status, contact_id, contact_name, channel_id, updated_at, resolved, conversation_ref, assignee_id, assignee_name, message_count, last_message]
       description: 'A conversation a card may join without the reply going to someone else: in a group, an open or pending conversation of the same place active in the last 72 hours; in a one-to-one chat, the same customer''s on the same channel; then the ones resolved within the reopen window (7 days unless the channel says otherwise).'
       properties:
         conversation_id: {type: string, format: uuid}
@@ -15079,6 +15086,20 @@ components:
         channel_id: {type: [string, 'null'], format: uuid}
         updated_at: {type: string, format: date-time}
         resolved: {type: boolean, description: Joining it reopens it.}
+        conversation_ref: {type: [string, 'null'], description: 'The code people know it by ("CHD-2026-0008", "#12").'}
+        assignee_id: {type: [string, 'null'], format: uuid}
+        assignee_name: {type: [string, 'null']}
+        message_count: {type: integer, minimum: 0, description: 'The messages its customer and the team wrote; the channel''s automatic notices and notes are not counted.'}
+        last_message:
+          description: 'The last message its customer or the team wrote, the first 200 characters, never an automatic notice; null when it has none.'
+          anyOf:
+            - type: object
+              required: [body, from_team, at]
+              properties:
+                body: {type: string}
+                from_team: {type: boolean}
+                at: {type: string, format: date-time}
+            - {type: 'null'}
     IntakeSummary:
       type: object
       required: [available, waiting, deciding, scopes]
@@ -15135,17 +15156,34 @@ components:
       allOf:
         - {$ref: '#/components/schemas/IntakeGathering'}
         - type: object
-          required: [items, decisions, candidates, commands]
+          required: [items, decisions, candidates, commands, context, team_reply]
           properties:
             items: {type: array, items: {$ref: '#/components/schemas/ChatItem'}}
             decisions: {type: array, items: {$ref: '#/components/schemas/IntakeDecision'}}
             candidates: {type: array, maxItems: 30, items: {$ref: '#/components/schemas/IntakeCandidate'}, description: 'Where it may be added, the rules'' target first, then the newest; empty once it is decided.'}
             commands: {type: array, items: {type: string}, description: 'The channel''s commands that open a request, for create.'}
+            context: {type: array, items: {$ref: '#/components/schemas/ChatItem'}, description: 'What was said around the card in the same place, by the team, another customer or this one on another card, oldest first: up to 10 messages before it, up to 20 between its own and up to 3 after it. The channel''s own notices are left out. Empty once it is decided.'}
+            team_reply:
+              description: 'The team''s last answer in the place after the card''s last message; null when nobody on the team wrote since, or once it is decided.'
+              anyOf:
+                - type: object
+                  required: [name, at, customer_wrote_since]
+                  properties:
+                    name: {type: [string, 'null']}
+                    at: {type: string, format: date-time}
+                    customer_wrote_since: {type: boolean, description: 'The card''s customer wrote again after that answer.'}
+                - {type: 'null'}
     IntakeGatheringPage:
       type: object
       required: [items, next_cursor]
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/IntakeGathering'}}
+        next_cursor: {type: [string, 'null']}
+    IntakeGatheringDetailPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: {type: array, maxItems: 10, items: {$ref: '#/components/schemas/IntakeGatheringDetail'}}
         next_cursor: {type: [string, 'null']}
     IntakeDecideInput:
       type: object
