@@ -369,4 +369,39 @@ describe('ResultsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalled();
   });
+
+  // A new team has numbers in one or two blocks and nothing in the rest: what has numbers comes first.
+  const noDrafts = window({ ai: { sent_unchanged: 0, sent_edited: 0, discarded: 0, conversations_sent_unchanged: 0 } });
+  const young = () => results({ baseline: null, baseline_state: 'none', current: { ...results().current!, windows: { '30d': noDrafts, '7d': noDrafts } } });
+  const time = <section aria-label="Time by company" />;
+  const backtest = <section aria-label="AI backtest" />;
+  const help = <section aria-label="Help center" />;
+
+  it('puts every block without a number after the ones that have some, as one group, each with its next step', () => {
+    renderPage({ results: young(), timeEmpty: time, backtest, backtestEmpty: true, helpCenter: help,
+      turnOnDrafts: <a href="/settings/ai">Turn on automatic drafts</a> });
+    const group = screen.getByRole('group', { name: 'No numbers yet' });
+    expect(within(group).getAllByRole('region').map((region) => region.getAttribute('aria-label') ?? within(region).getByRole('heading').textContent))
+      .toEqual(['Nothing from Freshdesk to compare with yet', 'Time by company', 'Customer satisfaction', 'AI drafts', 'AI backtest']);
+    expect(within(group).getByRole('link', { name: 'Open the import' })).toBeVisible();
+    expect(within(group).getByRole('link', { name: 'Turn on automatic drafts' })).toBeVisible();
+    // No row of zeros for drafts nobody wrote.
+    expect(screen.queryByText('Sent nearly unchanged')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Help center' }).compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps a block with numbers in its own card, and draws no group when every block has some', () => {
+    renderPage({ team: time, backtest, backtestEmpty: false, ratings: { enabled: false } as ResultsPageProps['ratings'] });
+    const group = screen.getByRole('group', { name: 'No numbers yet' });
+    expect(within(group).getAllByRole('region')).toHaveLength(1);
+    expect(within(group).getByRole('heading', { name: 'Customer satisfaction' })).toBeVisible();
+    expect(group).not.toContainElement(screen.getByRole('region', { name: 'AI drafts' }));
+    expect(group).not.toContainElement(screen.getByRole('region', { name: 'Time by company' }));
+  });
+
+  it('leaves a share page as it is: no group of missing numbers for a visitor', () => {
+    renderPage({ results: young(), shared: { workspace: 'Acme' } });
+    expect(screen.queryByRole('group', { name: 'No numbers yet' })).toBeNull();
+    expect(screen.getByText('Sent nearly unchanged')).toBeVisible();
+  });
 });

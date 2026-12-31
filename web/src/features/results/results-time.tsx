@@ -1,7 +1,6 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { timeCSV, timeReportApi } from '../../api/time-report';
+import { timeCSV } from '../../api/time-report';
 import type { TimeCompany, TimeReport } from '../../api/time-report';
 import { formatMinutes } from '../../lib/format-minutes';
 import { HelpTip } from '../../ui/help-tip';
@@ -10,6 +9,7 @@ import { SkeletonLine } from '../../ui/skeleton';
 import { resultsMessages } from './results-messages';
 import { teamRange } from './results-team-period';
 import type { TeamDays } from './results-team-period';
+import { useTimeReport } from './use-time-report';
 
 const m = resultsMessages.time;
 // What one CSV holds (the server refuses a larger one), and how many companies show before Show all.
@@ -51,7 +51,7 @@ interface ResultsTimeProps {
 export function ResultsTime({ days, workspaceTimezone, viewerTimezone, onChangeDays }: ResultsTimeProps) {
   const [all, setAll] = useState(false);
   // While other days load, the last ones stay (busy); their links and range are their own.
-  const report = useQuery({ queryKey: ['time-report', days.from, days.to], queryFn: () => timeReportApi.get(days.from, days.to), placeholderData: keepPreviousData });
+  const report = useTimeReport(days);
   const data = report.data;
   const from = data?.from ?? days.from;
   const to = data?.to ?? days.to;

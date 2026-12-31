@@ -58,6 +58,7 @@ export function ResultsHelpCenter({ help, links, choice, suggestionsOff }: { hel
   const first = help.days[0]?.day;
   const last = help.days[help.days.length - 1]?.day;
   const range: Range | undefined = first && last ? { from: first, to: nextDay(last) } : undefined;
+  const busiest = Math.max(1, ...help.weeks.map((week) => week.requests));
   return <section className="results-card results-helpcenter" aria-labelledby="results-helpcenter">
     <header>
       <div className="heading-with-tip"><h2 id="results-helpcenter">{m.heading}</h2><HelpTip label={m.heading} text={m.how} /></div>
@@ -81,7 +82,8 @@ export function ResultsHelpCenter({ help, links, choice, suggestionsOff }: { hel
     </table>}
     {help.weeks.length > 0 && <table className="results-helpcenter-table" aria-label={m.perWeek}>
       <thead><tr><th scope="col">{m.week}</th><th scope="col">{m.views}</th><th scope="col">{m.requests}</th><th scope="col">{m.avoided}</th><th scope="col">{m.score}</th></tr></thead>
-      <tbody>{help.weeks.map((week) => <tr key={week.first_day}><td>{dayRange(week.first_day, week.last_day)}</td><td>{week.views}</td><td>{week.requests}</td>
+      <tbody>{help.weeks.map((week) => <tr key={week.first_day}><td className="results-week">{dayRange(week.first_day, week.last_day)}</td><td>{week.views}</td>
+        <td>{week.requests > 0 && <span className="results-week-track" aria-hidden="true"><span className="results-week-bar" style={{ width: `${(week.requests / busiest) * 100}%` }} /></span>}<span className="results-week-count">{week.requests}</span></td>
         <td>{week.requests_avoided}</td><td>{score(week.score)}</td></tr>)}</tbody>
     </table>}
     {help.articles.length === 0 ? <p className="results-muted">{m.noArticles}</p> : <table className="results-helpcenter-table results-helpcenter-articles" aria-label={m.articles}>

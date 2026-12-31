@@ -29,6 +29,15 @@ export function useBacktestRuns(enabled = true) {
     refetchInterval: (query) => (query.state.data?.items.some(isLive) ? 3_000 : false) });
 }
 
+// backtests are the runs that replay the drafts: a try of procedures is no backtest of them.
+export const backtests = (items: Backtest[]) => items.filter((item) => item.purpose !== 'procedures');
+
+// useNoBacktest says no backtest of the drafts ran yet: the card on Results has no number, only its next step.
+export function useNoBacktest(enabled: boolean): boolean {
+  const runs = useBacktestRuns(enabled);
+  return runs.data !== undefined && backtests(runs.data.items).length === 0;
+}
+
 // Why no run can start, before one did, and its one next step (an admin's): no provider at all, the Reply drafts
 // feature without a model (a backtest drafts on it), another refusal in its own words, or a failed read.
 export type OfferBlock = 'add_provider' | 'pick_drafts' | 'refused' | 'failed';

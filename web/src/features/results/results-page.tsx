@@ -9,7 +9,7 @@ import type { Change } from './results-format';
 import { resultsRows } from './results-rows';
 import { ResultsShadow } from './results-shadow';
 import { autoAnswerOf, ResultsAuto } from './results-auto';
-import { ResultsSatisfaction } from './results-satisfaction';
+import { ResultsSatisfaction, satisfactionEmpty } from './results-satisfaction';
 import type { ResultsSatisfactionProps } from './results-satisfaction';
 import type { NumberLink, Side } from './results-rows';
 
@@ -42,6 +42,10 @@ export interface ResultsPageProps {
   sharedHistory?: ReactNode;
   // team is the Team report card at the top (the team's page only, never a share link: it names people).
   team?: ReactNode;
+  // timeEmpty is the Time by company card while no time is logged, and backtestEmpty says no backtest ran: a card without
+  // a number goes to the group at the end.
+  timeEmpty?: ReactNode;
+  backtestEmpty?: boolean;
   // backtest is the AI backtest's card after the AI drafts (the team's page only, never a share link's).
   backtest?: ReactNode;
   // turnOnDrafts opens Settings → AI & agents, for an admin with no automatic drafts yet.
@@ -61,7 +65,7 @@ function ChangeCell({ change }: { change?: Change }) {
 }
 
 export function ResultsPage(props: ResultsPageProps) {
-  const { results, loading, failed, onRetry, window: key, onWindow, timezone, isAdmin, now, link, importLink, admin, shared, helpCenter, backtest, turnOnDrafts, ratings, ratingsLink, team, tabs, sharedHistory } = props;
+  const { results, loading, failed, onRetry, window: key, onWindow, timezone, isAdmin, now, link, importLink, admin, shared, helpCenter, backtest, turnOnDrafts, ratings, ratingsLink, team, timeEmpty, backtestEmpty = false, tabs, sharedHistory } = props;
   const updated = results?.current && <span>{shared ? m.share.updated(day(results.current.computed_at, timezone, true)) : m.updated(ago(results.current.computed_at, now))}</span>;
   const windows = <div className="results-windows" role="group" aria-label={m.windows}>
     {(['30d', '7d'] as const).map((value) => <button key={value} type="button" aria-pressed={key === value} onClick={() => onWindow(value)}>
@@ -165,12 +169,29 @@ export function ResultsPage(props: ResultsPageProps) {
     return <p className="results-muted">{m.ai.tooFew(key)}</p>;
   })();
 
+  // A block without a number is a short row at the end, with its next step; the numbers there are come first. A share
+  // page keeps its order: a visitor has no next step.
+  const month = current?.windows['30d'].ai?.shadow;
+  const noDrafts = !shared && aiWindow !== undefined && aiWindow !== null && aiWindow.sent_unchanged + aiWindow.sent_edited + aiWindow.discarded === 0
+    && !(month && (month.eligible > 0 || month.measuring)) && autoAnswerOf(current, key) === undefined;
+  const noRatings = !shared && satisfactionEmpty(current, key, ratings);
+  const noImport = !showBaseline && !shared;
+  const satisfaction = <ResultsSatisfaction snapshot={current} window={key} timezone={timezone} link={link} settings={ratings} settingsLink={ratingsLink} shared={Boolean(shared)} />;
+  const aiHeading = <div className="heading-with-tip"><h2 id="results-ai">{m.ai.heading}</h2><HelpTip label={m.ai.heading} text={m.ai.how} /></div>;
+  const waiting = !shared && (noImport || timeEmpty || noRatings || noDrafts || (backtest && backtestEmpty)) ? <div className="results-card results-waiting" role="group" aria-label={m.noNumbersYet}>
+    {noImport && <section className="results-empty" aria-labelledby="results-no-import">
+      <h2 id="results-no-import">{m.noImport.heading}</h2><p className="results-muted">{m.noImport.body}</p>{isAdmin ? importLink : <p className="results-muted">{m.noImport.agent}</p>}
+    </section>}
+    {timeEmpty}
+    {noRatings && satisfaction}
+    {noDrafts && <section className="results-ai" aria-labelledby="results-ai"><header>{aiHeading}</header>
+      <p className="results-muted">{m.ai.shadow.none} {isAdmin ? turnOnDrafts : m.ai.shadow.agent}</p></section>}
+    {backtestEmpty && backtest}
+  </div> : null;
+
   const body = <>
     {notices.length > 0 && !shared && <div className="results-notices">{notices}</div>}
     {shared && withBaseline && status === 'UNVERIFIED' && <p className="results-notice results-notice-warn">{m.share.unverified}</p>}
-    {!showBaseline && !shared && <section className="results-card results-empty" aria-labelledby="results-no-import">
-      <h2 id="results-no-import">{m.noImport.heading}</h2><p>{m.noImport.body}</p>{isAdmin ? importLink : <p className="results-muted">{m.noImport.agent}</p>}
-    </section>}
     <section className="results-card results-table" data-baseline={showBaseline || undefined} aria-label={m.heading}>
       <div className="results-head" aria-hidden="true">
         <div><p className="results-head-title">{m.metric}</p><p className="results-muted">{m.medianUnless}</p></div>
@@ -188,9 +209,9 @@ export function ResultsPage(props: ResultsPageProps) {
           {current ? <ChangeCell change={row.change} /> : <p className="results-change-none">{m.waitingForNumbers}</p>}</div>}
       </section>)}
     </section>
-    <ResultsSatisfaction snapshot={current} window={key} timezone={timezone} link={link} settings={ratings} settingsLink={ratingsLink} shared={Boolean(shared)} />
-    <section className="results-card results-ai" aria-labelledby="results-ai">
-      <header><div className="heading-with-tip"><h2 id="results-ai">{m.ai.heading}</h2><HelpTip label={m.ai.heading} text={m.ai.how} /></div>{a && <p className="results-muted">{m.decided(range(a.created.from, a.created.to, timezone, true))}</p>}</header>
+    {!noRatings && satisfaction}
+    {!noDrafts && <section className="results-card results-ai" aria-labelledby="results-ai">
+      <header>{aiHeading}{a && <p className="results-muted">{m.decided(range(a.created.from, a.created.to, timezone, true))}</p>}</header>
       <div className="results-ai-grid">
         <div><p className="results-cell-title">{m.ai.unchanged}</p>{aiWindow ? <>{number('ai_sent_unchanged', String(aiWindow.sent_unchanged))}
           <p className="results-muted">{m.ai.unchangedDetail(aiWindow.conversations_sent_unchanged)}</p></> : <p className="results-muted">{m.calculating}</p>}</div>
@@ -200,9 +221,10 @@ export function ResultsPage(props: ResultsPageProps) {
       </div>
       {!shared && <ResultsAuto snapshot={current} window={key} link={link} />}
       {!shared && <ResultsShadow snapshot={current} window={key} link={link} isAdmin={isAdmin} turnOn={turnOnDrafts} live={autoAnswerOf(current, key) !== undefined} />}
-    </section>
-    {!shared && backtest}
+    </section>}
+    {!shared && !backtestEmpty && backtest}
     {!shared && helpCenter}
+    {waiting}
     {!shared && (admin ?? (!isAdmin && <p className="results-muted results-agent-note">{m.agentNote}</p>))}
     <footer className="results-footer"><a href={m.definitionsURL} target="_blank" rel="noreferrer">{shared ? m.share.definitions : m.fullDefinitions}</a>
       <span className="results-muted">{shared ? m.share.madeWith : m.footer}</span></footer>

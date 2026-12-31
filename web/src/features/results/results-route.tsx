@@ -21,9 +21,11 @@ import { can } from '../../lib/can';
 import { zonedDay } from '../../lib/zoned-day';
 import { ResultsTeam } from './results-team';
 import { ResultsTime } from './results-time';
+import { useTimeReport } from './use-time-report';
 import type { ReportLink } from './results-team';
 import { daysOf, searchOf } from './results-team-period';
 import type { TeamSearch } from './results-team-period';
+import { useNoBacktest } from '../backtest/backtest-data';
 import { BacktestResultsCard } from '../backtest/backtest-entry';
 import './results.css';
 import { SandboxNote } from '../sandbox/sandbox';
@@ -97,6 +99,9 @@ export function ResultsRoute({ window = '30d', onWindow, team = {}, onTeam, view
     queryKey: ['results-report', days.from, days.to, 'tag'], queryFn: () => resultsApi.report(days.from, days.to, 'tag'), enabled: numbers,
     placeholderData: keepPreviousData, refetchInterval: (query) => (query.state.data?.ready === false ? 5_000 : false),
   });
+  const readsTime = can(me.data, 'conversations:read');
+  const noTime = useTimeReport(days, numbers && readsTime).data?.total.entries === 0;
+  const noBacktest = useNoBacktest(numbers);
   const isAdmin = can(me.data, 'results:share');
   const client = useQueryClient();
   const shareLink = useQuery({ queryKey: ['results-share-link'], queryFn: resultsApi.shareLink, enabled: isAdmin });
@@ -152,8 +157,8 @@ export function ResultsRoute({ window = '30d', onWindow, team = {}, onTeam, view
         </div>}
     </main>;
   }
-  return <ResultsPage tabs={tabs} team={<>{teamCard}{can(me.data, 'conversations:read') && <ResultsTime days={days} workspaceTimezone={workspaceZone} viewerTimezone={timezone}
-    onChangeDays={() => period.current?.focus()} />}</>} results={results.data} loading={results.isPending || me.isPending} failed={results.isError || me.isError}
+  const timeCard = readsTime ? <ResultsTime days={days} workspaceTimezone={workspaceZone} viewerTimezone={timezone} onChangeDays={() => period.current?.focus()} /> : undefined;
+  return <ResultsPage tabs={tabs} team={<>{teamCard}{!noTime && timeCard}</>} timeEmpty={noTime ? timeCard : undefined} backtestEmpty={noBacktest} results={results.data} loading={results.isPending || me.isPending} failed={results.isError || me.isError}
     onRetry={() => void results.refetch()} window={window} onWindow={onWindow}
     timezone={timezone} isAdmin={isAdmin} now={now} link={numberLink}
     backtest={<BacktestResultsCard isAdmin={can(me.data, 'ai_settings:update')} timezone={timezone} />}

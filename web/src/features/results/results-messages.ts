@@ -151,6 +151,7 @@ export const resultsMessages = {
       dayOf: (would: number, eligible: number) => `${would} of ${eligible}`,
     },
   },
+  noNumbersYet: 'No numbers yet',
   noImport: {
     heading: 'Nothing from Freshdesk to compare with yet',
     body: 'Import your Freshdesk account and Colliedesk works out how your team did there, with the same rules as below. Your tickets keep their original dates, and the import can be undone.',

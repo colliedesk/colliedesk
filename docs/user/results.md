@@ -328,7 +328,7 @@ The file is UTF-8 and opens in any spreadsheet.
 
 ## Time by company
 
-Below the Team report, **Time by company** adds up the [time logged](inbox.md#log-time) on the same days,
+Below the Team report (or in the last card of the page while no time is logged), **Time by company** adds up the [time logged](inbox.md#log-time) on the same days,
 by the company of each conversation's customer: time, billable time and conversations, the most time
 first. **No company** holds the customers without one; [set their company](contacts.md#set-the-company-of-a-customer)
 to count them under it. Time counts on the date the work was done, in the workspace's timezone.
@@ -370,7 +370,7 @@ them the page says so and shows no switch, and your choice shows again once the 
 
 ## AI backtest
 
-Below the AI drafts, **AI backtest** shows the newest [backtest](ai-backtest.md): how close AI drafts
+Below the AI drafts (or in the last card while none ran), **AI backtest** shows the newest [backtest](ai-backtest.md): how close AI drafts
 would have come on the tickets your team already solved, with **Open the backtest**. Before the first
 run it says why none ran and gives its next step: **Run backtest** when reply drafts were off at the
 import, **Review and confirm** when drafts use your own AI key (an admin confirms the estimate first),
