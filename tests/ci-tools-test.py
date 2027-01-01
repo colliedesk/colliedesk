@@ -660,7 +660,7 @@ class E2EShards(unittest.TestCase):
 
     def test_the_e2e_job_runs_its_shard_with_the_arguments_the_check_lists(self):
         e2e = '\n'.join(dict(workflow_jobs(ROOT / '.github/workflows/ci.yml'))['e2e'])
-        self.assertRegex(e2e, r'(?m)^        shard: \[1, 2, 3\]$')
+        self.assertRegex(e2e, r'(?m)^        shard: \[1, 2, 3, 4\]$')
         self.assertRegex(e2e, r'(?m)^    timeout-minutes: 10$')
         # Pull requests run Chromium only; WebKit and Firefox run once a day (cross-browser.yml).
         self.assertRegex(e2e, r"(?m)^      E2E_ARGS: --project=chromium --grep-invert @onboarding --fully-parallel --workers=4$")
@@ -828,8 +828,8 @@ class RunnerConcurrency(unittest.TestCase):
         self.assertEqual(runners(ROOT / '.github/workflows/codeql.yml'), 2)
 
     def test_jobs_behind_pr_verified_count_and_push_only_jobs_do_not(self):
-        # 7 Go shards, 2 web shards, 3 e2e shards, onboarding, image, upgrade-postgres, roadmap, 2 CodeQL; not
-        # pr-verified, and not osv-scan and codeql-actions, which start when roadmap ends.
+        # 6 Go shards, 2 web shards, 4 e2e shards, onboarding, image, upgrade-postgres, roadmap, 2 CodeQL; not
+        # pr-verified, and not osv-scan, codeql-actions and web-checks, which start when roadmap ends.
         self.assertEqual(runners(ROOT / '.github/workflows/ci.yml'), 18)
 
 
@@ -958,7 +958,7 @@ class GoBuildCache(unittest.TestCase):
         self.assertIn('id: go-cache', go)
         self.assertRegex(go, r"latency-shards 2\b")
         self.assertIn("SHARDS: ${{ strategy.job-total }}", go)
-        self.assertRegex(go, r'shard: \[1, 2, 3, 4, 5, 6, 7\]')
+        self.assertRegex(go, r'shard: \[1, 2, 3, 4, 5, 6\]')
 
     def test_setup_go_saves_no_cache_of_its_own_outside_codeql(self):
         # setup-go saves its own cache unless told not to: only CodeQL, whose setup-go- entries the Go
@@ -982,10 +982,9 @@ class WebShards(unittest.TestCase):
 
 
 class StaticChecks(unittest.TestCase):
-    """The type and API checks, go vet and migration validation run once each, after the tests of a
-    job that ends well before the gate. On the last e2e shard they started its tests later and made
-    it the gate. They run in the foreground there: beside three Vitest workers a page test missed a
-    wait, and the last Go shards time their latency gates alone."""
+    """The type and API checks, go vet and migration validation run once each: the web ones in a job
+    that starts when roadmap ends, the Go ones after the tests of a regular shard. Beside three Vitest
+    workers a page test missed a wait, and the last Go shards time their latency gates alone."""
 
     def setUp(self):
         self.ci = (ROOT / '.github/workflows/ci.yml').read_text()
@@ -1003,12 +1002,11 @@ class StaticChecks(unittest.TestCase):
         self.assertNotIn('typecheck', self.jobs['e2e'])
         self.assertNotIn('go vet', self.jobs['e2e'])
 
-    def test_the_type_check_follows_vitest_on_one_web_shard(self):
-        step, index, steps = self.step('web', 'corepack pnpm typecheck')
-        vitest = next(i for i, s in enumerate(steps) if 'corepack pnpm test --shard=' in s)
-        self.assertGreater(index, vitest)
-        self.assertIn('if: ${{ !cancelled() && matrix.shard == strategy.job-total }}', step)
-        self.assertNotIn('ci-background', step)
+    def test_the_type_check_has_a_job_that_waits_for_a_free_runner(self):
+        self.assertIn('needs: [pr-verified, roadmap]', self.jobs['web-checks'])
+        for command in ('corepack pnpm typecheck', 'corepack pnpm knip'):
+            self.step('web-checks', command)
+            self.assertNotIn(command, self.jobs['web'])
 
     def test_vet_and_migrations_follow_the_tests_of_a_regular_go_shard(self):
         step, index, steps = self.step('go', 'go vet ./... ../docs/...')
@@ -1024,7 +1022,7 @@ class StaticChecks(unittest.TestCase):
     def test_ci_ok_waits_for_the_jobs_that_run_them(self):
         needs = re.search(r'^    needs:\s*\[([^\]]*)\]', self.jobs['ci-ok'], re.M)
         self.assertIsNotNone(needs, self.jobs['ci-ok'][:400])
-        self.assertTrue({'go', 'web'} <= {n.strip() for n in needs.group(1).split(',')})
+        self.assertTrue({'go', 'web', 'web-checks'} <= {n.strip() for n in needs.group(1).split(',')})
 
 
 class PrebuiltTestServers(unittest.TestCase):

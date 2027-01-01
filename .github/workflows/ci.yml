@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -102,12 +102,12 @@ jobs:
           if [ -n "$(gofmt -l . ../docs)" ]; then gofmt -l . ../docs; echo 'gofmt: format the files above' >&2; exit 1; fi
           go test -c -o "$RUNNER_TEMP/go-test-binaries/" ./...
           python3 ../.github/scripts/go-test-run.py --binaries "$RUNNER_TEMP/go-test-binaries" --list > "$RUNNER_TEMP/go-test-list.txt"
-          # Five regular shards of three parts each, and two latency shards that run their
+          # Four regular shards of three parts each, and two latency shards that run their
           # gates as one process, then regular
           # tests if their gates end early. Each test weighs its time in CI (go-test-timings.json);
-          # Shard 1 takes fewer tests: go vet and migration-check (about 50 seconds) follow them there.
+          # Shard 1 takes fewer tests: go vet and migration-check (about 25 seconds) follow them there.
           # go-test-shard.py says how a shard's time is estimated, go-test-timings.py how to refresh it.
-          python3 ../.github/scripts/go-test-shard.py "$SHARD" "$SHARDS" --parts 3 --latency-shards 2 --parallel 2.7 --process-seconds 11 --first-shard-extra 50 --timings ../.github/go-test-timings.json < "$RUNNER_TEMP/go-test-list.txt" > "$RUNNER_TEMP/go-test-patterns.txt"
+          python3 ../.github/scripts/go-test-shard.py "$SHARD" "$SHARDS" --parts 3 --latency-shards 2 --parallel 2.7 --process-seconds 2 --first-shard-extra 25 --timings ../.github/go-test-timings.json < "$RUNNER_TEMP/go-test-list.txt" > "$RUNNER_TEMP/go-test-patterns.txt"
       - name: Wait for test services
         run: sh .github/scripts/ci-services.sh wait postgres
       - name: Test
@@ -197,16 +197,6 @@ jobs:
         # than the runner's 4 CPUs: with four, the knowledge base page's lazy chunk missed its wait in
         # app.test.tsx (run 44705059381), and the suite took 148 seconds against 152 to 243 with three.
         run: corepack pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-      # Once, after the shard with less test time (Vitest's split by path hash is fixed), and not
-      # beside Vitest: it would take cores from its workers.
-      - name: The web app type-checks and matches the API contract
-        if: ${{ !cancelled() && matrix.shard == strategy.job-total }}
-        working-directory: web
-        run: corepack pnpm typecheck
-      - name: No unused web file or export
-        if: ${{ !cancelled() && matrix.shard == strategy.job-total }}
-        working-directory: web
-        run: corepack pnpm knip
   # The browser tests outside onboarding, in shards: one job ran them in 48 of its 117 seconds
   # (run 39902604105) and set the end of the whole run. Each shard runs whole test files, which
   # e2e-shard.py balances by their measured time (.github/e2e-test-timings.json): Playwright's own
@@ -219,7 +209,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     # Pinned: Playwright cannot install Chromium on ubuntu-latest (Ubuntu 26.04). Back to ubuntu-latest once it can.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -740,6 +730,30 @@ jobs:
       security-events: write
     uses: ./.github/workflows/codeql.yml
 
+  # Static checks of the web app, once. After roadmap, on the runner it leaves: beside Vitest they took cores
+  # from its workers, and after it they made that shard the last job of the run.
+  web-checks:
+    needs: [pr-verified, roadmap]
+    if: ${{ !cancelled() && needs.pr-verified.outputs.reuse != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.x'
+          package-manager-cache: false
+      - name: Install frozen dependencies
+        working-directory: web
+        run: corepack pnpm install --frozen-lockfile
+      - name: The web app type-checks and matches the API contract
+        working-directory: web
+        run: corepack pnpm typecheck
+      - name: No unused web file or export
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: corepack pnpm knip
+
   # After roadmap, like osv-scan: a runner from the start would cost the tests a shard.
   codeql-actions:
     needs: [pr-verified, roadmap]
@@ -751,7 +765,7 @@ jobs:
 
   ci-ok:
     if: ${{ !cancelled() }}
-    needs: [pr-verified, go, web, e2e, onboarding, image, upgrade-postgres, osv-scan, roadmap, codeql, codeql-actions]
+    needs: [pr-verified, go, web, web-checks, e2e, onboarding, image, upgrade-postgres, osv-scan, roadmap, codeql, codeql-actions]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

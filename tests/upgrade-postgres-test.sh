@@ -135,6 +135,11 @@ rm "$TMP/install.sh"
 grep -qx '    image: postgres:17-bookworm' "$TMP/compose.yaml" && ! grep -q PGDATA "$TMP/compose.yaml" ||
   fail "the compose file of $BASE_TAG is not the PostgreSQL 17 layout this test starts from"
 
+# Dozens of starts wait for the next health check: every second here, not every two or three, and with
+# as much time to become healthy as before.
+sed 's/^\( *interval:\) [23]s$/\1 1s/; s/^\( *retries:\) [0-9]*$/\1 60/' "$TMP/compose.yaml" >"$TMP/compose.next" && cat "$TMP/compose.next" >"$TMP/compose.yaml"
+rm "$TMP/compose.next"
+
 secret() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }
 postgres_password=$(secret)
 {
