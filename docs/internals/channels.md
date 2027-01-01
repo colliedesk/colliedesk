@@ -171,7 +171,9 @@ Email and web forms declare none, so their path gains no row and no query beyond
    offered, the rules' target first) and the channel's commands. `intake/prompt` lays it out with no clock
    and no database, so an evaluation replays the same text, and refuses an answer naming a conversation it
    was not offered (`target_invalid` after one more ask). Prompts and answers are not stored; the decision
-   keeps the manifest (sources, counts, cuts, what was hidden) and `prompt_version`.
+   keeps the manifest (sources, counts, cuts, what was hidden) and `prompt_version`. An answer may use
+   `prompt.MaxOutput` output tokens, its reasoning included (evaluations too): cut off there it decides
+   nothing (`invalid_answer`).
 3. **A gate per action.** `intake.Gate` decides whether AI may act on its own; the default opens an
    action only when the scope's readiness does (13 below), else `gate_closed`. AI applies only at `auto`, on a
    card still `deciding`, through an open gate, at or above the scope's threshold, without a credential,
