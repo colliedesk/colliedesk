@@ -736,8 +736,8 @@ Where the record below this section differs, this section holds. The median of 2
 - **Go:** six shards, two of them for the latency gates. `go-test-run.py` runs the binaries the shard built. `go test` links every binary again each time it starts, 48 CPU seconds for 86 of them on a fast host, and a shard called it four times. `go vet` runs in full, once, on shard 1.
 - **Migrate:** it reads the ledger once. It used to ask once per migration, in almost every API test.
 - **Large fixtures:** insert conversations `conversationSeedBatch` at a time. Numbering one updates a row of its workspace, and each dead copy of that row slows the next until the transaction ends: 50,000 in one transaction took 82 of 88 seconds.
-- **Browser:** four `e2e` shards of four workers, and one `onboarding` job of two. Journeys that import in the app share the fake Freshdesk's fixed address, and `FakeFreshdesk.start` makes them take turns. `tests/ci-tools-test.py` fails when more than 15% of the spec files have no measured time.
-- **Traces:** CI records one only when it runs a failed test again, and keeps it for 7 days as `e2e-traces-N` or `onboarding-traces`. The job stays failed.
+- **Browser:** four `e2e` shards of three workers (a fourth worker made a live chat journey miss a five-second wait), and one `onboarding` job of two. Journeys that import in the app share the fake Freshdesk's fixed address, and `FakeFreshdesk.start` makes them take turns. `tests/ci-tools-test.py` fails when more than 15% of the spec files have no measured time.
+- **Traces:** CI records one only when it runs a failed test again, and keeps it, with what the first failure left, for 7 days as `e2e-traces-N` or `onboarding-traces`. The job stays failed.
 - **Web:** the type check and the unused-code check run in `web-checks`. It starts when `roadmap` ends, as do `osv-scan` and `codeql-actions`.
 - **PostgreSQL 19 upgrade:** the owner layout runs in `image`, the superuser layout in `upgrade-postgres`. Both start while the image builds and wait for it where they first need it.
 

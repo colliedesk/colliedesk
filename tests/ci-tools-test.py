@@ -663,7 +663,7 @@ class E2EShards(unittest.TestCase):
         self.assertRegex(e2e, r'(?m)^        shard: \[1, 2, 3, 4\]$')
         self.assertRegex(e2e, r'(?m)^    timeout-minutes: 10$')
         # Pull requests run Chromium only; WebKit and Firefox run once a day (cross-browser.yml).
-        self.assertRegex(e2e, r"(?m)^      E2E_ARGS: --project=chromium --grep-invert @onboarding --fully-parallel --workers=4$")
+        self.assertRegex(e2e, r"(?m)^      E2E_ARGS: --project=chromium --grep-invert @onboarding --fully-parallel --workers=3$")
         self.assertRegex(e2e, r"(?m)^      E2E_SPLIT: --timings \.\./\.github/e2e-test-timings\.json --parallel [0-9.]+ --last-shard-delay [0-9.]+$")
         listing = 'corepack pnpm exec playwright test $E2E_ARGS'
         self.assertIn(f'{listing} --list --reporter=json | python3 ../.github/scripts/e2e-shard.py "$SHARD" "$SHARDS" $E2E_SPLIT', e2e)

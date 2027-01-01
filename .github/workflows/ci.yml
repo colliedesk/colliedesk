@@ -107,7 +107,7 @@ jobs:
           # tests if their gates end early. Each test weighs its time in CI (go-test-timings.json);
           # Shard 1 takes fewer tests: go vet and migration-check (about 25 seconds) follow them there.
           # go-test-shard.py says how a shard's time is estimated, go-test-timings.py how to refresh it.
-          python3 ../.github/scripts/go-test-shard.py "$SHARD" "$SHARDS" --parts 3 --latency-shards 2 --parallel 2.7 --process-seconds 2 --first-shard-extra 25 --timings ../.github/go-test-timings.json < "$RUNNER_TEMP/go-test-list.txt" > "$RUNNER_TEMP/go-test-patterns.txt"
+          python3 ../.github/scripts/go-test-shard.py "$SHARD" "$SHARDS" --parts 3 --latency-shards 2 --parallel 2 --process-seconds 2 --first-shard-extra 25 --timings ../.github/go-test-timings.json < "$RUNNER_TEMP/go-test-list.txt" > "$RUNNER_TEMP/go-test-patterns.txt"
       - name: Wait for test services
         run: sh .github/scripts/ci-services.sh wait postgres
       - name: Test
@@ -216,11 +216,11 @@ jobs:
     env:
       TEST_DATABASE_URL: postgres://colliedesk:colliedesk@127.0.0.1:5432/colliedesk_test?sslmode=disable
       # The arguments of every shard's run, and of the check that the shards cover them.
-      E2E_ARGS: --project=chromium --grep-invert @onboarding --fully-parallel --workers=4
-      # How e2e-shard.py splits the files: 4 workers run about 3.6 tests at once, and the shards
+      E2E_ARGS: --project=chromium --grep-invert @onboarding --fully-parallel --workers=3
+      # How e2e-shard.py splits the files: 3 workers ran 2.6 to 2.9 tests at once, and the shards
       # started their tests within 1 second of each other once their builds hit main's cache (run
       # 44722352815).
-      E2E_SPLIT: --timings ../.github/e2e-test-timings.json --parallel 3.6 --last-shard-delay 0
+      E2E_SPLIT: --timings ../.github/e2e-test-timings.json --parallel 2.75 --last-shard-delay 0
       # The channels journeys read the From line of a reply in Mailpit.
       MAILPIT_SMTP_PORT: '1025'
       MAILPIT_API_URL: http://127.0.0.1:8025
@@ -332,14 +332,19 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         working-directory: web
-        run: corepack pnpm e2e --project=chromium --last-failed --trace on
+        # The rerun empties the results directory: what the first failure left is kept beside it.
+        run: |
+          for results in /tmp/colliedesk-e2e-*/results; do cp -r "$results" "${results%/results}/first-failure"; done
+          corepack pnpm e2e --project=chromium --last-failed --trace on
       - name: Keep the traces of the failed tests
         if: ${{ failure() && steps.journeys.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-traces-${{ matrix.shard }}
           # scratchDir in web/e2e/support/checkout.ts
-          path: /tmp/colliedesk-e2e-*/results
+          path: |
+            /tmp/colliedesk-e2e-*/results
+            /tmp/colliedesk-e2e-*/first-failure
           retention-days: 7
       - name: The production bundle stays within its size budget
         if: ${{ !cancelled() }}
@@ -428,14 +433,19 @@ jobs:
         continue-on-error: true
         timeout-minutes: 3
         working-directory: web
-        run: corepack pnpm e2e --project=chromium --last-failed --trace on
+        # The rerun empties the results directory: what the first failure left is kept beside it.
+        run: |
+          for results in /tmp/colliedesk-e2e-*/results; do cp -r "$results" "${results%/results}/first-failure"; done
+          corepack pnpm e2e --project=chromium --last-failed --trace on
       - name: Keep the traces of the failed tests
         if: ${{ failure() && steps.journeys.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: onboarding-traces
           # scratchDir in web/e2e/support/checkout.ts
-          path: /tmp/colliedesk-e2e-*/results
+          path: |
+            /tmp/colliedesk-e2e-*/results
+            /tmp/colliedesk-e2e-*/first-failure
           retention-days: 7
   # Builds the server image once, boots it, then runs install.sh exactly as a self-hoster does.
   # On main the image is pushed as sha-<commit>; publish-edge.yml retags that digest after CI.
