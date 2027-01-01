@@ -67,8 +67,12 @@ var Schema = map[string]any{
 	"additionalProperties": false,
 }
 
-// MaxOutput bounds the answer, in tokens.
-const MaxOutput = 600
+// MaxOutput bounds one answer's output tokens, the model's reasoning included: providers count both
+// against it, and an answer cut off there decides nothing. The longest answer kept (MaxSubject and
+// MaxReason below, with the JSON around them) is about 1,000 at one token a character; the rest is for
+// the reasoning. The allowance holds all of it before each call, and a model writing all of it must
+// still finish within the worker's time for the call.
+const MaxOutput = 3000
 
 // Limits on what the answer writes, in characters.
 const (

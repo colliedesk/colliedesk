@@ -25,12 +25,16 @@ type aiDesk struct {
 	worker *ai.Worker
 }
 
-func newAIDesk(t *testing.T, gate intake.Gate) aiDesk {
+func newAIDesk(t *testing.T, gate intake.Gate, configure ...func(*ai.Config)) aiDesk {
 	t.Helper()
 	d := aiDesk{loopDesk: newLoopDesk(t, intakeLoop()), fake: &aiprovider.Fake{}}
-	service := ai.NewService(database.New(d.pool), ai.Config{
+	config := ai.Config{
 		Server: &ai.ServerProvider{Kind: aiprovider.KindAnthropic, Label: "Colliedesk AI", APIKey: "server-key", Models: map[string][]string{ai.SlotIntake: {"claude-haiku-5-5", "fallback-model"}}},
-		Build:  func(ai.Spec) (aiprovider.Provider, error) { return d.fake, nil }})
+		Build:  func(ai.Spec) (aiprovider.Provider, error) { return d.fake, nil }}
+	for _, change := range configure {
+		change(&config)
+	}
+	service := ai.NewService(database.New(d.pool), config)
 	service.SetClock(func() time.Time { return *d.clock })
 	d.worker = ai.NewWorker(service, database.New(d.pool), ai.WorkerOptions{MaxRunning: 1, PerWorkspace: 1})
 	d.worker.Handle(ai.SlotIntake, d.intake().WithGate(gate).AIHandler())
@@ -129,6 +133,52 @@ func TestThroughAnOpenGateAISureEnoughDecidesTheCard(t *testing.T) {
 	}
 	if got := d.decisions(t); got != "create/applied,attach/applied" {
 		t.Fatalf("decisions = %s", got)
+	}
+}
+
+// A model that reasons before it writes spends both out of the request's limit on output tokens: the limit
+// leaves room for them, so the decision is read and applied, and the allowance, which holds the whole
+// limit before the call, still lets intake run.
+func TestAnAnswerThatNeedsRoomToReasonIsStillApplied(t *testing.T) {
+	price := ai.Price{Input: 0.1, Output: 0.5}
+	d := newAIDesk(t, intake.OpenGate, func(config *ai.Config) {
+		config.Server.Prices = map[string]ai.Price{"claude-haiku-5-5": price}
+		config.Server.Allowance = &ai.Allowance{PerWorkspace: 0.01}
+	})
+	d.intakeAt(t, "auto")
+	d.send(t, channeltest.LoopbackEvent{ID: "a-1", From: "a", Group: "g1", Text: "the stock export fails"})
+	d.flush(t)
+	subject := strings.Repeat("s", prompt.MaxSubject)
+	raw, _ := json.Marshal(map[string]any{"action": "create", "target": "", "runner_up": "", "runner_up_confidence": 0, "command": "", "subject": subject,
+		"reply_kind": "substantive", "ignore_reason": "", "confidence": 0.97, "reason": strings.Repeat("r", prompt.MaxReason)})
+	// 1,000 tokens of reasoning and 1,000 of answer.
+	const needed = 2000
+	d.fake.Answer = func(request aiprovider.Request) (aiprovider.Response, error) {
+		response := aiprovider.Response{Stop: aiprovider.StopDone, Model: "claude-haiku-5-5",
+			Usage: aiprovider.Usage{Reported: true, InputTokens: 100, OutputTokens: needed}}
+		if request.MaxOutput < needed {
+			// Cut off at the limit: no JSON to read.
+			response.Stop, response.Usage.OutputTokens = aiprovider.StopMaxTokens, int64(request.MaxOutput)
+		} else {
+			response.Text, response.JSON = string(raw), string(raw)
+		}
+		response.Hops = []aiprovider.Hop{{Model: response.Model, Usage: response.Usage}}
+		return response, nil
+	}
+	d.runAI(t)
+	if got := d.decisions(t); got != "create/applied" {
+		t.Fatalf("decisions = %s", got)
+	}
+	if got := d.one(t, `SELECT COALESCE(string_agg(subject,','),'') FROM conversations WHERE workspace_id=$1`); got != subject {
+		t.Fatalf("subjects = %s", got)
+	}
+	if n := len(d.fake.Requests()); n != 1 {
+		t.Fatalf("calls = %d", n)
+	}
+	// Held before the call: at least the whole limit's output. Charged after it: what the model used.
+	if got := d.one(t, `SELECT (reserved_micro_usd>=$2)::text||'/'||cost_micro_usd::text FROM ai_usage WHERE workspace_id=$1 AND feature='intake'`,
+		int64(float64(prompt.MaxOutput)*price.Output)); got != "true/1010" {
+		t.Fatalf("held and charged = %s", got)
 	}
 }
 
