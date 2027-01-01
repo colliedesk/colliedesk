@@ -150,8 +150,9 @@ test('the inbox activity poll runs on every signed-in page, not only in the inbo
     '/api/v1/inbox/activity': () => json(200, { now: '2026-10-15T10:00:00Z', new_conversations: [], assigned_to_me: [], updated: [] }),
   });
   open('/settings');
-  await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v1/inbox/activity'))).toBe(true));
-});
+  // The first page a file opens loads its code, which took longer than waitFor's second on a busy runner.
+  await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v1/inbox/activity'))).toBe(true), { timeout: 15_000 });
+}, 20_000);
 
 test('a locked workspace does not poll for inbox activity', async () => {
   serve({

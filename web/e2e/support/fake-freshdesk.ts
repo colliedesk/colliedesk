@@ -6,6 +6,7 @@ import type { Server } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { test } from '@playwright/test';
 import { ports, scratchDir } from './checkout';
 
 // Two groups (#442): Billing (Alice and Bob) takes every 3rd ticket, Technical (Alice) every 3rd from the second.
@@ -97,26 +98,30 @@ export class FakeFreshdesk {
 
   constructor(private readonly options: Options) {}
 
+  // Journeys that import in the app share the fixed addresses, and two workers may reach one at the same time:
+  // whoever listens first has them, and the other waits here. The certificate is written after that, or it
+  // would replace the one the running fake answers with.
   async start(): Promise<void> {
+    this.api = createServer((request, response) => this.serveAPI(request, response));
+    this.files = createServer((request, response) => this.serveFile(request, response));
+    this.apiURL = await (this.options.fixed ? listenInTurn(this.api, ports.freshdeskAPI) : listen(this.api, 0));
     const dir = this.options.fixed ? inAppFreshdesk.dir : mkdtempSync(join(tmpdir(), 'colliedesk-fake-freshdesk-'));
     mkdirSync(dir, { recursive: true });
     this.caPath = join(dir, 'cert.pem');
     execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1',
       '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', join(dir, 'key.pem'), '-out', this.caPath], { stdio: 'ignore' });
     const tls = { key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(this.caPath) };
-    this.api = createServer(tls, (request, response) => this.serveAPI(request, response));
-    this.files = createServer(tls, (request, response) => this.serveFile(request, response));
-    this.apiURL = await listen(this.api, this.options.fixed ? ports.freshdeskAPI : 0);
+    this.api.setSecureContext(tls);
+    this.files.setSecureContext(tls);
     this.filesURL = await listen(this.files, this.options.fixed ? ports.freshdeskFiles : 0);
   }
 
   // stop also drops open connections: the server's importer keeps them alive, and close() alone waits
   // for them to go idle (about a minute and a half).
+  // The API address goes last: it is what the next journey waits for.
   async stop(): Promise<void> {
-    await Promise.all([this.api, this.files].map((server) => new Promise((resolve) => {
-      server?.close(resolve);
-      server?.closeAllConnections();
-    })));
+    await close(this.files);
+    await close(this.api);
   }
 
   // env is what the e2e importer build reads to reach this fake (cmd/collie/e2e_freshdesk.go).
@@ -389,6 +394,34 @@ function json(response: ServerResponse, status: number, value: unknown) {
 }
 
 async function listen(server: Server, port: number): Promise<string> {
-  await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); });
+  });
   return `https://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+// listenInTurn waits until port is free. The wait does not count against the test's own time.
+async function listenInTurn(server: Server, port: number): Promise<string> {
+  const allowed = test.info().timeout;
+  const started = Date.now();
+  test.setTimeout(allowed + 600_000);
+  for (;;) {
+    try {
+      const url = await listen(server, port);
+      test.setTimeout(allowed + Date.now() - started);
+      return url;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+}
+
+async function close(server?: Server): Promise<void> {
+  await new Promise<void>((resolve) => {
+    if (!server?.listening) { resolve(); return; }
+    server.close(() => resolve());
+    server.closeAllConnections();
+  });
 }

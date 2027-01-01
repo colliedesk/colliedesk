@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -91,8 +91,8 @@ jobs:
             go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
             go-${{ runner.os }}-
       # Compiling, linking and listing every test binary need no database, so they run while
-      # PostgreSQL starts (the wait took up to 16 seconds after the cache restore); go test reuses
-      # the cached binaries below. A listing that ever needs the database fails this step.
+      # PostgreSQL starts (the wait took up to 16 seconds after the cache restore); the tests run
+      # from these binaries below. A listing that ever needs the database fails this step.
       - name: Format, compile and list the tests
         working-directory: server
         env:
@@ -101,19 +101,21 @@ jobs:
         run: |
           if [ -n "$(gofmt -l . ../docs)" ]; then gofmt -l . ../docs; echo 'gofmt: format the files above' >&2; exit 1; fi
           go test -c -o "$RUNNER_TEMP/go-test-binaries/" ./...
-          go test -list . ./... > "$RUNNER_TEMP/go-test-list.txt"
-          # Four regular shards of three go test processes each, and three latency shards that run their
-          # gates as one process (about 240 seconds of gates in all, runs of 2026-11-20), then regular
+          python3 ../.github/scripts/go-test-run.py --binaries "$RUNNER_TEMP/go-test-binaries" --list > "$RUNNER_TEMP/go-test-list.txt"
+          # Four regular shards of three parts each, and two latency shards that run their
+          # gates as one process, then regular
           # tests if their gates end early. Each test weighs its time in CI (go-test-timings.json);
+          # Shard 1 takes fewer tests: go vet and migration-check (about 25 seconds) follow them there.
           # go-test-shard.py says how a shard's time is estimated, go-test-timings.py how to refresh it.
-          python3 ../.github/scripts/go-test-shard.py "$SHARD" "$SHARDS" --parts 3 --latency-shards 3 --parallel 2.7 --process-seconds 11 --timings ../.github/go-test-timings.json < "$RUNNER_TEMP/go-test-list.txt" > "$RUNNER_TEMP/go-test-patterns.txt"
+          python3 ../.github/scripts/go-test-shard.py "$SHARD" "$SHARDS" --parts 3 --latency-shards 2 --parallel 3 --process-seconds 2 --first-shard-extra 25 --timings ../.github/go-test-timings.json < "$RUNNER_TEMP/go-test-list.txt" > "$RUNNER_TEMP/go-test-patterns.txt"
       - name: Wait for test services
         run: sh .github/scripts/ci-services.sh wait postgres
       - name: Test
         working-directory: server
         # Patterns run at once; a '--' line waits for the ones before it. A 'gates <pattern> <package>...'
         # line runs those packages one binary at a time (-p 1), so a gate never measures beside another
-        # package's gates. -v prints each test's time for go-test-timings.py.
+        # package's gates. The binaries are the ones built above: go test would link them all again for
+        # every pattern. Each test's time is printed for go-test-timings.py.
         run: |
           pids=()
           status=0
@@ -124,18 +126,19 @@ jobs:
               continue
             fi
             packages=(./...)
+            parallel=()
             case "$pattern" in 'gates '*)
               read -r -a packages <<< "${pattern#gates }"
               pattern=${packages[0]}
-              packages=(-p 1 "${packages[@]:1}");;
+              packages=("${packages[@]:1}")
+              parallel=(-p 1);;
             esac
-            go test -count=1 -run "$pattern" -v "${packages[@]}" &
+            python3 ../.github/scripts/go-test-run.py --binaries "$RUNNER_TEMP/go-test-binaries" --tests "$RUNNER_TEMP/go-test-list.txt" "${parallel[@]}" "$pattern" "${packages[@]}" &
             pids+=($!)
           done < "$RUNNER_TEMP/go-test-patterns.txt"
           for pid in "${pids[@]}"; do wait "$pid" || status=1; done
           exit "$status"
-      # Once, after the tests of a regular shard: ending at 131 to 171 seconds, the Go jobs had time to
-      # spare before the e2e shards, and the latency shards time their gates alone.
+      # Once, after the tests of a regular shard: the latency shards time their gates alone.
       - name: go vet passes, no function is dead and the migrations are valid
         if: ${{ !cancelled() && matrix.shard == 1 }}
         working-directory: server
@@ -155,9 +158,9 @@ jobs:
           go run ./cmd/migration-check --repo=.. "${base[@]}"
       # go-cache.yml saves main's entry on every push. A pull request whose go.sum main has not cached
       # yet (a new module) saves once, on its own ref, so its next runs skip compiling that module
-      # (the Anthropic SDK: about 23 seconds per job). Only shard 7 uploads, so one job pays for it.
+      # (the Anthropic SDK: about 23 seconds per job). Only the last shard uploads, so one job pays for it.
       - if: >-
-          github.event_name == 'pull_request' && matrix.shard == 7 &&
+          github.event_name == 'pull_request' && matrix.shard == strategy.job-total &&
           !startsWith(steps.go-cache.outputs.cache-matched-key, format('go-{0}-{1}-{2}-', runner.os, steps.go.outputs.go-version, hashFiles('go.sum')))
         name: Save the Go build cache of a new go.sum
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -194,31 +197,19 @@ jobs:
         # than the runner's 4 CPUs: with four, the knowledge base page's lazy chunk missed its wait in
         # app.test.tsx (run 44705059381), and the suite took 148 seconds against 152 to 243 with three.
         run: corepack pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-      # Once, after the shard with less test time (Vitest's split by path hash is fixed), and not
-      # beside Vitest: it would take cores from its workers.
-      - name: The web app type-checks and matches the API contract
-        if: ${{ !cancelled() && matrix.shard == strategy.job-total }}
-        working-directory: web
-        run: corepack pnpm typecheck
-      - name: No unused web file or export
-        if: ${{ !cancelled() && matrix.shard == strategy.job-total }}
-        working-directory: web
-        run: corepack pnpm knip
   # The browser tests outside onboarding, in shards: one job ran them in 48 of its 117 seconds
   # (run 39902604105) and set the end of the whole run. Each shard runs whole test files, which
   # e2e-shard.py balances by their measured time (.github/e2e-test-timings.json): Playwright's own
   # --shard splits by test count, and the first shard ran 221 to 273 seconds of tests to the
   # second's 118 to 136 (8 runs, 2026-11-19). Each shard builds the app itself while Chromium
-  # installs, so sharing a build would only add a job in front of them. A third shard would pass
-  # the account's runner limit
-  # (RunnerConcurrency in tests/ci-tools-test.py).
+  # installs, so sharing a build would only add a job in front of them.
   e2e:
     needs: pr-verified
     if: ${{ !cancelled() && needs.pr-verified.outputs.reuse != 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     # Pinned: Playwright cannot install Chromium on ubuntu-latest (Ubuntu 26.04). Back to ubuntu-latest once it can.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -226,7 +217,7 @@ jobs:
       TEST_DATABASE_URL: postgres://colliedesk:colliedesk@127.0.0.1:5432/colliedesk_test?sslmode=disable
       # The arguments of every shard's run, and of the check that the shards cover them.
       E2E_ARGS: --project=chromium --grep-invert @onboarding --fully-parallel --workers=3
-      # How e2e-shard.py splits the files: 3 workers ran 2.6 to 2.9 tests at once, and both shards
+      # How e2e-shard.py splits the files: 3 workers ran 2.6 to 2.9 tests at once, and the shards
       # started their tests within 1 second of each other once their builds hit main's cache (run
       # 44722352815).
       E2E_SPLIT: --timings ../.github/e2e-test-timings.json --parallel 2.75 --last-shard-delay 0
@@ -324,7 +315,8 @@ jobs:
         run: for name in GOPATH GOMODCACHE GOCACHE; do echo "$name=$(go env "$name")"; done >> "$GITHUB_ENV"
       - name: Wait for test services
         run: sh .github/scripts/ci-services.sh wait postgres mailpit
-      - name: Run end-to-end workflows
+      - id: journeys
+        name: Run end-to-end workflows
         working-directory: web
         env:
           SHARD: ${{ matrix.shard }}
@@ -333,6 +325,27 @@ jobs:
           # shellcheck disable=SC2086
           sh ../.github/scripts/ci-background.sh wait app && sh ../.github/scripts/ci-background.sh wait split &&
             FILES=$(cat "$RUNNER_TEMP/e2e-files") && [ -n "$FILES" ] && corepack pnpm e2e $E2E_ARGS "$FILES"
+      # The journeys run without a trace, which took CPU from the browsers in every run. Only what failed
+      # runs again with one; the job stays failed whatever this rerun says.
+      - name: Record a trace of the failed tests
+        if: ${{ failure() && steps.journeys.outcome == 'failure' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        working-directory: web
+        # The rerun empties the results directory: what the first failure left is kept beside it.
+        run: |
+          for results in /tmp/colliedesk-e2e-*/results; do cp -r "$results" "${results%/results}/first-failure"; done
+          corepack pnpm e2e --project=chromium --last-failed --trace on
+      - name: Keep the traces of the failed tests
+        if: ${{ failure() && steps.journeys.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-traces-${{ matrix.shard }}
+          # scratchDir in web/e2e/support/checkout.ts
+          path: |
+            /tmp/colliedesk-e2e-*/results
+            /tmp/colliedesk-e2e-*/first-failure
+          retention-days: 7
       - name: The production bundle stays within its size budget
         if: ${{ !cancelled() }}
         working-directory: web
@@ -345,16 +358,6 @@ jobs:
   onboarding:
     needs: pr-verified
     if: ${{ !cancelled() && needs.pr-verified.outputs.reuse != 'true' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Import journeys take about as long as all other onboarding journeys.
-          # Complementary lookaheads cover every @onboarding test exactly once.
-          - journey: import
-            pattern: '^(?=.*@onboarding)(?=.*freshdesk import:)'
-          - journey: other
-            pattern: '^(?=.*@onboarding)(?!.*freshdesk import:)'
     # Pinned: Playwright cannot install Chromium on ubuntu-latest (Ubuntu 26.04). Back to ubuntu-latest once it can.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -419,11 +422,31 @@ jobs:
         run: for name in GOPATH GOMODCACHE GOCACHE; do echo "$name=$(go env "$name")"; done >> "$GITHUB_ENV"
       - name: Wait for test services
         run: sh .github/scripts/ci-services.sh wait postgres mailpit
-      - name: Run onboarding journeys
+      - id: journeys
+        name: Run onboarding journeys
         working-directory: web
-        env:
-          JOURNEY_PATTERN: ${{ matrix.pattern }}
-        run: corepack pnpm exec vite build && corepack pnpm exec vite build -c vite.operator.config.ts && corepack pnpm e2e --project=chromium --grep "$JOURNEY_PATTERN"
+        run: corepack pnpm exec vite build && corepack pnpm exec vite build -c vite.operator.config.ts && corepack pnpm e2e --project=chromium --grep @onboarding --fully-parallel --workers=2
+      # The journeys run without a trace, which took CPU from the browsers in every run. Only what failed
+      # runs again with one; the job stays failed whatever this rerun says.
+      - name: Record a trace of the failed tests
+        if: ${{ failure() && steps.journeys.outcome == 'failure' }}
+        continue-on-error: true
+        timeout-minutes: 3
+        working-directory: web
+        # The rerun empties the results directory: what the first failure left is kept beside it.
+        run: |
+          for results in /tmp/colliedesk-e2e-*/results; do cp -r "$results" "${results%/results}/first-failure"; done
+          corepack pnpm e2e --project=chromium --last-failed --trace on
+      - name: Keep the traces of the failed tests
+        if: ${{ failure() && steps.journeys.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: onboarding-traces
+          # scratchDir in web/e2e/support/checkout.ts
+          path: |
+            /tmp/colliedesk-e2e-*/results
+            /tmp/colliedesk-e2e-*/first-failure
+          retention-days: 7
   # Builds the server image once, boots it, then runs install.sh exactly as a self-hoster does.
   # On main the image is pushed as sha-<commit>; publish-edge.yml retags that digest after CI.
   image:
@@ -446,6 +469,13 @@ jobs:
         run: |
           previous=$(sh .github/scripts/previous-release.sh)
           sh .github/scripts/ci-background.sh start upgrade sh tests/upgrade-test.sh "$previous" colliedesk:ci
+      # upgrade-postgres.sh moves an install of v1.0.1 (PostgreSQL 17) to 19 and back. The test needs the
+      # candidate image only for its last third, so it starts now and waits for it there. The other
+      # database login layout runs in the upgrade-postgres job.
+      - name: Start the PostgreSQL 19 upgrade test in the background
+        env:
+          UPGRADE_TEST_WAIT: '200'
+        run: sh .github/scripts/ci-background.sh start upgrade-postgres-owner sh tests/upgrade-postgres-test.sh owner colliedesk:ci
       - id: version
         run: echo "value=edge-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
       # The container builder reads and writes the layer cache in the Actions cache (the runner's own
@@ -484,12 +514,6 @@ jobs:
         env:
           BUILDX_BUILDER: ${{ steps.buildx.outputs.name }}
         run: sh .github/scripts/ci-background.sh start compose-smoke sh tests/compose-smoke.sh
-      # upgrade-postgres.sh moves an install of v1.0.1 (PostgreSQL 17) to 19 and back, for both database
-      # login layouts at once (about 130 to 145 seconds each); the image job still ends before the e2e shards.
-      - name: Start the PostgreSQL 19 upgrade tests in the background
-        run: |
-          sh .github/scripts/ci-background.sh start upgrade-postgres-owner sh tests/upgrade-postgres-test.sh owner colliedesk:ci
-          sh .github/scripts/ci-background.sh start upgrade-postgres-superuser sh tests/upgrade-postgres-test.sh superuser colliedesk:ci
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -529,7 +553,34 @@ jobs:
           CI_BACKGROUND_TIMEOUT: '240'
         run: |
           sh .github/scripts/ci-background.sh wait upgrade-postgres-owner
-          sh .github/scripts/ci-background.sh wait upgrade-postgres-superuser
+
+  # The PostgreSQL 19 upgrade for installs whose login is the superuser, on a runner of its own: beside
+  # the image job's other Docker checks both layouts slowed each other and ended the whole run.
+  upgrade-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start the PostgreSQL 19 upgrade test in the background
+        env:
+          UPGRADE_TEST_WAIT: '200'
+        run: sh .github/scripts/ci-background.sh start upgrade-postgres-superuser sh tests/upgrade-postgres-test.sh superuser colliedesk:ci
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cleanup: false
+      - name: Build image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: server/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: colliedesk:ci
+          cache-from: type=gha,scope=image
+      - name: upgrade-postgres.sh moves PostgreSQL 17 to 19 and back without losing a row or a file
+        env:
+          CI_BACKGROUND_TIMEOUT: '240'
+        run: sh .github/scripts/ci-background.sh wait upgrade-postgres-superuser
 
   # The one check to watch: adding or splitting jobs above never renames it.
   # Fails a PR that brings in a dependency version with a known vulnerability (OSV database).
@@ -689,9 +740,42 @@ jobs:
       security-events: write
     uses: ./.github/workflows/codeql.yml
 
+  # Static checks of the web app, once. After roadmap, on the runner it leaves: beside Vitest they took cores
+  # from its workers, and after it they made that shard the last job of the run.
+  web-checks:
+    needs: [pr-verified, roadmap]
+    if: ${{ !cancelled() && needs.pr-verified.outputs.reuse != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.x'
+          package-manager-cache: false
+      - name: Install frozen dependencies
+        working-directory: web
+        run: corepack pnpm install --frozen-lockfile
+      - name: The web app type-checks and matches the API contract
+        working-directory: web
+        run: corepack pnpm typecheck
+      - name: No unused web file or export
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: corepack pnpm knip
+
+  # After roadmap, like osv-scan: a runner from the start would cost the tests a shard.
+  codeql-actions:
+    needs: [pr-verified, roadmap]
+    if: ${{ !cancelled() && needs.pr-verified.outputs.reuse != 'true' }}
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/codeql-actions.yml
+
   ci-ok:
     if: ${{ !cancelled() }}
-    needs: [pr-verified, go, web, e2e, onboarding, image, osv-scan, roadmap, codeql]
+    needs: [pr-verified, go, web, web-checks, e2e, onboarding, image, upgrade-postgres, osv-scan, roadmap, codeql, codeql-actions]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

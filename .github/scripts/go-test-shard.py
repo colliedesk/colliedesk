@@ -20,12 +20,14 @@ parser.add_argument('--parallel', type=float, default=1,
                          'so a part takes its summed test time divided by this; the gates count in full')
 parser.add_argument('--process-seconds', type=float, default=0,
                     help='what a part with tests adds to its shard for starting its go test process')
+parser.add_argument('--first-shard-extra', type=float, default=0,
+                    help='seconds of other checks the job of shard 1 runs after its tests')
 args = parser.parse_args()
 if not 1 <= args.shard <= args.total:
     parser.error('shard must be between 1 and total')
 if args.parts < 1:
     parser.error('parts must be at least 1')
-if args.parallel <= 0 or args.process_seconds < 0:
+if args.parallel <= 0 or args.process_seconds < 0 or args.first_shard_extra < 0:
     parser.error('parallel must be positive and process seconds non-negative')
 if args.total > 1 and not 1 <= args.latency_shards < args.total:
     parser.error('latency shards must be at least 1 and leave a regular shard')
@@ -93,6 +95,8 @@ else:
 parts = [[[] for _ in range(args.parts)] for _ in range(args.total)]
 load = {(shard, part): sum(weight[name] for name in gates[shard])
         for shard in range(args.total) for part in range(args.parts)}
+for part in range(args.parts):
+    load[0, part] += args.first_shard_extra
 for name in longest_first(regular):
     end = lambda bin: (load[bin] + weight[name] / args.parallel
                        + (0 if parts[bin[0]][bin[1]] else args.process_seconds))

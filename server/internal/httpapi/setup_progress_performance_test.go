@@ -82,10 +82,12 @@ func seedSetupHistory(t *testing.T, pool *pgxpool.Pool, workspace string, conver
 		workspace, "imported-"+workspace+"@example.com").Scan(&contact); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO conversations(workspace_id,contact_id,subject,status,origin,channel,created_at,updated_at)
-		SELECT $1,$2,'Imported '||n,'resolved','{"source":"freshdesk"}','imported',now()-(n*260||' seconds')::interval,now()-(n*260||' seconds')::interval
-		FROM generate_series(1,$3::int) AS n`, workspace, contact, conversations); err != nil {
-		t.Fatal(err)
+	for first := 0; first < conversations; first += conversationSeedBatch {
+		if _, err := pool.Exec(ctx, `INSERT INTO conversations(workspace_id,contact_id,subject,status,origin,channel,created_at,updated_at)
+			SELECT $1,$2,'Imported '||n,'resolved','{"source":"freshdesk"}','imported',now()-(n*260||' seconds')::interval,now()-(n*260||' seconds')::interval
+			FROM generate_series($3::int+1,least($3::int+$4::int,$5::int)) AS n`, workspace, contact, first, conversationSeedBatch, conversations); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO messages(workspace_id,conversation_id,kind,body,notice_kind,origin,created_at)
 		SELECT c.workspace_id,c.id,m.kind,'Imported message',m.notice,'{"source":"freshdesk"}',c.created_at+(m.after||' minutes')::interval

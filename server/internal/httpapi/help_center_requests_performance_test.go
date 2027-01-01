@@ -14,6 +14,10 @@ import (
 	"github.com/colliedesk/colliedesk/server/internal/store"
 )
 
+// conversationSeedBatch is how many conversations a large fixture inserts per transaction: numbering one
+// updates a row of its workspace, and each dead copy of that row slows the next until the transaction ends.
+const conversationSeedBatch = 250
+
 // TestHelpCenterRequestPagesLatencyBudget holds the request pages to the help center budget (100 ms
 // p95, HTML included) on a busy workspace: 50,000 conversations of 5,000 contacts, the signed-in address
 // with 200 of them (each with its own mail, some replied to, notes among them), one of 100 messages; and
@@ -33,12 +37,20 @@ func TestHelpCenterRequestPagesLatencyBudget(t *testing.T) {
 		workspace     string
 		conversations int
 	}{{workspaceA, 50000}, {workspaceB, 2000}} {
-		for _, statement := range []string{
-			`INSERT INTO contacts(workspace_id,name,email) SELECT $1,'Customer '||n,'customer'||n||'@budget.example' FROM generate_series(1,5000) n WHERE $2::int > 0`,
-			`INSERT INTO contacts(workspace_id,name,email) SELECT $1,'Jane','jane@example.com' WHERE $2::int > 0`,
-			`INSERT INTO conversations(workspace_id,contact_id,subject,channel,status,created_at,updated_at)
+		if _, err := pool.Exec(ctx, `INSERT INTO contacts(workspace_id,name,email) SELECT $1,'Customer '||n,'customer'||n||'@budget.example' FROM generate_series(1,5000) n WHERE $2::int > 0`, seed.workspace, seed.conversations); err != nil {
+			t.Fatal(err)
+		}
+		// As one transaction this took 82 of the test's 88 seconds.
+		for first := 0; first < seed.conversations; first += conversationSeedBatch {
+			if _, err := pool.Exec(ctx, `INSERT INTO conversations(workspace_id,contact_id,subject,channel,status,created_at,updated_at)
 				SELECT $1,k.id,'Question '||n,'email',(ARRAY['open','pending','resolved','closed'])[1+n%4],now()-n*interval '1 minute',now()-n*interval '1 minute'
-				FROM generate_series(1,$2::int) n JOIN contacts k ON k.workspace_id=$1 AND k.email='customer'||(1+n%5000)||'@budget.example'`,
+				FROM generate_series($2::int+1,least($2::int+$3::int,$4::int)) n JOIN contacts k ON k.workspace_id=$1 AND k.email='customer'||(1+n%5000)||'@budget.example'`,
+				seed.workspace, first, conversationSeedBatch, seed.conversations); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, statement := range []string{
+			`INSERT INTO contacts(workspace_id,name,email) SELECT $1,'Jane','jane@example.com' WHERE $2::int > 0`,
 			`INSERT INTO conversations(workspace_id,contact_id,subject,channel,status,created_at,updated_at)
 				SELECT $1,k.id,'Jane question '||n,'email',(ARRAY['open','pending','resolved','closed'])[1+n%4],now()-n*interval '7 minutes',now()-n*interval '7 minutes'
 				FROM generate_series(1,200) n JOIN contacts k ON k.workspace_id=$1 AND k.email='jane@example.com' WHERE $2::int > 0`,

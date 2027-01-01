@@ -20,7 +20,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	)`); err != nil {
 		return fmt.Errorf("create migration ledger: %w", err)
 	}
-	names, err := upMigrationNames()
+	names, err := New(pool).PendingMigrations(ctx)
 	if err != nil {
 		return err
 	}

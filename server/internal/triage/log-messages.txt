@@ -98,6 +98,7 @@ error	the request login
 error	unknown setting
 error	unknown subcommand
 error	version
+error	warm the test template
 error	workspace-scoped query needs a workspace id
 error	write the audit log
 key	action
@@ -804,6 +805,7 @@ sentence	version %d does not exist
 sentence	version %d is what runs already
 sentence	view %s is missing; run `collie migrate` first
 sentence	view %s is owned by %s and must be owned by %s; run `ALTER VIEW %s OWNER TO %s`
+sentence	warm the test template %s
 sentence	workspace-scoped query needs a workspace id
 sentence	write the audit log
 sentence	write the knowledge base export
