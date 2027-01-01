@@ -107,7 +107,7 @@ jobs:
           # tests if their gates end early. Each test weighs its time in CI (go-test-timings.json);
           # Shard 1 takes fewer tests: go vet and migration-check (about 25 seconds) follow them there.
           # go-test-shard.py says how a shard's time is estimated, go-test-timings.py how to refresh it.
-          python3 ../.github/scripts/go-test-shard.py "$SHARD" "$SHARDS" --parts 3 --latency-shards 2 --parallel 2 --process-seconds 2 --first-shard-extra 25 --timings ../.github/go-test-timings.json < "$RUNNER_TEMP/go-test-list.txt" > "$RUNNER_TEMP/go-test-patterns.txt"
+          python3 ../.github/scripts/go-test-shard.py "$SHARD" "$SHARDS" --parts 3 --latency-shards 2 --parallel 3 --process-seconds 2 --first-shard-extra 25 --timings ../.github/go-test-timings.json < "$RUNNER_TEMP/go-test-list.txt" > "$RUNNER_TEMP/go-test-patterns.txt"
       - name: Wait for test services
         run: sh .github/scripts/ci-services.sh wait postgres
       - name: Test
