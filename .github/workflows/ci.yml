@@ -91,8 +91,8 @@ jobs:
             go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
             go-${{ runner.os }}-
       # Compiling, linking and listing every test binary need no database, so they run while
-      # PostgreSQL starts (the wait took up to 16 seconds after the cache restore); go test reuses
-      # the cached binaries below. A listing that ever needs the database fails this step.
+      # PostgreSQL starts (the wait took up to 16 seconds after the cache restore); the tests run
+      # from these binaries below. A listing that ever needs the database fails this step.
       - name: Format, compile and list the tests
         working-directory: server
         env:
@@ -101,8 +101,8 @@ jobs:
         run: |
           if [ -n "$(gofmt -l . ../docs)" ]; then gofmt -l . ../docs; echo 'gofmt: format the files above' >&2; exit 1; fi
           go test -c -o "$RUNNER_TEMP/go-test-binaries/" ./...
-          go test -list . ./... > "$RUNNER_TEMP/go-test-list.txt"
-          # Five regular shards of three go test processes each, and two latency shards that run their
+          python3 ../.github/scripts/go-test-run.py --binaries "$RUNNER_TEMP/go-test-binaries" --list > "$RUNNER_TEMP/go-test-list.txt"
+          # Five regular shards of three parts each, and two latency shards that run their
           # gates as one process, then regular
           # tests if their gates end early. Each test weighs its time in CI (go-test-timings.json);
           # Shard 1 takes fewer tests: go vet and migration-check (about 50 seconds) follow them there.
@@ -114,7 +114,8 @@ jobs:
         working-directory: server
         # Patterns run at once; a '--' line waits for the ones before it. A 'gates <pattern> <package>...'
         # line runs those packages one binary at a time (-p 1), so a gate never measures beside another
-        # package's gates. -v prints each test's time for go-test-timings.py.
+        # package's gates. The binaries are the ones built above: go test would link them all again for
+        # every pattern. Each test's time is printed for go-test-timings.py.
         run: |
           pids=()
           status=0
@@ -125,12 +126,14 @@ jobs:
               continue
             fi
             packages=(./...)
+            parallel=()
             case "$pattern" in 'gates '*)
               read -r -a packages <<< "${pattern#gates }"
               pattern=${packages[0]}
-              packages=(-p 1 "${packages[@]:1}");;
+              packages=("${packages[@]:1}")
+              parallel=(-p 1);;
             esac
-            go test -count=1 -run "$pattern" -v "${packages[@]}" &
+            python3 ../.github/scripts/go-test-run.py --binaries "$RUNNER_TEMP/go-test-binaries" --tests "$RUNNER_TEMP/go-test-list.txt" "${parallel[@]}" "$pattern" "${packages[@]}" &
             pids+=($!)
           done < "$RUNNER_TEMP/go-test-patterns.txt"
           for pid in "${pids[@]}"; do wait "$pid" || status=1; done

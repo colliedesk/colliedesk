@@ -25,7 +25,7 @@ async function newWorkspace(page: Page, name: string): Promise<string> {
 function submitForm(url: string, origin: string, address: string, data: unknown): Promise<number> {
   return new Promise((resolve, reject) => {
     const request = httpRequest(url, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
-      localAddress: process.platform === 'linux' ? address : undefined }, (response) => { response.resume(); resolve(response.statusCode ?? 0); });
+      family: 4, localAddress: process.platform === 'linux' ? address : undefined }, (response) => { response.resume(); resolve(response.statusCode ?? 0); });
     request.on('error', reject);
     request.end(JSON.stringify(data));
   });

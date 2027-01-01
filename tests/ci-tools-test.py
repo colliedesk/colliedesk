@@ -200,8 +200,8 @@ class Shards(unittest.TestCase):
         self.assertIn('--timings ../.github/go-test-timings.json', go)
         timings = json.loads((ROOT / '.github/go-test-timings.json').read_text())
         self.assertGreater(len(timings), 100)
-        # -v prints each test's time, which go-test-timings.py reads back from the job logs.
-        self.assertRegex(go, r'go test -count=1 -run "\$pattern" -v "\$\{packages\[@\]\}" &')
+                # go test links every test binary again each time it starts; only the build step may call it.
+        self.assertEqual(re.findall(r'(?m)^ +go test .*$', go), ['          go test -c -o "$RUNNER_TEMP/go-test-binaries/" ./...'])
 
     def test_the_checked_in_go_timings_still_describe_the_suite(self):
         # A name the file lacks weighs the median, a fraction of a second. With 1,227 of 2,749 names
@@ -227,12 +227,13 @@ class Shards(unittest.TestCase):
         script = '\n'.join(line[10:] for line in script.splitlines())
         with tempfile.TemporaryDirectory() as tmp:
             tmp = pathlib.Path(tmp)
-            # A stand-in go: the gate sleeps, a regular pattern fails, each logs start and end.
+            # A stand-in for go-test-run.py: the gate sleeps, a regular pattern fails, each logs start and end.
             # It logs its flags too: the gates run one package at a time (-p 1), regular patterns at once.
-            (tmp / 'go').write_text('#!/bin/bash\necho "start $4 ${*:5}" >> "$LOG"\n'
-                                    '[ "$4" = GATE ] && sleep 0.5\necho "end $4" >> "$LOG"\n'
-                                    '[ "$4" = B ] && exit 3\nexit 0\n')
-            (tmp / 'go').chmod(0o755)
+            (tmp / 'python3').write_text('#!/bin/bash\nset -- "${@:6}"\nflags=\n[ "$1" = -p ] && flags="-p $2 " && shift 2\n'
+                                         'echo "start $1 $flags${*:2}" >> "$LOG"\n'
+                                         '[ "$1" = GATE ] && sleep 0.5\necho "end $1" >> "$LOG"\n'
+                                         '[ "$1" = B ] && exit 3\nexit 0\n')
+            (tmp / 'python3').chmod(0o755)
             runner = tmp / 'temp'
             runner.mkdir()
             (runner / 'go-test-patterns.txt').write_text('gates GATE example.com/m/httpapi\n--\nA\nB\n')
@@ -240,9 +241,9 @@ class Shards(unittest.TestCase):
             result = subprocess.run(['bash', '-e', '-c', script], env=env, capture_output=True, text=True)
             log = (tmp / 'log').read_text().split('\n')
         self.assertNotEqual(result.returncode, 0, 'a failing pattern after the gates fails the step')
-        self.assertIn('start GATE -v -p 1 example.com/m/httpapi', log)
-        self.assertLess(log.index('end GATE'), log.index('start A -v ./...'), log)
-        self.assertLess(log.index('end GATE'), log.index('start B -v ./...'), log)
+        self.assertIn('start GATE -p 1 example.com/m/httpapi', log)
+        self.assertLess(log.index('end GATE'), log.index('start A ./...'), log)
+        self.assertLess(log.index('end GATE'), log.index('start B ./...'), log)
         self.assertFalse(any(line.startswith('start --') for line in log), log)
 
     def test_the_gates_line_names_only_the_packages_that_hold_gates(self):
@@ -279,6 +280,63 @@ class Shards(unittest.TestCase):
         result = run('go-test-shard.py', '3', '3', stdin='TestOnly\n')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIsNone(re.search(result.stdout.strip(), 'TestOnly'))
+
+
+class GoTestRun(unittest.TestCase):
+    """go-test-run.py runs prebuilt test binaries; here against a real throwaway module."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = pathlib.Path(cls.tmp.name)
+        (cls.root / 'go.mod').write_text('module example.com/m\n\ngo 1.21\n')
+        for package, body in {
+            'a': 'func TestOne(t *testing.T) { if _, err := os.Stat("a_test.go"); err != nil { t.Fatal(err) } }\n'
+                 'func TestOneMore(t *testing.T) {}\n',
+            'b': 'func TestBroken(t *testing.T) { t.Fatal("broken on purpose") }\nfunc TestTwo(t *testing.T) {}\nvar _ = os.Stat\n',
+        }.items():
+            (cls.root / package).mkdir()
+            (cls.root / package / f'{package}_test.go').write_text(f'package {package}\n\nimport (\n"os"\n"testing"\n)\n\n{body}')
+        (cls.root / 'plain').mkdir()
+        (cls.root / 'plain/plain.go').write_text('package plain\n')
+        subprocess.run(['go', 'test', '-c', '-o', 'bin/', './...'], cwd=cls.root, check=True, capture_output=True)
+        cls.names = cls.root / 'list.txt'
+        cls.names.write_text(cls.call('--list').stdout)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    @classmethod
+    def call(cls, *args, binaries='bin'):
+        return subprocess.run([sys.executable, str(ROOT / '.github/scripts/go-test-run.py'), '--binaries', binaries, *args],
+                              cwd=cls.root, text=True, capture_output=True)
+
+    def run_tests(self, *args, **kwargs):
+        return self.call('--tests', str(self.names), *args, **kwargs)
+
+    def test_the_listing_names_every_test_with_its_package(self):
+        self.assertRegex(self.names.read_text(), r'TestOne\nTestOneMore\nok  \texample.com/m/a\t')
+        self.assertRegex(self.names.read_text(), r'TestBroken\nTestTwo\nok  \texample.com/m/b\t')
+
+    def test_it_runs_exactly_the_matching_tests_in_their_directory(self):
+        result = self.run_tests('^(TestOne|TestTwo)$', './...')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sorted(re.findall(r'(?m)^--- PASS: (\w+)', result.stdout)), ['TestOne', 'TestTwo'])
+
+    def test_a_failing_test_fails_the_run_and_shows_its_output(self):
+        result = self.run_tests('^(TestOne|TestBroken)$', './...')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('broken on purpose', result.stdout)
+        self.assertRegex(result.stdout, r'(?m)^FAIL\texample.com/m/b\t')
+
+    def test_a_missing_binary_an_unknown_package_or_no_match_fails_closed(self):
+        self.assertIn('no binary', self.run_tests('^TestOne$', './...', binaries='nowhere').stderr)
+        self.assertIn('no test binary for', self.run_tests('^TestOne$', 'example.com/m/gone').stderr)
+        self.assertIn('matches no test', self.run_tests('^TestGone$', './...').stderr)
+        for args in [('^TestGone$', './...'), ('^TestOne$', 'example.com/m/b')]:
+            self.assertNotEqual(self.run_tests(*args).returncode, 0, args)
+        self.assertEqual(self.run_tests('^$', './...').returncode, 0, 'an empty shard passes')
 
 
 class GoTimings(unittest.TestCase):
