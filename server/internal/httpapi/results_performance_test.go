@@ -126,21 +126,28 @@ func TestResultsComputeAndReadStayInBudget(t *testing.T) {
 func seedResultsFixture(t *testing.T, pool *pgxpool.Pool, workspace string, now, anchor time.Time) {
 	t.Helper()
 	ctx := context.Background()
-	steps := []struct {
+	type step struct {
 		sql  string
 		args []any
-	}{
+	}
+	steps := []step{
 		{`UPDATE workspaces SET status_history_since=$2::timestamptz - interval '90 days' WHERE id=$1`, []any{workspace, now}},
 		{`INSERT INTO contacts(workspace_id,name,email) VALUES($1,'Budget customer','budget@customer.example')`, []any{workspace}},
+	}
+	for first := 0; first < 5000; first += conversationSeedBatch {
 		// Colliedesk: one conversation every ~8.6 minutes for 30 days.
-		{`INSERT INTO conversations(workspace_id,contact_id,subject,channel,created_at,updated_at)
+		steps = append(steps, step{`INSERT INTO conversations(workspace_id,contact_id,subject,channel,created_at,updated_at)
 			SELECT $1,(SELECT id FROM contacts WHERE workspace_id=$1),'Live '||g,'email',$2::timestamptz - g*interval '518 seconds',$2::timestamptz - g*interval '518 seconds'
-			FROM generate_series(1,5000) g`, []any{workspace, now}},
+			FROM generate_series($3::int+1,$3::int+$4::int) g`, []any{workspace, now, first, conversationSeedBatch}})
+	}
+	for first := 0; first < 20000; first += conversationSeedBatch {
 		// Imported: 20,000 tickets over the 37 days before the anchor, resolved after 5 hours.
-		{`INSERT INTO conversations(workspace_id,contact_id,subject,channel,created_at,updated_at,origin)
+		steps = append(steps, step{`INSERT INTO conversations(workspace_id,contact_id,subject,channel,created_at,updated_at,origin)
 			SELECT $1,(SELECT id FROM contacts WHERE workspace_id=$1),'Imported '||g,'imported',$2::timestamptz - g*interval '160 seconds',$2::timestamptz - g*interval '160 seconds',
 				jsonb_build_object('system','freshdesk','external_id',g::text,'stats',jsonb_build_object('status','resolved','resolved_at',$2::timestamptz - g*interval '160 seconds' + interval '5 hours','first_responded_at',NULL,'closed_at',NULL))
-			FROM generate_series(1,20000) g`, []any{workspace, anchor}},
+			FROM generate_series($3::int+1,$3::int+$4::int) g`, []any{workspace, anchor, first, conversationSeedBatch}})
+	}
+	steps = append(steps, []step{
 		{`INSERT INTO import_items(workspace_id,source,entity,source_id,target_id,status)
 			SELECT $1,'freshdesk:account:1','ticket',origin->>'external_id',id,'done' FROM conversations WHERE workspace_id=$1 AND channel='imported'`, []any{workspace}},
 		// Half of the Colliedesk conversations resolved a day after they came in.
@@ -152,7 +159,7 @@ func seedResultsFixture(t *testing.T, pool *pgxpool.Pool, workspace string, now,
 			INSERT INTO import_items(workspace_id,source,entity,source_id,target_id,status) SELECT $1,'freshdesk:account:1','time_entry',id::text,id,'done' FROM t`, []any{workspace}},
 		{`INSERT INTO results_state(workspace_id,baseline_source,baseline_anchor_at,baseline_import_status) VALUES($1,'freshdesk:account:1',$2,'OK')
 			ON CONFLICT (workspace_id) DO UPDATE SET baseline_source=EXCLUDED.baseline_source,baseline_anchor_at=EXCLUDED.baseline_anchor_at`, []any{workspace, anchor}},
-	}
+	}...)
 	for _, step := range steps {
 		if _, err := pool.Exec(ctx, step.sql, step.args...); err != nil {
 			t.Fatalf("%s: %v", step.sql, err)

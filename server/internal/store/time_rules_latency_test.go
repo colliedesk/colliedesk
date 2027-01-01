@@ -37,14 +37,14 @@ func TestTimeRulesDueLatencyBudget(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// In transactions of 5,000: each new conversation takes the workspace's next number from one row,
+	// In transactions of 250: each new conversation takes the workspace's next number from one row,
 	// and one transaction updating that row 50,000 times slows down with every version it leaves.
-	for from := 1; from <= 50000; from += 5000 {
+	for from := 1; from <= 50000; from += 250 {
 		if err := db.InWorkspace(ctx, workspaceID, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `INSERT INTO conversations(workspace_id,contact_id,subject,status,last_public_kind,last_public_at,wait_started_at)
 				SELECT $1,$2,'Budget '||g,CASE WHEN g%5=0 THEN 'pending' ELSE 'open' END,'incoming',
 					now()-(g*52||' seconds')::interval,now()-(g*52||' seconds')::interval
-				FROM generate_series($3::int,$3::int+4999) g`, workspaceID, contactID, from)
+				FROM generate_series($3::int,$3::int+249) g`, workspaceID, contactID, from)
 			return err
 		}); err != nil {
 			t.Fatal(err)

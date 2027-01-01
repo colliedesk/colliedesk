@@ -770,7 +770,7 @@ class RunnerConcurrency(unittest.TestCase):
         self.assertEqual(runners(ROOT / '.github/workflows/codeql.yml'), 2)
 
     def test_jobs_behind_pr_verified_count_and_push_only_jobs_do_not(self):
-        # 8 Go shards, 2 web shards, 3 e2e shards, onboarding, image, roadmap, 2 CodeQL; not
+        # 7 Go shards, 2 web shards, 3 e2e shards, onboarding, image, upgrade-postgres, roadmap, 2 CodeQL; not
         # pr-verified, and not osv-scan and codeql-actions, which start when roadmap ends.
         self.assertEqual(runners(ROOT / '.github/workflows/ci.yml'), 18)
 
@@ -898,9 +898,9 @@ class GoBuildCache(unittest.TestCase):
                       "runner.os, steps.go.outputs.go-version, hashFiles('go.sum')))", condition)
         go = '\n'.join(dict(workflow_jobs(ROOT / '.github/workflows/ci.yml'))['go'])
         self.assertIn('id: go-cache', go)
-        self.assertRegex(go, r"latency-shards 3\b")
+        self.assertRegex(go, r"latency-shards 2\b")
         self.assertIn("SHARDS: ${{ strategy.job-total }}", go)
-        self.assertRegex(go, r'shard: \[1, 2, 3, 4, 5, 6, 7, 8\]')
+        self.assertRegex(go, r'shard: \[1, 2, 3, 4, 5, 6, 7\]')
 
     def test_setup_go_saves_no_cache_of_its_own_outside_codeql(self):
         # setup-go saves its own cache unless told not to: only CodeQL, whose setup-go- entries the Go
@@ -1070,13 +1070,12 @@ class ImageLayerCache(unittest.TestCase):
     def test_every_pull_request_moves_both_database_layouts_to_postgres_19_and_back(self):
         # upgrade-postgres.sh rewrites a self-hosted install's database; a change that breaks it
         # must fail CI for the owner layout and for the superuser layout alike.
-        image = '\n'.join(dict(workflow_jobs(ROOT / '.github/workflows/ci.yml'))['image'])
-        for layout in ['owner', 'superuser']:
-            self.assertIn(f'start upgrade-postgres-{layout} sh tests/upgrade-postgres-test.sh {layout} colliedesk:ci',
-                          image)
-            self.assertIn(f'wait upgrade-postgres-{layout}', image)
+        jobs = {name: '\n'.join(body) for name, body in workflow_jobs(ROOT / '.github/workflows/ci.yml')}
+        for job, layout in [('image', 'owner'), ('upgrade-postgres', 'superuser')]:
+            self.assertIn(f'start upgrade-postgres-{layout} sh tests/upgrade-postgres-test.sh {layout} colliedesk:ci', jobs[job])
+            self.assertIn(f'wait upgrade-postgres-{layout}', jobs[job])
             # It needs the candidate image only near its end, so it starts while the image builds.
-            self.assertLess(image.index(f'start upgrade-postgres-{layout}'), image.index('name: Build image'))
+            self.assertLess(jobs[job].index(f'start upgrade-postgres-{layout}'), jobs[job].index('name: Build image'))
 
 
 class PackageManager(unittest.TestCase):

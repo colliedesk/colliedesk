@@ -1,3 +1,4 @@
+import { request as httpRequest } from 'node:http';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { servers } from './support/cli';
@@ -18,6 +19,18 @@ async function newWorkspace(page: Page, name: string): Promise<string> {
   return suffix;
 }
 
+// submitForm posts as a customer at address. A form limits submissions per address, and every test of the run
+// is at 127.0.0.1: with the tests before it in the same minute, this one was refused. Linux answers on all of
+// 127.0.0.0/8; other systems only on 127.0.0.1.
+function submitForm(url: string, origin: string, address: string, data: unknown): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(url, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+      localAddress: process.platform === 'linux' ? address : undefined }, (response) => { response.resume(); resolve(response.statusCode ?? 0); });
+    request.on('error', reject);
+    request.end(JSON.stringify(data));
+  });
+}
+
 // Two web forms, so each row and thread names its form; every customer writes through one of them.
 async function formConversations(page: Page, suffix: string, count: number): Promise<void> {
   const site = 'https://panes.example';
@@ -27,11 +40,12 @@ async function formConversations(page: Page, suffix: string, count: number): Pro
     expect(form.status()).toBe(201);
     paths.push((await form.json() as { config: { submit_path: string } }).config.submit_path);
   }
+  const address = `127.${1 + Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.1`;
   for (let index = 0; index < count; index++) {
     const email = `customer-with-a-long-address-${index}-${suffix}@example.com`;
-    const posted = await page.request.post(`${base}${paths[index % 2]}`, { headers: { Origin: site, 'Content-Type': 'application/json' },
-      data: { name: `Customer ${index}`, email, message: `Question number ${index}: the export button does nothing on Safari.` } });
-    expect(posted.status()).toBe(202);
+    const posted = await submitForm(`${base}${paths[index % 2]}`, site, address,
+      { name: `Customer ${index}`, email, message: `Question number ${index}: the export button does nothing on Safari.` });
+    expect(posted).toBe(202);
   }
   await expect.poll(async () => (await (await page.request.get(`${base}/api/v1/conversations?page_size=50`)).json() as { items: unknown[] }).items.length,
     { timeout: 30_000 }).toBeGreaterThanOrEqual(count);

@@ -43,13 +43,12 @@ func TestGroupsListLatencyBudget(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		// In batches: numbering a conversation updates one row of its workspace, which gets slow in one huge transaction.
-		for first := 0; first < groupBudgetConversations; first += 5000 {
+		for first := 0; first < groupBudgetConversations; first += conversationSeedBatch {
 			if _, err := pool.Exec(ctx, `WITH held AS (SELECT id,row_number() OVER (ORDER BY id)-1 AS n FROM agent_groups WHERE workspace_id=$1)
 				INSERT INTO conversations(workspace_id,contact_id,subject,status,group_id,group_source)
 				SELECT $1,contact.id,'Work '||number,CASE number%3 WHEN 0 THEN 'open' WHEN 1 THEN 'pending' ELSE 'resolved' END,held.id,'person'
-				FROM contacts contact CROSS JOIN generate_series($2::int+1,$2::int+5000) number JOIN held ON held.n=number%100
-				WHERE contact.workspace_id=$1`, id, first); err != nil {
+				FROM contacts contact CROSS JOIN generate_series($2::int+1,$2::int+$3::int) number JOIN held ON held.n=number%100
+				WHERE contact.workspace_id=$1`, id, first, conversationSeedBatch); err != nil {
 				t.Fatal(err)
 			}
 		}
