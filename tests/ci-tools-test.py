@@ -256,6 +256,16 @@ class Shards(unittest.TestCase):
         self.assertEqual(shards[1][0], 'gates ^(TestImportStatusLatencyBudget|TestInboxListLatencyBudget)$ '
                                        'example.com/m/httpapi example.com/m/importjobs')
 
+    def test_work_after_the_first_shards_tests_counts_toward_its_time(self):
+        listing = ''.join(f'Test{i:02}\n' for i in range(40)) + 'ok  \texample.com/m/a\t0.1s\n'
+        timings = {f'Test{i:02}': 1 for i in range(40)}
+        even = self.shards(listing, 3, '--latency-shards', '1', timings=timings)
+        ahead = self.shards(listing, 3, '--latency-shards', '1', '--first-shard-extra', '10', timings=timings)
+        count = lambda shard: len(re.findall(r'Test\d+', '\n'.join(shard)))
+        self.assertEqual(sum(map(count, ahead)), 40)
+        self.assertEqual(count(ahead[0]), 7)
+        self.assertGreater(count(even[0]), 12)
+
     def test_latency_shards_leave_at_least_one_regular_shard(self):
         for args in (('1', '2', '--latency-shards', '2'), ('1', '3', '--latency-shards', '0')):
             self.assertNotEqual(run('go-test-shard.py', *args, stdin=self.listing).returncode, 0, args)
@@ -350,18 +360,11 @@ class GoRelease(unittest.TestCase):
 
 
 class Onboarding(unittest.TestCase):
-    def test_title_filters_partition_every_onboarding_journey(self):
-        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
-        patterns = re.findall(r"pattern: '([^']+)'", workflow)
-        self.assertEqual(len(patterns), 2)
-        for title, expected in [
-            ('e2e/import.spec.ts freshdesk import: reconcile counts @onboarding', [True, False]),
-            ('e2e/signup.spec.ts cloud signup @onboarding', [False, True]),
-            ('future journey @onboarding', [False, True]),
-            ('freshdesk import: future journey @onboarding', [True, False]),
-            ('ordinary browser test', [False, False]),
-        ]:
-            self.assertEqual([bool(re.search(p, title)) for p in patterns], expected, title)
+    def test_one_job_runs_every_onboarding_journey_and_e2e_runs_none(self):
+        jobs = {name: '\n'.join(body) for name, body in workflow_jobs(ROOT / '.github/workflows/ci.yml')}
+        self.assertIn('corepack pnpm e2e --project=chromium --grep @onboarding --fully-parallel --workers=2', jobs['onboarding'])
+        self.assertIn('--grep-invert @onboarding', jobs['e2e'])
+        self.assertNotIn('matrix:', jobs['onboarding'])
 
 
 FAKE_PLAYWRIGHT = '''import json, os, re, sys
@@ -492,6 +495,19 @@ class E2ESplit(unittest.TestCase):
             self.assertIn('parallel must be positive and the delay non-negative', result.stderr)
 
 
+class E2ETraces(unittest.TestCase):
+    def test_ci_records_a_trace_only_for_the_rerun_of_a_failed_test_and_keeps_it(self):
+        # A trace of every test took CPU from the browsers, and the runner was discarded with it.
+        config = (ROOT / 'web/playwright.config.ts').read_text()
+        self.assertIn("trace: process.env.CI ? 'off' : 'retain-on-failure'", config)
+        jobs = {name: '\n'.join(body) for name, body in workflow_jobs(ROOT / '.github/workflows/ci.yml')}
+        for job in ('e2e', 'onboarding'):
+            rerun = [s for s in re.split(r'\n      - ', jobs[job]) if '--last-failed --trace on' in s]
+            self.assertEqual(len(rerun), 1, job)
+            self.assertIn('if: ${{ failure() && steps.journeys.outcome == ', rerun[0], job)
+            self.assertIn('actions/upload-artifact@', jobs[job], job)
+
+
 class E2ETimings(unittest.TestCase):
     """e2e-test-timings.py reads the e2e jobs' logs back into the file e2e-shard.py balances by."""
     log = (
@@ -586,10 +602,10 @@ class E2EShards(unittest.TestCase):
 
     def test_the_e2e_job_runs_its_shard_with_the_arguments_the_check_lists(self):
         e2e = '\n'.join(dict(workflow_jobs(ROOT / '.github/workflows/ci.yml'))['e2e'])
-        self.assertRegex(e2e, r'(?m)^        shard: \[1, 2\]$')
+        self.assertRegex(e2e, r'(?m)^        shard: \[1, 2, 3\]$')
         self.assertRegex(e2e, r'(?m)^    timeout-minutes: 10$')
         # Pull requests run Chromium only; WebKit and Firefox run once a day (cross-browser.yml).
-        self.assertRegex(e2e, r"(?m)^      E2E_ARGS: --project=chromium --grep-invert @onboarding --fully-parallel --workers=3$")
+        self.assertRegex(e2e, r"(?m)^      E2E_ARGS: --project=chromium --grep-invert @onboarding --fully-parallel --workers=4$")
         self.assertRegex(e2e, r"(?m)^      E2E_SPLIT: --timings \.\./\.github/e2e-test-timings\.json --parallel [0-9.]+ --last-shard-delay [0-9.]+$")
         listing = 'corepack pnpm exec playwright test $E2E_ARGS'
         self.assertIn(f'{listing} --list --reporter=json | python3 ../.github/scripts/e2e-shard.py "$SHARD" "$SHARDS" $E2E_SPLIT', e2e)
@@ -598,7 +614,7 @@ class E2EShards(unittest.TestCase):
         self.assertNotIn('--shard=', e2e)
         self.assertEqual(e2e.count('SHARDS: ${{ strategy.job-total }}'), 3, 'the split, the run and the check use the matrix size')
         self.assertIn('ci-background.sh wait shards', e2e, 'the job waits for the check it started')
-        self.assertEqual(e2e.count('corepack pnpm e2e '), 1, 'one Playwright run per shard')
+        self.assertEqual(e2e.count('corepack pnpm e2e $E2E_ARGS'), 1, 'one Playwright run per shard')
 
     def test_the_checked_in_timings_name_spec_files_relative_to_the_test_dir(self):
         # A key that never matches a listed file weighs nothing; e2e-shard.py then falls back to the
@@ -607,6 +623,9 @@ class E2EShards(unittest.TestCase):
         specs = {p.name for p in (ROOT / 'web/e2e').glob('*.spec.ts')}
         self.assertGreater(len(timings), 30)
         self.assertLessEqual(set(timings), specs)
+        # 70 of 146 files had no time and the total was a third of the real one: the shards were split
+        # by guess. Refresh the file as e2e-test-timings.py says when this fails.
+        self.assertGreaterEqual(len(timings) / len(specs), 0.85, f'{len(specs - set(timings))} of {len(specs)} files have no time')
         self.assertTrue(all(isinstance(s, (int, float)) and s >= 0 for s in timings.values()))
 
 
@@ -748,11 +767,11 @@ class RunnerConcurrency(unittest.TestCase):
         self.assertLessEqual(sum(counts.values()), RUNNER_LIMIT - RUNNER_SLACK, counts)
 
     def test_matrix_sizes_are_counted(self):
-        self.assertEqual(runners(ROOT / '.github/workflows/codeql.yml'), 3)
+        self.assertEqual(runners(ROOT / '.github/workflows/codeql.yml'), 2)
 
     def test_jobs_behind_pr_verified_count_and_push_only_jobs_do_not(self):
-        # 7 Go shards, 2 web shards, 2 e2e shards, 2 onboarding, image, roadmap, 3 CodeQL; not
-        # pr-verified, and not osv-scan, which starts when roadmap ends.
+        # 8 Go shards, 2 web shards, 3 e2e shards, onboarding, image, roadmap, 2 CodeQL; not
+        # pr-verified, and not osv-scan and codeql-actions, which start when roadmap ends.
         self.assertEqual(runners(ROOT / '.github/workflows/ci.yml'), 18)
 
 
@@ -874,14 +893,14 @@ class GoBuildCache(unittest.TestCase):
                              re.search(r'if: >-\n((?:          .*\n)+)', step).group(1).splitlines())
         self.assertIn("github.event_name == 'pull_request'", condition)
         # One shard uploads, a latency shard (5, 6 and 7 of 7).
-        self.assertIn('matrix.shard == 7', condition)
+        self.assertIn('matrix.shard == strategy.job-total', condition)
         self.assertIn("!startsWith(steps.go-cache.outputs.cache-matched-key, format('go-{0}-{1}-{2}-', "
                       "runner.os, steps.go.outputs.go-version, hashFiles('go.sum')))", condition)
         go = '\n'.join(dict(workflow_jobs(ROOT / '.github/workflows/ci.yml'))['go'])
         self.assertIn('id: go-cache', go)
         self.assertRegex(go, r"latency-shards 3\b")
         self.assertIn("SHARDS: ${{ strategy.job-total }}", go)
-        self.assertRegex(go, r'shard: \[1, 2, 3, 4, 5, 6, 7\]')
+        self.assertRegex(go, r'shard: \[1, 2, 3, 4, 5, 6, 7, 8\]')
 
     def test_setup_go_saves_no_cache_of_its_own_outside_codeql(self):
         # setup-go saves its own cache unless told not to: only CodeQL, whose setup-go- entries the Go
@@ -1056,6 +1075,8 @@ class ImageLayerCache(unittest.TestCase):
             self.assertIn(f'start upgrade-postgres-{layout} sh tests/upgrade-postgres-test.sh {layout} colliedesk:ci',
                           image)
             self.assertIn(f'wait upgrade-postgres-{layout}', image)
+            # It needs the candidate image only near its end, so it starts while the image builds.
+            self.assertLess(image.index(f'start upgrade-postgres-{layout}'), image.index('name: Build image'))
 
 
 class PackageManager(unittest.TestCase):

@@ -31,6 +31,8 @@
 #              since the request login)
 #   superuser  no POSTGRES_USER: colliedesk is the PostgreSQL superuser and the server's login
 # IMAGE is the Colliedesk server image the install moves to (colliedesk:ci in CI).
+# UPGRADE_TEST_WAIT=N waits up to N seconds for IMAGE where the test first needs it, so CI starts the
+# test while the image builds.
 # UPGRADE_POSTGRES_TEST_KEEP=1 leaves the install running for a look.
 set -eu
 
@@ -39,6 +41,7 @@ LAYOUT=${1:?usage: upgrade-postgres-test.sh owner|superuser IMAGE}
 IMAGE=${2:?usage: upgrade-postgres-test.sh owner|superuser IMAGE}
 case $LAYOUT in owner) SUPER=postgres ;; superuser) SUPER=colliedesk ;; *) echo 'LAYOUT is owner or superuser' >&2; exit 2 ;; esac
 DOCKER=${DOCKER:-docker}
+WAIT=${UPGRADE_TEST_WAIT:-0}
 BASE_TAG=v1.0.1
 # The server of $BASE_TAG runs on PostgreSQL 17 and on 19; every later release needs 19.
 PREVIOUS=ghcr.io/colliedesk/colliedesk:${BASE_TAG#v}
@@ -151,7 +154,7 @@ postgres_password=$(secret)
   echo "APP_ORIGIN=http://localhost:$PORT"
   echo 'DISABLE_TELEMETRY=true'
 } >"$TMP/.env"
-"$DOCKER" image inspect "$IMAGE" >/dev/null 2>&1 || fail "no image $IMAGE"
+[ "$WAIT" -gt 0 ] || "$DOCKER" image inspect "$IMAGE" >/dev/null 2>&1 || fail "no image $IMAGE"
 "$DOCKER" image inspect "$PREVIOUS" >/dev/null 2>&1 || "$DOCKER" pull -q "$PREVIOUS" >/dev/null || fail "cannot pull $PREVIOUS"
 dc up -d --wait postgres >/dev/null 2>&1 || fail 'postgres did not start'
 [ "$(pg_major)" = 17 ] || fail "the $BASE_TAG install does not run PostgreSQL 17"
@@ -788,6 +791,12 @@ fi
 # pulls IMAGE, which does not start on PostgreSQL 17 and names upgrade-postgres.sh, and changes
 # nothing in the database.
 migrations=$(echo 'SELECT count(*) FROM schema_migrations;' | psql_as "$SUPER" colliedesk -At)
+waited=0
+until "$DOCKER" image inspect "$IMAGE" >/dev/null 2>&1; do
+  [ "$waited" -lt "$WAIT" ] || fail "image $IMAGE did not appear within ${WAIT}s"
+  sleep 1
+  waited=$((waited + 1))
+done
 sed "s#^COLLIE_DESK_IMAGE=.*#COLLIE_DESK_IMAGE=$IMAGE#" "$TMP/.env" >"$TMP/.env.next"
 cat "$TMP/.env.next" >"$TMP/.env"
 rm "$TMP/.env.next"

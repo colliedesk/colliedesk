@@ -58,7 +58,9 @@ export default defineConfig({
   // A stray test.only would silently narrow both CI jobs to one test.
   forbidOnly: !!process.env.CI,
   workers: 1,
-  use: { trace: 'retain-on-failure' },
+  // CI records a trace only when it runs a failed test again (ci.yml): recording every test took CPU
+  // from the browsers, and the runner was discarded with the trace.
+  use: { trace: process.env.CI ? 'off' : 'retain-on-failure' },
   // Every test runs on Chromium, in every PR. The core journeys also run on WebKit (Safari's engine) and
   // Firefox, once a day in the cross-browser workflow, so a break in another browser shows without
   // making each PR wait for three browsers.
