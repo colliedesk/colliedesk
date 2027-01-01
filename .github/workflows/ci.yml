@@ -118,6 +118,9 @@ jobs:
           SHARDS: ${{ strategy.job-total }}
         run: |
           if [ -n "$(gofmt -l . ../docs)" ]; then gofmt -l . ../docs; echo 'gofmt: format the files above' >&2; exit 1; fi
+          # A pull request that changes only web/ or internal docs skips these shards, so they compile and run with
+          # those files unreadable. "permission denied" on one of them: .github/go-tests-reading-web-or-docs.txt.
+          python3 ../.github/scripts/go-scope.py hide
           go test -c -o "$RUNNER_TEMP/go-test-binaries/" ./...
           python3 ../.github/scripts/go-test-run.py --binaries "$RUNNER_TEMP/go-test-binaries" --list > "$RUNNER_TEMP/go-test-all.txt"
           # The tests that read web/ or docs/ run in the go-reads-web-and-docs job.
@@ -136,10 +139,7 @@ jobs:
         # line runs those packages one binary at a time (-p 1), so a gate never measures beside another
         # package's gates. The binaries are the ones built above: go test would link them all again for
         # every pattern. Each test's time is printed for go-test-timings.py.
-        # A pull request that changes only web/ or internal docs skips these shards, so they run with those
-        # files unreadable. "permission denied" on one of them: .github/go-tests-reading-web-or-docs.txt.
         run: |
-          python3 ../.github/scripts/go-scope.py hide
           pids=()
           status=0
           while IFS= read -r pattern; do

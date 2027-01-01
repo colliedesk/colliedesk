@@ -913,9 +913,11 @@ class GoScope(unittest.TestCase):
         # Listed tests leave the shards' list, and run in a job that does not depend on what changed.
         self.assertIn('go-scope.py without-readers', jobs['go'])
         self.assertIn('go-scope.py run-readers', jobs['go-reads-web-and-docs'])
-        test = jobs['go'].split('- name: Test\n')[1]
-        self.assertLess(test.index('go-scope.py hide'), test.index('go-test-run.py'))
-        self.assertLess(test.index('go-test-run.py'), test.index('go-scope.py show'))
+        # Hidden before they compile too: a go:embed of a hidden file must fail.
+        test = jobs['go']
+        self.assertLess(test.index('gofmt -l . ../docs'), test.index('go-scope.py hide'))
+        self.assertLess(test.index('go-scope.py hide'), test.index('go test -c -o'))
+        self.assertLess(test.rindex('go-test-run.py'), test.index('go-scope.py show'))
         self.assertLess(test.index('go-scope.py show'), test.index('go vet ./...'))
 
 
