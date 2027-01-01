@@ -39,9 +39,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/scripts/pr-verified.py --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
+  # Does the pull request change only files the Go shards cannot read (web, internal docs)? Then they
+  # are skipped; on main they always run. Any doubt runs them (.github/scripts/go-scope.py).
+  go-scope:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      untouched: ${{ steps.decide.outputs.untouched }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its parents: what the pull request brings to main.
+          fetch-depth: 2
+          sparse-checkout: .github/scripts
+      - id: decide
+        name: Can the change reach the Go shards?
+        run: python3 .github/scripts/go-scope.py changed >> "$GITHUB_OUTPUT"
+
   go:
-    needs: pr-verified
-    if: ${{ !cancelled() && needs.pr-verified.outputs.reuse != 'true' }}
+    needs: [pr-verified, go-scope]
+    if: ${{ !cancelled() && needs.pr-verified.outputs.reuse != 'true' && needs.go-scope.outputs.untouched != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -100,8 +118,13 @@ jobs:
           SHARDS: ${{ strategy.job-total }}
         run: |
           if [ -n "$(gofmt -l . ../docs)" ]; then gofmt -l . ../docs; echo 'gofmt: format the files above' >&2; exit 1; fi
+          # A pull request that changes only web/ or internal docs skips these shards, so they compile and run with
+          # those files unreadable. "permission denied" on one of them: .github/go-tests-reading-web-or-docs.txt.
+          python3 ../.github/scripts/go-scope.py hide
           go test -c -o "$RUNNER_TEMP/go-test-binaries/" ./...
-          python3 ../.github/scripts/go-test-run.py --binaries "$RUNNER_TEMP/go-test-binaries" --list > "$RUNNER_TEMP/go-test-list.txt"
+          python3 ../.github/scripts/go-test-run.py --binaries "$RUNNER_TEMP/go-test-binaries" --list > "$RUNNER_TEMP/go-test-all.txt"
+          # The tests that read web/ or docs/ run in the go-reads-web-and-docs job.
+          python3 ../.github/scripts/go-scope.py without-readers < "$RUNNER_TEMP/go-test-all.txt" > "$RUNNER_TEMP/go-test-list.txt"
           # Four regular shards of three parts each, and two latency shards that run their
           # gates as one process, then regular
           # tests if their gates end early. Each test weighs its time in CI (go-test-timings.json);
@@ -148,6 +171,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          python3 ../.github/scripts/go-scope.py show
           go vet ./... ../docs/...
           sh ../.github/scripts/dead-functions.sh
           base=()
@@ -764,6 +788,53 @@ jobs:
         working-directory: web
         run: corepack pnpm knip
 
+  # The Go tests that read the web app or the docs, for every pull request: one that changes only those
+  # files skips the Go shards, and this is what it could still break. After roadmap, on the runner it leaves.
+  go-reads-web-and-docs:
+    needs: [pr-verified, roadmap]
+    if: ${{ !cancelled() && needs.pr-verified.outputs.reuse != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # setup-go downloads its toolchain on every job (7 to 19 seconds, measured 2026-10-20) unless the
+      # tool cache already holds it. Given the exact newest release, it never settles for an older
+      # cached patch.
+      - id: go-release
+        name: Find the newest Go 1.27 release
+        # Without it, setup-go resolves 1.27.x itself and downloads the toolchain as before.
+        continue-on-error: true
+        run: curl -fsSL --retry 3 https://raw.githubusercontent.com/actions/go-versions/main/versions-manifest.json | python3 .github/scripts/go-release.py 1.27 >> "$GITHUB_OUTPUT"
+      - name: Restore the Go toolchain
+        if: steps.go-release.outputs.version != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.tool_cache }}/go/${{ steps.go-release.outputs.version }}
+          key: go-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-release.outputs.version }}
+      - id: go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.go-release.outputs.version || '1.27.x' }}
+          cache: false
+      # setup-go's own cache is keyed on go.sum alone: saved once, never refreshed while the code
+      # moves, and empty after a go.sum change. Each main run saves under its commit instead, and a
+      # run restores the newest one with the same go.sum, else the newest one at all. No key may
+      # match setup-go-*: actions/cache searches the pull request's ref before main's, and CodeQL's
+      # setup-go saves a build-only entry there, which shadowed main's entry with the test builds.
+      - name: Restore the Go build cache of the newest main run
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /home/runner/go/pkg/mod
+            /home/runner/.cache/go-build
+          key: go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-${{ steps.go.outputs.go-version }}-
+            go-${{ runner.os }}-
+      - name: The Go code matches the web app and the docs
+        run: python3 .github/scripts/go-scope.py run-readers
+
   # After roadmap, like osv-scan: a runner from the start would cost the tests a shard.
   codeql-actions:
     needs: [pr-verified, roadmap]
@@ -775,7 +846,7 @@ jobs:
 
   ci-ok:
     if: ${{ !cancelled() }}
-    needs: [pr-verified, go, web, web-checks, e2e, onboarding, image, upgrade-postgres, osv-scan, roadmap, codeql, codeql-actions]
+    needs: [pr-verified, go-scope, go, go-reads-web-and-docs, web, web-checks, e2e, onboarding, image, upgrade-postgres, osv-scan, roadmap, codeql, codeql-actions]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

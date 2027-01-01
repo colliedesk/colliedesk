@@ -1,0 +1,10 @@
+# Go tests that read web/, docs/ (not docs/user) or a root *.md file: package under the module, test name.
+# They run for every pull request in the go-reads-web-and-docs job; the Go shards leave them out and run
+# with those files unreadable (.github/scripts/go-scope.py). They must not need a database.
+server/internal/ai TestACostADraftReadsAsTheReportWritesIt
+server/internal/ai TestTheEmailSaysTheSameCountsAsTheReport
+server/internal/httpapi TestTheConsoleTableOfCodesIsTheServersEnglish
+server/internal/mcpserver TestEveryAPIPathTheWebAppCallsIsARoute
+server/internal/mcpserver/docgen TestGeneratedDocsMatchTheCatalog
+server/internal/results TestWebMinSampleMatchesMinSample
+server/internal/triage TestTriageBlockIsTheSameInTheDocsAndThePlaybook

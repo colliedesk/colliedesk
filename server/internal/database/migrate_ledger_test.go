@@ -20,7 +20,7 @@ func (c *statementCount) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx
 func (c *statementCount) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
 // Every server start and almost every API test migrates a database that is already current. One
-// statement per migration made that 240 round trips and growing.
+// statement per migration made that 226 round trips and growing.
 func TestMigrateReadsTheLedgerOnceWhenNothingIsPending(t *testing.T) {
 	ctx := context.Background()
 	migrated := testPool(t)

@@ -741,12 +741,14 @@ class PrVerified(unittest.TestCase):
                                    '--repo', self.repo, '--sha', self.merge],
                                   text=True, capture_output=True, env=env)
 
-    def responses(self, head_tree='T', run_repo=repo, runs=1):
+    def responses(self, head_tree='T', run_repo=repo, runs=1, go=(('go (1)', 'success'), ('go (2)', 'success'))):
         return {
+            f'repos/{self.repo}/actions/runs/1/jobs?per_page=100': {'jobs': [
+                {'name': name, 'conclusion': conclusion} for name, conclusion in (('web (1)', 'success'), *go)]},
             f'repos/{self.repo}/git/commits/{self.merge}': {
                 'tree': {'sha': 'T'}, 'parents': [{'sha': self.base}, {'sha': self.head}]},
             f'repos/{self.repo}/git/commits/{self.head}': {'tree': {'sha': head_tree}, 'parents': [{'sha': self.base}]},
-            self.runs: {'workflow_runs': [{'html_url': 'https://github.com/run/1', 'conclusion': 'success',
+            self.runs: {'workflow_runs': [{'id': 1, 'html_url': 'https://github.com/run/1', 'conclusion': 'success',
                                            'head_repository': {'full_name': run_repo}}] * runs},
         }
 
@@ -763,10 +765,160 @@ class PrVerified(unittest.TestCase):
                                 ('no passed pull request run', self.responses(runs=0)),
                                 ('the passed run came from a fork', self.responses(run_repo='someone/colliedesk')),
                                 ('a direct push, not a merge', single_parent),
+                                ('the pull request run skipped the Go shards', self.responses(go=[('go', 'skipped')])),
+                                ('the pull request run lists no Go shard', self.responses(go=[])),
                                 ('the API did not answer', {})]:
             result = self.decide(responses)
             self.assertEqual(result.returncode, 0, name + ': ' + result.stderr)
             self.assertEqual(result.stdout, 'reuse=false\n', name)
+
+
+class GoScope(unittest.TestCase):
+    """A pull request that changes only files no Go shard can read skips the shards. The shards run with
+    those files unreadable, so a test that starts reading one fails until it is listed; the listed
+    tests run for every pull request, in a job of their own."""
+    script = ROOT / '.github/scripts/go-scope.py'
+
+    def repository(self, tmp, files):
+        root = pathlib.Path(tmp)
+        for name, text in files.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
+        self.git(root, 'init', '-q', '-b', 'main')
+        self.commit(root)
+        return root
+
+    def git(self, root, *args):
+        return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', *args], cwd=root,
+                              check=True, text=True, capture_output=True).stdout
+
+    def commit(self, root):
+        self.git(root, 'add', '-A')
+        self.git(root, 'commit', '-q', '--allow-empty', '-m', 'change')
+
+    def scope(self, root, *args, **options):
+        return subprocess.run([sys.executable, str(self.script), *args], cwd=root, text=True,
+                              capture_output=True, **options)
+
+    def merged(self, change):
+        """What the script prints for a pull request whose branch `change` edits."""
+        base = {'server/a.go': 'package a\n', 'web/src/a.ts': 'a\n', 'web/src/b.ts': 'b\n', 'docs/internals/x.md': 'x\n'}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repository(tmp, base)
+            self.git(root, 'checkout', '-q', '-b', 'pr')
+            change(root)
+            self.commit(root)
+            self.git(root, 'checkout', '-q', 'main')
+            # main moved on in Go meanwhile: that is not this pull request's change.
+            (root / 'server/main-only.go').write_text('package a\n')
+            self.commit(root)
+            self.git(root, 'merge', '-q', '--no-ff', '-m', 'merge', 'pr')
+            result = self.scope(root, 'changed')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout
+
+    def write(self, *names):
+        def change(root):
+            for name in names:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text('changed\n')
+        return change
+
+    def test_web_and_internal_docs_skip_the_shards(self):
+        for names in [['web/src/a.ts'], ['web/e2e/new.spec.ts', 'docs/internals/x.md'], ['web/pnpm-lock.yaml'],
+                      ['docs/self-host/install.md', 'docs/changelog/1.md', 'CHANGELOG.md', 'AGENTS.md']]:
+            self.assertEqual(self.merged(self.write(*names)), 'untouched=true\n', names)
+
+    def test_anything_else_runs_them(self):
+        for name in ['server/a.go', 'server/Dockerfile', 'contracts/openapi.yaml', '.github/workflows/ci.yml', 'go.sum',
+                     'docs/user/inbox.md', 'docs/user-guides.go', 'web/tool.go', 'tests/upgrade/check.sql',
+                     'infra/mail/worker.js', 'plugins/colliedesk/README.md', 'restore-workspace.sh', 'new-folder/x.md',
+                     'website/x.ts', 'docs/internals-two/x.md']:
+            self.assertEqual(self.merged(self.write('web/src/a.ts', name)), 'untouched=false\n', name)
+
+    def test_a_file_moved_or_deleted_out_of_go_runs_them(self):
+        def delete(root):
+            self.git(root, 'rm', '-q', '-f', 'web/src/b.ts')
+        self.assertEqual(self.merged(delete), 'untouched=true\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repository(tmp, {'server/a.go': 'package a\n'})
+            self.git(root, 'checkout', '-q', '-b', 'pr')
+            (root / 'web').mkdir()
+            self.git(root, 'mv', 'server/a.go', 'web/a.txt')
+            self.commit(root)
+            self.git(root, 'checkout', '-q', 'main')
+            self.git(root, 'merge', '-q', '--no-ff', '-m', 'merge', 'pr')
+            self.assertEqual(self.scope(root, 'changed').stdout, 'untouched=false\n')
+
+    def test_no_merge_commit_or_no_change_runs_them(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repository(tmp, {'web/a.ts': 'a\n'})
+            self.assertEqual(self.scope(root, 'changed').stdout, 'untouched=false\n')
+        self.assertEqual(self.merged(lambda root: None), 'untouched=false\n')
+
+    def test_hidden_files_cannot_be_read_or_found_until_shown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repository(tmp, {'web/src/a.ts': 'a', 'docs/internals/x.md': 'x', 'docs/user/y.md': 'y',
+                                         'README.md': 'r', 'server/a.go': 'package a\n'})
+            (root / 'web/src/a.ts').chmod(0o755)
+            self.git(root, 'add', '-A')
+            self.assertEqual(self.scope(root, 'hide').returncode, 0)
+            try:
+                for name in ['web/src/a.ts', 'docs/internals/x.md', 'README.md']:
+                    with self.assertRaises(PermissionError, msg=name):
+                        (root / name).read_text()
+                for name in ['web/src/a.ts', 'docs/internals/x.md']:
+                    with self.assertRaises(PermissionError, msg=name):
+                        os.stat(root / name)
+                self.assertEqual((root / 'docs/user/y.md').read_text(), 'y')
+                self.assertEqual((root / 'server/a.go').read_text(), 'package a\n')
+            finally:
+                self.assertEqual(self.scope(root, 'show').returncode, 0)
+            self.assertEqual((root / 'web/src/a.ts').read_text(), 'a')
+            self.assertEqual(self.git(root, 'diff', '--name-only'), '')
+
+    def listing(self, root, readers, names):
+        (root / '.github').mkdir(exist_ok=True)
+        (root / '.github/go-tests-reading-web-or-docs.txt').write_text(readers)
+        return self.scope(root, 'without-readers', input=names)
+
+    def test_the_shards_list_leaves_out_the_listed_tests_of_their_package_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.repository(tmp, {'x': ''})
+            names = 'TestA\nTestB\nok  \tm/server/one\t0.1s\nTestA\nok  \tm/server/two\t0.1s\n'
+            result = self.listing(root, '# why\nserver/one TestA\n', names)
+            self.assertEqual(result.stdout, 'TestB\nok  \tm/server/one\t0.1s\nTestA\nok  \tm/server/two\t0.1s\n')
+            gone = self.listing(root, 'server/one TestGone\n', names)
+            self.assertNotEqual(gone.returncode, 0)
+            self.assertIn('server/one TestGone', gone.stderr)
+
+    def test_a_listed_test_that_fails_skips_or_is_gone_fails_the_job(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = ('package one\nimport "testing"\nfunc TestPass(t *testing.T) {}\n'
+                      'func TestSkip(t *testing.T) { t.Skip("no file") }\nfunc TestFail(t *testing.T) { t.Fail() }\n')
+            root = self.repository(tmp, {'go.mod': 'module m\n\ngo 1.24\n', 'server/one/one_test.go': source,
+                                         '.github/x': ''})
+            for name, passes in [('TestPass', True), ('TestSkip', False), ('TestFail', False), ('TestGone', False)]:
+                (root / '.github/go-tests-reading-web-or-docs.txt').write_text(f'server/one {name}\n')
+                result = self.scope(root, 'run-readers')
+                self.assertEqual(result.returncode == 0, passes, name + result.stdout + result.stderr)
+
+    def test_the_workflow_uses_it_and_main_always_runs_the_shards(self):
+        jobs = {name: '\n'.join(body) for name, body in workflow_jobs(ROOT / '.github/workflows/ci.yml')}
+        self.assertIn("if: github.event_name == 'pull_request'", jobs['go-scope'])
+        self.assertIn('fetch-depth: 2', jobs['go-scope'])
+        self.assertIn("needs.go-scope.outputs.untouched != 'true'", jobs['go'])
+        for other in set(jobs) - {'go', 'go-scope'}:
+            self.assertNotIn('untouched', jobs[other], other)
+        # Listed tests leave the shards' list, and run in a job that does not depend on what changed.
+        self.assertIn('go-scope.py without-readers', jobs['go'])
+        self.assertIn('go-scope.py run-readers', jobs['go-reads-web-and-docs'])
+        # Hidden before they compile too: a go:embed of a hidden file must fail.
+        test = jobs['go']
+        self.assertLess(test.index('gofmt -l . ../docs'), test.index('go-scope.py hide'))
+        self.assertLess(test.index('go-scope.py hide'), test.index('go test -c -o'))
+        self.assertLess(test.rindex('go-test-run.py'), test.index('go-scope.py show'))
+        self.assertLess(test.index('go-scope.py show'), test.index('go vet ./...'))
 
 
 # GitHub Free runs at most 20 GitHub-hosted jobs at once for the whole account, across every repo.
@@ -794,12 +946,15 @@ def workflow_jobs(path):
 
 def runners(path):
     """How many runners a pull request's jobs ask for at the same moment: jobs without needs, and
-    jobs that need only pr-verified, which pull requests skip at once."""
+    jobs that need only pr-verified, which pull requests skip at once, or go-scope, which ends in
+    seconds and gives its runner back before the Go shards ask for theirs."""
     total = 0
-    for _, body in workflow_jobs(path):
+    for name, body in workflow_jobs(path):
         text = '\n'.join(body)
         needs = re.search(r'^    needs:\s*(.*)$', text, re.M)
-        if needs and needs.group(1).strip() != 'pr-verified':
+        if needs and not set(re.findall(r'[\w-]+', needs.group(1))) <= {'pr-verified', 'go-scope'}:
+            continue
+        if name == 'go-scope':
             continue
         if re.search(r"^    if: github.event_name == 'push'\s*$", text, re.M):
             continue
@@ -829,7 +984,8 @@ class RunnerConcurrency(unittest.TestCase):
 
     def test_jobs_behind_pr_verified_count_and_push_only_jobs_do_not(self):
         # 6 Go shards, 2 web shards, 4 e2e shards, onboarding, image, upgrade-postgres, roadmap, 2 CodeQL; not
-        # pr-verified, and not osv-scan, codeql-actions and web-checks, which start when roadmap ends.
+        # pr-verified or go-scope, and not osv-scan, codeql-actions, web-checks and go-reads-web-and-docs, which
+        # start when roadmap ends.
         self.assertEqual(runners(ROOT / '.github/workflows/ci.yml'), 18)
 
 
@@ -882,7 +1038,7 @@ class GoBuildCache(unittest.TestCase):
         prefix = prefixes.pop().split('${{')[0]
         workflow = (ROOT / '.github/workflows/ci.yml').read_text()
         restores = re.findall(r'restore-keys: \|\n((?:\s{12}\S.*\n)+)', workflow)
-        self.assertEqual(len(restores), 3, 'the go, e2e and onboarding jobs restore the Go cache')
+        self.assertEqual(len(restores), 4, 'the go, go-reads-web-and-docs, e2e and onboarding jobs restore the Go cache')
         for block in restores:
             for key in (line.strip() for line in block.splitlines()):
                 self.assertTrue(key.startswith(prefix), f'{key} can match an entry setup-go saved')
@@ -950,7 +1106,7 @@ class GoBuildCache(unittest.TestCase):
         condition = ' '.join(line.strip() for line in
                              re.search(r'if: >-\n((?:          .*\n)+)', step).group(1).splitlines())
         self.assertIn("github.event_name == 'pull_request'", condition)
-        # One shard uploads, a latency shard (5, 6 and 7 of 7).
+        # One shard uploads: the last, a latency shard.
         self.assertIn('matrix.shard == strategy.job-total', condition)
         self.assertIn("!startsWith(steps.go-cache.outputs.cache-matched-key, format('go-{0}-{1}-{2}-', "
                       "runner.os, steps.go.outputs.go-version, hashFiles('go.sum')))", condition)
