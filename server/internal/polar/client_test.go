@@ -244,7 +244,7 @@ func TestEveryRequestPinsThePolarAPIVersion(t *testing.T) {
 	if _, err := fake.client().ListSubscriptions(context.Background()); err != nil {
 		t.Fatalf("ListSubscriptions: %v", err)
 	}
-	if fake.version != "2026-10" {
-		t.Fatalf("Polar-Version = %q, want 2026-10", fake.version)
+	if fake.version != "2027-01" {
+		t.Fatalf("Polar-Version = %q, want 2027-01", fake.version)
 	}
 }
