@@ -29,7 +29,7 @@ func askCertificate(t *testing.T, api http.Handler, name string) int {
 // claims the same host name. The attacker's claim stays pending, by the check and by the proxy's
 // certificate question, and the host never serves the attacker's help center.
 func TestACNAMELeftBehindNeverProvesAnotherWorkspacesClaim(t *testing.T) {
-	api, service, _, dns := testAPIWithConfig(t, func(config *httpapi.Config) { config.HelpCenterDomain = "help.example.net" })
+	api, service, pool, dns := testAPIWithConfig(t, func(config *httpapi.Config) { config.HelpCenterDomain = "help.example.net" })
 	site := helpCenterSite(api)
 	victim := createSession(t, api, service, "Takeover Victim", "admin@takeover-victim.example.com")
 	attacker := createSession(t, api, service, "Takeover Attacker", "admin@takeover-attacker.example.com")
@@ -56,6 +56,12 @@ func TestACNAMELeftBehindNeverProvesAnotherWorkspacesClaim(t *testing.T) {
 	}
 	kbCall(t, api, http.MethodDelete, domainPath, nil, victim, http.StatusOK, nil)
 
+	// The address the victim left is still theirs. The claim must hold also without that: an address is free
+	// again once its workspace is deleted.
+	kbCall(t, api, http.MethodPatch, "/api/v1/workspace/slug", map[string]any{"slug": victimSlug}, attacker, http.StatusConflict, nil)
+	if _, err := pool.Exec(context.Background(), `DELETE FROM workspace_addresses WHERE slug=$1`, victimSlug); err != nil {
+		t.Fatal(err)
+	}
 	kbCall(t, api, http.MethodPatch, "/api/v1/workspace/slug", map[string]any{"slug": victimSlug}, attacker, http.StatusOK, nil)
 	stolen := setDomain(t, api, attacker, host, http.StatusOK)
 	if stolen.cnameTarget() == target {

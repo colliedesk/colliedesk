@@ -137,7 +137,8 @@ to your mailbox until it forwards here.
 
 **Change the forwarding address** (folded under the step, Colliedesk Cloud only) holds the
 **Workspace address name**: the part before `.colliedesk.com`. The old address stops receiving mail
-at once, so change the forwarding in your mailbox at the same time. A name is 1 to 63 lowercase
+at once, so change the forwarding in your mailbox at the same time. It stays yours: no other workspace can
+take it, and you can change back to it. A name is 1 to 63 lowercase
 letters, digits or hyphens; names such as `app`, `www` and `mail` are reserved. Do not set the Support
 address to a `colliedesk.com` address of another workspace.
 
