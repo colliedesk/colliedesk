@@ -9,7 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/colliedesk/colliedesk/server/internal/auth"
+	"github.com/colliedesk/colliedesk/server/internal/database"
 	"github.com/colliedesk/colliedesk/server/internal/domain"
 	"github.com/colliedesk/colliedesk/server/internal/standardwebhooks"
 	"github.com/colliedesk/colliedesk/server/internal/store"
@@ -190,9 +193,23 @@ func TestTellingAndExpiringDoNotWaitForTheBacklog(t *testing.T) {
 	waitFor(t, "the hanging try", func() bool { return len(hang.requests()) == 1 })
 
 	off, _ := e.hook(t, "https://off.example.com/x")
-	e.open(t, "y")
-	e.exec(t, `UPDATE webhook_deliveries SET next_attempt_at=now()-interval '4 days' WHERE webhook_id=$1`, off.ID)
-	e.exec(t, `UPDATE webhooks SET enabled=false,off_reason='failing',off_at=now(),failing_since=now()-interval '4 days' WHERE id=$1`, off.ID)
+	// In one transaction: the running worker would try an event it can see before it is made old, and what was tried
+	// once does not expire.
+	if err := e.db.Privileged(ctx, database.PrivilegeMigrate, func(tx pgx.Tx) error {
+		for _, step := range []struct{ sql, id string }{
+			{`WITH k AS (INSERT INTO contacts(workspace_id,name,email) VALUES($1,'Cleo','cleo@customer.example') RETURNING id)
+				INSERT INTO conversations(workspace_id,contact_id,subject) SELECT $1,k.id,'y' FROM k`, e.ws},
+			{`UPDATE webhook_deliveries SET next_attempt_at=now()-interval '4 days' WHERE webhook_id=$1`, off.ID},
+			{`UPDATE webhooks SET enabled=false,off_reason='failing',off_at=now(),failing_since=now()-interval '4 days' WHERE id=$1`, off.ID},
+		} {
+			if _, err := tx.Exec(ctx, step.sql, step.id); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	waitFor(t, "the email and the expiry", func() bool {
 		e.mailer.mu.Lock()
 		defer e.mailer.mu.Unlock()
