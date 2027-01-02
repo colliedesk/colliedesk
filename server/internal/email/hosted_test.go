@@ -37,6 +37,7 @@ func TestValidateHostedSlug(t *testing.T) {
 		"reserved ops":      "ops",
 		"reserved operator": "operator",
 		"reserved console":  "console",
+		"reserved go":       "go",
 		"punycode":          "xn--acme",
 		// hc-<24 hex digits> is the CNAME target of a custom help center domain's claim.
 		"claim target": "hc-0123456789abcdef01234567",
