@@ -84,9 +84,13 @@ func earlyCut(buffer string) int {
 	cut := strings.LastIndexFunc(buffer, unicode.IsSpace)
 	for cut > 0 {
 		before := strings.TrimRightFunc(buffer[:cut], unicode.IsSpace)
-		start := strings.LastIndexFunc(before, unicode.IsSpace) + 1
+		start := 0
+		if space := strings.LastIndexFunc(before, unicode.IsSpace); space >= 0 {
+			_, size := utf8.DecodeRuneInString(before[space:]) // a no-break space is two bytes
+			start = space + size
+		}
 		word := before[start:]
-		if word == "" || strings.IndexFunc(word, func(r rune) bool { return !strings.ContainsRune("0123456789+().-", r) }) >= 0 {
+		if word == "" || strings.IndexFunc(word, func(r rune) bool { return foldNumberRune(r) == unicode.ReplacementChar }) >= 0 {
 			break
 		}
 		cut = start
@@ -114,26 +118,36 @@ type chatFilter struct {
 	articles string
 	digits   []string
 	scanned  bool
+	// forms are phoneForms of the articles' numbers.
+	forms []string
 }
 
 func newChatFilter(articles string) *chatFilter {
 	return &chatFilter{text: normalizeLinks(strings.ToLower(articles)), articles: articles}
 }
 
-// knownDigits are the digits of the articles' phone numbers.
+// knownDigits are the digits of the articles' phone numbers, in ASCII or not.
 func (f *chatFilter) knownDigits() []string {
 	if !f.scanned {
-		f.digits, f.articles, f.scanned = phoneDigits(f.articles), "", true
+		found := phoneMatches(f.articles)
+		for _, number := range unicodeNumbers(f.articles) {
+			found = append(found, phoneMatches(number.folded)...)
+		}
+		for _, match := range found {
+			f.digits = append(f.digits, onlyDigits(match))
+			f.forms = append(f.forms, phoneForms(match)...)
+		}
+		f.articles, f.scanned = "", true
 	}
 	return f.digits
 }
 
-// phoneDigits are the digits of each phone number (chatPhone) in text. A number is made only of
+// phoneMatches are the phone numbers (chatPhone) in text. A number is made only of
 // digits, ASCII spaces and +().-, and chatPhone has no anchor or word boundary, so its matches are
 // the same when it reads only the runs of those characters that hold two digits and six characters
 // or more: the pattern over 180 KB of excerpts took 12 ms (docs/internals/performance.md).
-func phoneDigits(text string) []string {
-	var digits []string
+func phoneMatches(text string) []string {
+	var matches []string
 	for start := 0; start < len(text); {
 		if !phoneByte(text[start]) {
 			start++
@@ -146,13 +160,11 @@ func phoneDigits(text string) []string {
 			}
 		}
 		if count >= 2 && end-start >= 6 {
-			for _, match := range chatPhone.FindAllString(text[start:end], -1) {
-				digits = append(digits, onlyDigits(match))
-			}
+			matches = append(matches, chatPhone.FindAllString(text[start:end], -1)...)
 		}
 		start = end
 	}
-	return digits
+	return matches
 }
 
 // phoneByte is a byte chatPhone can match: a digit, \s (ASCII spaces) or +().-.
@@ -183,6 +195,11 @@ func cleanLink(link string) string {
 func (f *chatFilter) check(sentence string) (string, bool, []string) {
 	for _, email := range chatEmail.FindAllString(sentence, -1) {
 		if !strings.Contains(f.text, strings.ToLower(email)) {
+			return hiddenSentence(sentence), true, nil
+		}
+	}
+	for _, phone := range unicodePhones(sentence) {
+		if f.knownDigits(); !knownPhone(phone.folded, f.forms) {
 			return hiddenSentence(sentence), true, nil
 		}
 	}

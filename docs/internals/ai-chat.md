@@ -177,6 +177,14 @@ leaves still gets the answer stored and metered, and reads it back with `GET …
   part before it) that the articles the AI read do not hold replaces its whole sentence with
   `[contact details hidden — not in the articles]`. The 20 answers of the eval keep every word
   (`TestRealAnswersFromTheArticlesAreNeverHidden`).
+- **Numbers written with Unicode** (`unicode-numbers.go`): a phone number is also found when it is written
+  with another script's digits, Unicode spaces or dashes, fullwidth `＋（）．`, or characters that do not show
+  between its digits. Prices, ranges, dates and counts are written with those too, so this second reading
+  looks only at a number that starts as a phone number does: `+` and a country code (10 digits or more), or a
+  `0` with an area or mobile code (8 or more). It is shown when the articles hold it, however they write it,
+  also with its hours or another known number beside it. Every other made-up number written this way is
+  shown, as before: `987 654 321` or `1900–2000` with Unicode separators, digits in symbols (`①`), other
+  separators (`•`, `/`) and numbers in words. Reading those hid true prices and dates.
 - **Citations**: `[#number]` of the articles the prompt held, in the order first cited, are the
   sources; none makes the turn `no_source`. A knowledge base with no article answers `no_source`
   without a call.
